@@ -52,9 +52,9 @@ export const de = {
   "inspector.scene": "Szene",
   "inspector.field": "Feld",
   "inspector.resolution": "Auflösung",
-  "inspector.substeps": "Teilschritte je Bild",
-  "inspector.placeholder":
-    "Platzhalter-Diffusion (expliziter 5-Punkt-Kernel). Der physikalische Löser folgt.",
+  "inspector.substeps": "Schritte je Bild (max.)",
+  "inspector.sceneInfo":
+    "Testszene: Kupferstab in PVC, Heizkörper 70 °C, Übergang h = 10 W/(m²·K) zu 20 °C. Wärmeleitung mit RKL2-Superschritten.",
   "inspector.objectEmpty": "Kein Teil ausgewählt",
   "inspector.objectEmptyHint": "Zeichenwerkzeuge folgen in einer späteren Version.",
 
@@ -72,6 +72,8 @@ export const de = {
   "status.grid": "Gitter {n}",
   "status.dt": "Δt {v}",
   "status.stepsPerSecond": "{v} Schritte/s",
+  "status.schemeExplicit": "explizit",
+  "status.schemeRkl2": "RKL2 · {s} Stufen",
   "status.precision": "Genauigkeit f32",
 
   "gpu.unsupported.title": "WebGPU ist nicht verfügbar",

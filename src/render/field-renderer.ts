@@ -1,6 +1,14 @@
-import type { DiffusionField } from "../sim/gpu/diffusion-field";
 import { buildLut, COLORMAPS, type ColormapName } from "./colormap";
 import shaderCode from "./field.wgsl?raw";
+
+/** Feld als Ping-Pong-Paar von f32-Storage-Buffern (zeilenweise j·nx + i, j = 0 unten). */
+export interface FieldSource {
+  readonly nx: number;
+  readonly ny: number;
+  readonly buffers: readonly [GPUBuffer, GPUBuffer];
+  /** Index des Buffers mit dem aktuellen Zustand */
+  readonly currentIndex: 0 | 1;
+}
 
 /**
  * Zeichnet ein Feld (f32-Storage-Buffer) mit einer Farbskala in ein Render-Target.
@@ -11,7 +19,7 @@ export class FieldRenderer {
   private readonly pipeline: GPURenderPipeline;
   private readonly params: GPUBuffer;
   private readonly lut: GPUTexture;
-  private field: DiffusionField | null = null;
+  private field: FieldSource | null = null;
   private bindGroups: GPUBindGroup[] = [];
   private range: [number, number] = [0, 1];
 
@@ -48,7 +56,7 @@ export class FieldRenderer {
     return new FieldRenderer(device, format, colormap);
   }
 
-  setField(field: DiffusionField): void {
+  setField(field: FieldSource): void {
     this.field = field;
     const layout = this.pipeline.getBindGroupLayout(0);
     this.bindGroups = field.buffers.map((buffer) =>

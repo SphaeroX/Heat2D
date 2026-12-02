@@ -1,34 +1,47 @@
 import { FieldRenderer } from "../render/field-renderer";
-import { DiffusionField } from "../sim/gpu/diffusion-field";
 import type { GpuContext } from "../sim/gpu/gpu-context";
-import { hotSpotField } from "../sim/initial";
+import { GpuHeatSolver } from "../sim/gpu/heat-solver";
+import { TWO_MATERIAL_SCENE, twoMaterialScene } from "../sim/scenes";
+import type { EnergyReport, StepPlan } from "../sim/solver";
+import { adaptStepsPerFrame } from "./frame-budget";
 
 export interface RuntimeStats {
   stepCount: number;
-  /** gemessene Teilschritte pro Sekunde im laufenden Betrieb, NaN solange keine Messung vorliegt */
+  /** simulierte Zeit, s */
+  simTime: number;
+  /** gemessene (Super-)Schritte pro Sekunde im laufenden Betrieb, NaN solange keine Messung vorliegt */
   stepsPerSecond: number;
+  /** aktuell ausgeführte Schritte je Bild (nach Frame-Budget) */
+  stepsPerFrame: number;
+  plan: StepPlan | null;
+  /** letzte asynchron gelesene Energiebilanz (null, solange keine vorliegt) */
+  energy: EnergyReport | null;
   running: boolean;
 }
 
-/** Übertemperatur des heißen Flecks in K (Anzeige: T_ref + ΔT). */
-export const HOT_SPOT_DELTA_T = 50;
-/** Platzhalter-Schrittweite α = D·Δt/Δx² des Durchstichs. */
-const ALPHA = 0.2;
+/** Übertemperatur des Heizkörpers in K (Anzeigebereich T_ref … T_ref + ΔT). */
+export const HOT_SPOT_DELTA_T = TWO_MATERIAL_SCENE.heater - TWO_MATERIAL_SCENE.ambient;
+/** Superschritt als Vielfaches von Δt_pos: 27 = RKL2 mit s = 10 (Aufarbeitung Task_05, 2.3). */
+export const SUPERSTEP_FACTOR = 27;
+/** GPU-Zeit je Bild, auf die die Schrittzahl geregelt wird, ms. */
+export const FRAME_BUDGET_MS = 12;
 const STATS_INTERVAL_MS = 500;
 
 /**
- * Verbindet GPU-Kontext, Feld, Renderer und Canvas mit einer requestAnimationFrame-Schleife.
- * Neue Arbeit wird erst übermittelt, wenn die vorige fertig ist (kein Aufstauen in der Queue).
- * Nach Geräteverlust werden alle GPU-Ressourcen mit dem neuen Device neu erzeugt.
+ * Verbindet GPU-Kontext, Leitungslöser, Renderer und Canvas mit einer requestAnimationFrame-Schleife.
+ * Neue Arbeit wird erst übermittelt, wenn die vorige fertig ist (kein Aufstauen in der Queue); die
+ * Schritte je Bild folgen dem Frame-Budget (höchstens der eingestellte Wert). Kein Readback je Schritt:
+ * nur eine asynchrone Energiediagnose je Statistikintervall. Nach Geräteverlust Neuaufbau.
  */
 export class SimRuntime {
   private ctx: GpuContext;
   private canvas: HTMLCanvasElement;
   private format: GPUTextureFormat;
   private canvasCtx: GPUCanvasContext | null = null;
-  private field: DiffusionField | null = null;
+  private solver: GpuHeatSolver | null = null;
   private renderer: FieldRenderer | null = null;
   private n: number;
+  private maxStepsPerFrame: number;
   private stepsPerFrame: number;
   private running: boolean;
   private raf = 0;
@@ -50,6 +63,7 @@ export class SimRuntime {
     this.canvas = canvas;
     this.format = format;
     this.n = opts.n;
+    this.maxStepsPerFrame = opts.stepsPerFrame;
     this.stepsPerFrame = opts.stepsPerFrame;
     this.running = opts.running;
     this.unsub.push(ctx.onLost(() => this.releaseGpu()));
@@ -64,10 +78,12 @@ export class SimRuntime {
     this.canvas.height = this.n;
     this.canvasCtx = this.canvas.getContext("webgpu");
     this.canvasCtx?.configure({ device, format: this.format, alphaMode: "opaque" });
-    this.field = DiffusionField.create(device, { nx: this.n, ny: this.n, alpha: ALPHA });
-    this.field.upload(this.initial());
+    const scene = twoMaterialScene(this.n);
+    this.solver = GpuHeatSolver.create(device, scene.problem, { tRef: scene.tRef });
+    this.solver.setTemperature(scene.T0);
+    this.solver.setTimeStep(this.solver.dtPos * SUPERSTEP_FACTOR);
     this.renderer = FieldRenderer.create(device, this.format);
-    this.renderer.setField(this.field);
+    this.renderer.setField(this.solver);
     this.renderer.setRange(0, HOT_SPOT_DELTA_T);
     this.busy = false;
     this.dirty = true;
@@ -76,13 +92,9 @@ export class SimRuntime {
   }
 
   private releaseGpu(): void {
-    this.field = null;
+    this.solver = null;
     this.renderer = null;
     this.canvasCtx = null;
-  }
-
-  private initial(): Float32Array {
-    return hotSpotField(this.n, this.n, { radiusCells: this.n / 8, deltaT: HOT_SPOT_DELTA_T });
   }
 
   private resetWindow(): void {
@@ -92,33 +104,47 @@ export class SimRuntime {
   }
 
   private emit(): void {
-    this.onStats({ stepCount: this.field?.stepCount ?? 0, stepsPerSecond: this.sps, running: this.running });
+    const s = this.solver;
+    this.onStats({
+      stepCount: s?.stepCount ?? 0,
+      simTime: s?.time ?? 0,
+      stepsPerSecond: this.sps,
+      stepsPerFrame: this.stepsPerFrame,
+      plan: s?.plan ?? null,
+      energy: s?.latestEnergy() ?? null,
+      running: this.running,
+    });
   }
 
   private frame = (): void => {
     this.raf = requestAnimationFrame(this.frame);
-    const field = this.field;
+    const solver = this.solver;
     const renderer = this.renderer;
     const cc = this.canvasCtx;
-    if (!field || !renderer || !cc || this.busy) return;
+    if (!solver || !renderer || !cc || this.busy) return;
     const steps = this.running ? this.stepsPerFrame : 0;
     if (steps === 0 && !this.dirty) return;
     const device = this.ctx.device;
     const enc = device.createCommandEncoder({ label: "frame" });
-    field.encodeSteps(enc, steps);
+    solver.encodeSteps(enc, steps);
     renderer.encode(enc, cc.getCurrentTexture().createView());
+    const t0 = performance.now();
     device.queue.submit([enc.finish()]);
     this.dirty = false;
     this.busy = true;
     device.queue.onSubmittedWorkDone().then(() => {
-      if (this.field !== field) return;
+      if (this.solver !== solver) return;
       this.busy = false;
-      this.winSteps += steps;
       const now = performance.now();
+      if (steps > 0)
+        this.stepsPerFrame = adaptStepsPerFrame(steps, now - t0, FRAME_BUDGET_MS, this.maxStepsPerFrame);
+      this.winSteps += steps;
       if (now - this.winStart >= STATS_INTERVAL_MS) {
         this.sps = this.running ? (this.winSteps * 1000) / (now - this.winStart) : Number.NaN;
         this.winSteps = 0;
         this.winStart = now;
+        // Energiediagnose asynchron (Ring aus Staging-Buffern; bei vollem Ring übersprungen)
+        solver.requestDiagnostics()?.then(() => this.emit());
       }
       this.emit();
     });
@@ -131,6 +157,7 @@ export class SimRuntime {
   }
 
   setStepsPerFrame(k: number): void {
+    this.maxStepsPerFrame = k;
     this.stepsPerFrame = k;
     this.resetWindow();
   }
@@ -143,21 +170,22 @@ export class SimRuntime {
   }
 
   reset(): void {
-    this.field?.upload(this.initial());
+    if (!this.solver) return;
+    this.solver.setTemperature(twoMaterialScene(this.n).T0);
     this.dirty = true;
     this.resetWindow();
     this.emit();
   }
 
   stepOnce(): void {
-    if (!this.field) return;
-    this.field.step(1);
+    if (!this.solver) return;
+    this.solver.step(1);
     this.dirty = true;
     this.emit();
   }
 
   private disposeGpu(): void {
-    this.field?.destroy();
+    this.solver?.destroy();
     this.renderer?.destroy();
     this.canvasCtx?.unconfigure();
     this.releaseGpu();

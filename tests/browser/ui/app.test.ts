@@ -128,4 +128,14 @@ describe("App mit WebGPU", () => {
     await waitFor(() => el.querySelector("canvas")?.width === 512);
     expect(el.textContent).toContain("512 × 512");
   });
+
+  it("rechnet die Zwei-Materialien-Testszene mit RKL2 (Statusleiste: Δt und Stufen, Schritte laufen)", async () => {
+    const el = start({ nav: navigator, storage: memoryStorage(), initialLocale: "de", autoplay: true });
+    await waitFor(() => (el.querySelector("[data-testid=time-step]")?.textContent ?? "").includes("RKL2"));
+    expect(el.querySelector("[data-testid=time-step]")?.textContent).toContain("RKL2 · 10 Stufen");
+    expect(el.textContent).toContain(de["inspector.sceneInfo"]);
+    await waitFor(
+      () => Number((el.querySelector("[data-testid=step-count]")?.textContent ?? "0").replace(/\D/g, "")) > 0,
+    );
+  });
 });

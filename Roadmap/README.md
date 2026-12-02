@@ -14,7 +14,7 @@ Heat2D ist ein interaktiver 2D-Sandkasten für Wärmeleitung, Konvektion und Wä
 
 ## Aktueller Status
 
-Stand: 2026-12-02 – Task_01 bis Task_04 erledigt (Design-Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus). Durchstich steht; der f64-Referenzlöser Wärmeleitung (`src/sim/ref/`) ist gegen analytische Lösungen und MMS verifiziert und dient als Testorakel. Nächster Task: Task_05.
+Stand: 2026-12-02 – Task_01 bis Task_05 erledigt (Design-Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus). Der f64-Referenzlöser (`src/sim/ref/`) ist gegen analytische Lösungen verifiziert; der GPU-Leitungslöser (`src/sim/gpu/heat-solver.ts`, explizit + RKL2, GPU-Energiebilanz) stimmt mit ihm auf < 1e-4·ΔT_max überein und läuft in der App mit einer Zwei-Materialien-Testszene. Nächster Task: Task_06.
 
 | Task | Titel | Status |
 |---|---|---|
@@ -22,7 +22,7 @@ Stand: 2026-12-02 – Task_01 bis Task_04 erledigt (Design-Abnahme per Delegatio
 | 02 | Haupt-Editor entwerfen (Abnahme) | erledigt |
 | 03 | Durchstich: WebGPU-Gerüst | erledigt |
 | 04 | f64-Referenzlöser Wärmeleitung (Research) | erledigt |
-| 05 | GPU-Wärmeleitung mit RKL2 (Research) | offen |
+| 05 | GPU-Wärmeleitung mit RKL2 (Research) | erledigt |
 | 06 | Szenenmodell und Rasterung | offen |
 | 07 | Editor: Zeichnen und Bearbeiten live | offen |
 | 08 | Materialbibliothek und Einheiten | offen |
@@ -72,6 +72,11 @@ Globale Informationen, Architekturentscheidungen und Wissen, das für das gesamt
 - **[Task_03] Teilschrittraten (Platzhalter-Kernel, naiv explizit):** RTX 4080 Laptop GPU (`nvidia / lovelace`, Dawn/D3D12), 1000 Teilschritte je Übermittlung: **256² ≈ 446 000/s, 512² ≈ 279 000/s, 1024² ≈ 106 000/s**; bei 100 je Übermittlung 114 000 / 113 000 / 84 000/s (dispatch-gebunden, ~2 µs je Dispatch). In der App gilt Schritte/s ≤ Teilschritte je Bild × 60. SwiftShader (Software): 3 900 / 1 070 / 290/s. Tabelle und Messmethode: `docs/architecture.md`, „Messwerte Teilschrittrate“. Die Werte sind eine Obergrenze (zwei 4-MB-Buffer im L2-Cache); echte Löser liegen darunter.
 - **[Task_04] Verbindliches Leitungsschema:** `docs/research/Task_04-referenzloeser-waermeleitung.md`, Abschnitt 3 – zellzentrierte FV, Index `j·nx + i` (j = 0 unten), Flächenleitwerte `gx[j·(nx−1)+i]`/`gy[j·nx+i]` harmonisch, Randflächen einheitlich als Tripel `Q_b = A(Tb − T_P) + B` (Dirichlet `A = 2k_Pℓ/Δ`, Robin `A = ℓ/(Δ/(2k_P) + 1/h)`, Neumann `B = q''_in·ℓ`), Körper fester Temperatur als Dirichlet-Zellen (Wert im Zellmittelpunkt). Alle integralen Größen pro Meter Tiefe (W/m, J/m). CPU- und GPU-Löser setzen genau dieses System um; Orakel ist `src/sim/ref/`.
 - **[Task_04] Explizite Stabilitätsgrenze:** zellweise `Δt ≤ min Cap_p/D_p` (`maxStableDt`), nicht `ρc_pΔx²/(4k)` – an Dirichlet-Rändern bis Faktor 1,5 strenger (Ecke `/(6k)`), an Materialgrenzen anders. Gilt für jedes explizite Verfahren und die RKL2-Stufenwahl.
+- **[Task_05] Löserschnittstelle:** `HeatSolver` (`src/sim/solver.ts`) mit `GpuHeatSolver` (WGSL, f32) und `RefHeatSolver` (f64, Orakel/CPU-Modus): `setProblem` (Feld bleibt bei gleichem Gitter), `setTemperature`, `setTimeStep(dt, "auto"|"explicit"|"rkl2")` → `StepPlan`, `step(n)`, async `readTemperature`/`readEnergy`. GPU zusätzlich `encodeSteps(encoder, n)` (Bildschleife), `requestDiagnostics()`/`latestEnergy()` (Bilanz ohne Readback je Schritt) und `FieldSource` für den Renderer. Aufarbeitung: `docs/research/Task_05-gpu-waermeleitung-rkl2.md`.
+- **[Task_05] RKL2-Grenze:** `τ ≤ Δt_pos·(s²+s−2)/4` (≈ s²/4, nicht s²/2), `Δt_pos = maxStableDt` ist nach Gershgorin sicher; Stufen in Zuwachsform, exakte Bilanzgewichte β je Stufe. RKL2 ist bei Kupfer/Luft monoton; RKL1 unnötig.
+- **[Task_05] f32-Regeln (gemessen):** Zustand θ = T − T_ref **mit Kompensationsterm** (TwoSum, eigener `lo`-Puffer) – ohne ihn 7·10⁻⁵ Energieverlust über 10⁵ explizite Schritte, mit ihm < 10⁻¹⁰. **FXC (Dawn/D3D12) optimiert `(a + b) − a` zu `b`** und tötet jede kompensierte Summation; Abhilfe: Faktor `one = 1` aus einem Uniform einmultiplizieren. Gilt für alle künftigen Kahan-/TwoSum-Stellen in WGSL (Task_09, 11, 14).
+- **[Task_05] WebGPU-Limits:** Stufenkernel nutzt genau 8 Storage-Buffer (Mindestlimit `maxStorageBuffersPerShaderStage`); feste Zellen tragen ihren Bilanz-Akkumulator im ungenutzten `m0`-Eintrag. `cell` (16 B/Zelle) überschreitet ab ≈ 2900² das Mindestlimit `maxStorageBufferBindingSize` (128 MiB).
+- **[Task_05] Durchsatz GPU-Leitung (RTX 4080 Laptop, Zwei-Materialien-Szene, ganze Messung in `docs/architecture.md`):** explizit 512² ≈ 84 000, 1024² ≈ 27 000, 2048² ≈ 2 000 Schritte/s (22 / 28 / 8 G Zell-Updates/s); RKL2 s = 10 (= 27·Δt_pos je Schritt): 5 800 / 2 000 / 263 Schritte/s → 321 / 28 / 0,9 s simulierte Zeit je s (explizit 172 / 14 / 0,25 s). SwiftShader (Software): 512² ≈ 75 Durchläufe/s (≈ 15× langsamer als der Platzhalter-Kernel, Ursache offen). Ab 2048² speicherbandbreitengebunden.
 - **[Task_04] Implizite Löser (gemessen):** in Zuwachsform lösen (`Mδ = R(Tⁿ)`), Abbruch am normweisen Rückwärtsfehler `‖r‖/(‖b‖+‖diag(M)⊙x‖)`, globale Energie über Grobkorrektur entlang des Konstantvektors schließen. Ohne diese drei Punkte stagniert CG bzw. driftet die Energie schon in f64 (Details: Aufarbeitung Task_04, Abschnitt 5); auf der GPU in f32 erst recht.
 
 ## Auffälligkeiten & Details
@@ -83,6 +88,7 @@ Dinge, die global noch zu beachten sind: Besonderheiten, bekannte Einschränkung
 - **[Task_03] Biome + Svelte:** Biome 2 sieht Nutzung im Svelte-Markup nicht → Override in `biome.json` (unused-Regeln für `*.svelte` aus); `npm run check` prüft dort. Die Design-CSS-Dateien in `src/ui/theme/` sind vom Formatter ausgenommen.
 - **[Task_03] Node-Skripte unter Git-Bash:** Pfade nie als `/c/Users/...` an Node übergeben (wird zu `C:\c\Users\...`); Windows-Pfade `C:/Users/...` nutzen.
 - **[Task_03] Offene Punkte zur Durchsicht durch den Nutzer:** Editor-Hülle nur im Desktop-Layout (Tablet folgt in Task_07); Zeitanzeige zeigt vorläufig Teilschritte statt simulierter Zeit; Inspector-Auswahlfelder sind native Selects. Alle Entscheidungen dieses Tasks per Delegation getroffen.
+- **[Task_05] Offene Punkte zur Durchsicht durch den Nutzer:** Abweichung der RKL2-Grenze vom Task-Text (s²/4 statt s²/2, belegt); kompensierter f32-Zustand (zusätzlicher Puffer, ursprünglich nicht geplant); Testszene (Kupferstab in PVC, 0,5 m, Heizkörper 70 °C) und Superschritt 27·Δt_pos selbst gewählt; „Schritte je Bild“ ist jetzt ein Maximum, das ein 12-ms-Frame-Budget herunterregelt; Henning-Szenario mit eigenen Material-/Heizwerten (PDF nennt sie in der Zusammenfassung nicht). Alle Entscheidungen per Delegation.
 - **[Task_04] Offene Punkte zur Durchsicht durch den Nutzer:** Abweichung von der Task-Formel für die explizite Stabilitätsgrenze (strengere zellweise Grenze); das Energy2D-Szenario „zwei Körper“ ist selbst gewählt (der IFI-Artikel nennt keine Materialien/Maße); Robin-Halbzellenform ist eigene Herleitung (keine FV-Primärquelle gefunden, durch exakten Wandtest und MMS-Ordnung 2 belegt). Alle Entscheidungen per Delegation.
 - **[Roadmap] Readback ist asynchron** (`mapAsync`); Sensorwerte laufen ein bis drei Bilder nach. Nie pro Teilschritt zurücklesen.
 - **[Roadmap] Geräteverlust** (device lost) muss überall behandelt werden: Ressourcen neu erzeugen.

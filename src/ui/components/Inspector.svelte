@@ -56,7 +56,7 @@ let tab = $state<"object" | "scene">("scene");
               {/each}
             </select>
           </label>
-          <p class="help">{t("inspector.placeholder")}</p>
+          <p class="help">{t("inspector.sceneInfo")}</p>
         </div>
       </div>
     {:else}

@@ -22,7 +22,9 @@ Strikte Schichten, Abhängigkeiten nur von oben nach unten:
 Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 
 - Das diskrete Leitungsschema (Indizes, Flächenleitwerte, Randtripel, feste Zellen, Bilanz) steht verbindlich in `docs/research/Task_04-referenzloeser-waermeleitung.md`, Abschnitt 3; CPU- und GPU-Löser setzen genau dieses Gleichungssystem um.
-- Explizite Zeitschritte nur bis zur zellweisen Positivitätsgrenze `Δt ≤ min Cap_p/D_p` (nicht `ρc_pΔx²/(4k)`, das an Dirichlet-Rändern zu groß ist).
+- Explizite Zeitschritte nur bis zur zellweisen Positivitätsgrenze `Δt ≤ min Cap_p/D_p` (nicht `ρc_pΔx²/(4k)`, das an Dirichlet-Rändern zu groß ist). Größere Schritte mit RKL2: `τ ≤ Δt_pos·(s²+s−2)/4` (nicht `s²/2`), Stufen in Zuwachsform; Aufarbeitung `docs/research/Task_05-gpu-waermeleitung-rkl2.md`.
+- Löserschnittstelle `HeatSolver` (`src/sim/solver.ts`) für GPU (`GpuHeatSolver`) und CPU (`RefHeatSolver`): Problem setzen (Feld bleibt bei gleichem Gitter), Temperatur setzen, `setTimeStep(dt, "auto"|"explicit"|"rkl2")` plant Verfahren und Stufenzahl, `step(n)`, `readTemperature()`/`readEnergy()` asynchron. Folge-Löser (Konvektion, Strahlung, CPU-Modus) bauen darauf auf.
+- GPU-Zustand f32 in Differenzform **mit Kompensationsterm** (θ = hi + lo, TwoSum in der letzten Stufe); ohne ihn verliert f32 bei vielen kleinen Schritten systematisch Energie (gemessen, Aufarbeitung Task_05, 3.1).
 - Implizite/stationäre Systeme in Zuwachsform lösen (`Mδ = R(Tⁿ)`), Konvergenz am normweisen Rückwärtsfehler messen, globale Energie über eine Grobkorrektur entlang des Konstantvektors schließen (Aufarbeitung Task_04, Abschnitt 5).
 
 - Finite Volumen in Flussform; harmonisches Mittel der Leitfähigkeit an Flächen; jedes Gleichungssystem wird auf Toleranz gelöst, nie mit fester kleiner Iterationszahl.
@@ -31,20 +33,24 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_04)
+## Code-Struktur (Stand Task_05)
 
 | Pfad | Inhalt |
 |---|---|
 | `index.html`, `src/main.ts` | Einstieg: lädt Token-/Komponenten-CSS und mountet `src/ui/App.svelte`. |
-| `src/sim/initial.ts` | Anfangsbedingungen (heißer Fleck), rein. |
-| `src/sim/ref/` | **f64-Referenzlöser Wärmeleitung** (Task_04), ohne DOM/GPU: `problem.ts` (Gitter, Stoffwertfelder, Randbedingungen je Seite, feste Zellen; `createProblem` prüft), `coefficients.ts` (Flächenleitwerte `gx`/`gy` harmonisch, Randtripel `A`/`Tb`/`B`, `cap`), `operator.ts` (Netto-Wärmezufuhr `R_p`), `explicit.ts` (`maxStableDt`, `stepExplicit`), `implicit.ts` (`stepImplicit` Rückwärts-Euler, `solveSteady`), `pcg.ts` (Jacobi-PCG, Abbruch nur über Rückwärtsfehler, `ConvergenceError`), `energy.ts` (`storedEnergy`, `powerTerms`, `energyBalance`). Schema verbindlich in `docs/research/Task_04-referenzloeser-waermeleitung.md`. |
+| `src/sim/initial.ts` | Anfangsbedingung heißer Fleck (rein; derzeit nur von Tests genutzt). |
+| `src/sim/solver.ts` | **Löserschnittstelle** `HeatSolver`, `planTimeStep` (explizit bis `Δt_pos`, darüber RKL2 mit kleinster stabiler Stufenzahl), `EnergyReport`. |
+| `src/sim/ref-solver.ts` | `RefHeatSolver`: f64-Implementierung der Schnittstelle (Orakel, Basis CPU-Modus Task_12). |
+| `src/sim/scenes.ts` | Testszene der App (Kupferstab in PVC, Heizkörper 70 °C, Robin-Rand) bis zum Szeneneditor. |
+| `src/sim/ref/` | **f64-Referenzlöser Wärmeleitung** (Task_04), ohne DOM/GPU: `problem.ts` (Gitter, Stoffwertfelder, Randbedingungen je Seite, feste Zellen; `createProblem` prüft), `coefficients.ts` (Flächenleitwerte `gx`/`gy` harmonisch, Randtripel `A`/`Tb`/`B`, `cap`), `operator.ts` (Netto-Wärmezufuhr `R_p`), `explicit.ts` (`maxStableDt`, `stepExplicit`), `implicit.ts` (`stepImplicit` Rückwärts-Euler, `solveSteady`), `pcg.ts` (Jacobi-PCG, Abbruch nur über Rückwärtsfehler, `ConvergenceError`), `energy.ts` (`storedEnergy`, `powerTerms`, `energyBalance`), `rkl2.ts` (Task_05: `rkl2Coefficients` inkl. Bilanzgewichte β, `rkl2Stages`, `rkl2MaxDt`, `stepRkl2`, `stepRkl2Balanced`). Schema verbindlich in `docs/research/Task_04-referenzloeser-waermeleitung.md`. |
 | `src/sim/gpu/detect.ts` | WebGPU-Erkennung → `unsupported` / `no-adapter` / `error` / `ok` + `AdapterSummary` (Features `shader-f16`, `timestamp-query`, Limits). Navigator wird übergeben (testbar ohne DOM). |
 | `src/sim/gpu/gpu-context.ts` | Adapter + Device, Geräteverlust: `onLost`/`onRestored`, Neuaufbau mit Wiederholversuchen; `dispose()` ohne Neuaufbau. |
-| `src/sim/gpu/diffusion-field.ts` + `diffusion.wgsl` | **Platzhalter** (bis Task_05): Ping-Pong-Feld + expliziter 5-Punkt-Kernel. |
-| `src/sim/gpu/step-rate.ts` | Messung der Teilschrittrate. |
+| `src/sim/gpu/heat-solver.ts` + `heat.wgsl` | **GPU-Leitungslöser** (Task_05): Stufenkernel für explizit/RKL2 (ein Dispatch je Stufe, 12 feste Bind-Gruppen, Stufenparameter per dynamischem Uniform-Offset), Flussakkumulatoren für die Bilanz, `requestDiagnostics()` mit Ring aus Staging-Buffern, `encodeSteps(encoder, n)` für die Bildschleife. Implementiert `HeatSolver` und `FieldSource`. |
+| `src/sim/gpu/reduce.ts` + `reduce.wgsl` | Paarweise Pyramiden-Reduktion (Summe, Energie, Randakkumulatoren, feste Zellen). |
+| `src/sim/gpu/step-rate.ts` | Durchsatzmessung des Leitungslösers an der Testszene. |
 | `src/render/colormap.ts` | Farbskalen-Stützstellen (aus `docs/design.md`) und 256er-LUT. |
-| `src/render/field-renderer.ts` + `field.wgsl` | Render-Pass: liest den Feld-Storage-Buffer direkt, LUT als 256×1-Textur. |
-| `src/ui/sim-runtime.ts` | rAF-Schleife: Teilschritte je Bild + Rendern in einem Command-Buffer, neue Arbeit erst nach `onSubmittedWorkDone`; Schritte/s-Messung; Neuaufbau nach Geräteverlust. |
+| `src/render/field-renderer.ts` + `field.wgsl` | Render-Pass: liest den Feld-Storage-Buffer (`FieldSource`, Ping-Pong-Paar) direkt, LUT als 256×1-Textur. |
+| `src/ui/sim-runtime.ts` | rAF-Schleife: Superschritte je Bild + Rendern in einem Command-Buffer, neue Arbeit erst nach `onSubmittedWorkDone`; Frame-Budget (`frame-budget.ts`, 12 ms GPU-Zeit) regelt die Schritte je Bild; Energiediagnose asynchron je 0,5 s; Neuaufbau nach Geräteverlust. Testszene mit RKL2, τ = 27·Δt_pos (s = 10). |
 | `src/ui/App.svelte`, `src/ui/components/` | Editor-Hülle (Desktop-Grid), Kopfleiste, Werkzeuge, Inspector, unteres Panel, Statusleiste. |
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
@@ -52,11 +58,26 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 ## GPU-Datenlayout (Entscheidung Task_03)
 
 - Felder liegen in **Storage-Buffern** (`array<f32>`), nicht in Texturen: beliebige Indizierung, `read_write` ohne Format-Einschränkungen, später Reduktionen und weitere Felder (Flächenanteile, Koeffizienten) im selben Schema; Texturen brächten nur Filter-Hardware, die der Löser nicht braucht.
-- Layout zeilenweise, Index `j·nx + i`, **ohne Halo-Zellen**; `j = 0` ist die untere Zeile (y nach oben). Randbedingungen im Kernel (Platzhalter: Index klemmen = Nullfluss).
+- Layout zeilenweise, Index `j·nx + i`, **ohne Halo-Zellen**; `j = 0` ist die untere Zeile (y nach oben). Randbedingungen im Kernel über das Randtripel je Fläche (Task_04-Schema).
+- Leitungslöser (Task_05): `cell: vec4f` je Zelle `(1/Cap, qV, G_Ost, G_Nord)` (feste Zelle: `1/Cap = 0`), `bnd: vec4f` je Randfläche `(A, Tb − T_ref, B, Akkumulator)`, Zustand `T[2]` + `lo`, RKL2-Zuwächse `d[3]` rotierend, `m0`. Genau 8 Storage-Buffer je Stufe (WebGPU-Mindestlimit). Speicher ≈ 44 B je Zelle (2048²: 185 MB); `cell` braucht 16 B je Zelle → ab 2896² überschreitet es `maxStorageBufferBindingSize` = 128 MiB (dann Limit anfordern oder aufteilen).
 - Zustand als **Ping-Pong-Paar** mit zwei vorgefertigten Bind-Gruppen; ein Compute-Pass mit einem Dispatch je Teilschritt (Dispatches im selben Pass sind in WebGPU geordnet und sichtbar). Workgroup 16 × 16.
 - Der Render-Pass liest den aktuellen Buffer direkt (`var<storage, read>` im Fragment-Shader), ohne Kopie.
 
-## Messwerte Teilschrittrate (Task_03, Platzhalter-Kernel)
+## Messwerte Durchsatz GPU-Leitungslöser (Task_05)
+
+Gleicher Rechner und Adapter wie unten (RTX 4080 Laptop, `nvidia / lovelace`, Dawn/D3D12 mit FXC), Zwei-Materialien-Testszene, gemessen mit `tests/browser/sim/gpu/step-rate.bench.test.ts` (Wanduhr bis `onSubmittedWorkDone`, 1000 explizite bzw. 100 RKL2-Schritte je Übermittlung), Stand 2026-12-02. „Durchläufe“ = Stufen-Dispatches; RKL2 mit s = 10 überbrückt je Schritt 27 × Δt_pos.
+
+| Gitter | explizit: Schritte/s (GZellen/s) | RKL2 s = 10: Schritte/s, Durchläufe/s (GZellen/s) | simulierte Zeit je s Wanduhr explizit / RKL2 |
+|---|---|---|---|
+| 512² | 84 000 (22,0) | 5 800, 58 000 (15,2) | 172 s / 321 s |
+| 1024² | 27 000 (28,4) | 2 000, 20 000 (21,1) | 13,9 s / 27,9 s |
+| 2048² | 2 000 (8,3) | 263, 2 600 (11,0) | 0,25 s / 0,91 s |
+
+- Pro Durchlauf liest der Kernel rund 30–45 B je Zelle (Koeffizienten-vec4, Zustand, Zuwächse); ab 2048² passt nichts mehr in den L2-Cache, die Rate ist dann speicherbandbreitengebunden (≈ 8–11 G Zellen/s). RKL2 ist bei gleicher simulierter Zeit 2–4× schneller als explizit; der theoretische Faktor 2,7 (27/10) wird bei großen Gittern übertroffen, weil nur die letzte Stufe den Kompensationsterm liest/schreibt.
+- SwiftShader (Software, gleicher Rechner): 512² explizit ≈ 74 Schritte/s, RKL2 s = 10 ≈ 8 Schritte/s (≈ 77 Durchläufe/s, 0,02 G Zellen/s) – etwa 15× langsamer als der Platzhalter-Kernel; Ursache nicht untersucht.
+- In der App (Browser-Pane im Hintergrund) ließ sich keine belastbare Bildrate messen (rAF gedrosselt); die Schritte je Bild regelt das Frame-Budget (12 ms GPU-Zeit).
+
+## Messwerte Teilschrittrate (Task_03, Platzhalter-Kernel, entfernt)
 
 Entwicklungsrechner: Intel Core i9-13900HX, **NVIDIA GeForce RTX 4080 Laptop GPU** (Treiber 32.0.16.2140), Windows 11, Chromium 159 Headless-Shell, Adapter `nvidia / lovelace` über Dawn/D3D12 (FXC). Gemessen mit `tests/browser/sim/gpu/step-rate.bench.test.ts` (Wanduhr bis `onSubmittedWorkDone`, je 1,5 s), Stand 2026-12-02:
 

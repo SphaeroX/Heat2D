@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DiffusionField } from "../../../../src/sim/gpu/diffusion-field";
 import { createGpuContext } from "../../../../src/sim/gpu/gpu-context";
+import { GpuHeatSolver } from "../../../../src/sim/gpu/heat-solver";
+import { createProblem } from "../../../../src/sim/ref/problem";
 
 describe("GPU-Kontext auf echter GPU", () => {
   it("liefert Device und Adapter-Zusammenfassung", async () => {
@@ -24,13 +25,16 @@ describe("GPU-Kontext auf echter GPU", () => {
     const dev = await restored;
     expect(lost).toBe(true);
     expect(dev).not.toBe(first);
-    // Ressourcen neu erzeugen und rechnen
-    const f = DiffusionField.create(dev, { nx: 8, ny: 8, alpha: 0.25 });
-    const init = new Float32Array(64);
+    // Ressourcen neu erzeugen und rechnen: ein expliziter Schritt bei Δt_pos = Cap/(4G) (homogen,
+    // adiabat) gibt den Fleck vollständig zu gleichen Teilen an die vier Nachbarn ab
+    const pr = createProblem({ nx: 8, ny: 8, dx: 1e-3, dy: 1e-3, k: 1, rhoCp: 1e6 });
+    const f = GpuHeatSolver.create(dev, pr, { tRef: 0 });
+    const init = new Float64Array(64);
     init[27] = 4;
-    f.upload(init);
+    f.setTemperature(init);
+    f.setTimeStep(f.dtPos, "explicit");
     f.step(1);
-    const out = await f.read();
+    const out = await f.readTemperature();
     expect(out[27]).toBeCloseTo(0, 6);
     expect(out[26]).toBeCloseTo(1, 6);
     f.destroy();

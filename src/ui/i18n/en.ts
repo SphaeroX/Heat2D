@@ -54,8 +54,9 @@ export const en: Record<MessageKey, string> = {
   "inspector.scene": "Scene",
   "inspector.field": "Field",
   "inspector.resolution": "Resolution",
-  "inspector.substeps": "Substeps per frame",
-  "inspector.placeholder": "Placeholder diffusion (explicit 5-point kernel). The physical solver follows.",
+  "inspector.substeps": "Steps per frame (max)",
+  "inspector.sceneInfo":
+    "Test scene: copper bar in PVC, heater at 70 °C, heat transfer h = 10 W/(m²·K) to 20 °C. Conduction with RKL2 super-steps.",
   "inspector.objectEmpty": "No part selected",
   "inspector.objectEmptyHint": "Drawing tools follow in a later version.",
 
@@ -73,6 +74,8 @@ export const en: Record<MessageKey, string> = {
   "status.grid": "Grid {n}",
   "status.dt": "Δt {v}",
   "status.stepsPerSecond": "{v} steps/s",
+  "status.schemeExplicit": "explicit",
+  "status.schemeRkl2": "RKL2 · {s} stages",
   "status.precision": "Precision f32",
 
   "gpu.unsupported.title": "WebGPU is not available",

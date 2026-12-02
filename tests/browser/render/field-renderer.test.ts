@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildLut, COLORMAPS } from "../../../src/render/colormap";
-import { FieldRenderer } from "../../../src/render/field-renderer";
-import { DiffusionField } from "../../../src/sim/gpu/diffusion-field";
-import { requireDevice } from "../helpers/gpu";
+import { FieldRenderer, type FieldSource } from "../../../src/render/field-renderer";
+import { requireDevice, staticField } from "../helpers/gpu";
 
 let device: GPUDevice;
 beforeAll(async () => {
@@ -10,7 +9,7 @@ beforeAll(async () => {
 });
 afterAll(() => device?.destroy());
 
-async function renderToPixels(field: DiffusionField, w: number, h: number, range: [number, number]) {
+async function renderToPixels(field: FieldSource, w: number, h: number, range: [number, number]) {
   const tex = device.createTexture({
     size: [w, h],
     format: "rgba8unorm",
@@ -41,8 +40,7 @@ describe("FieldRenderer (Inferno-LUT)", () => {
   const lutAt = (k: number) => [...lut.slice(k * 4, k * 4 + 4)];
 
   it("bildet Werte über den Bereich auf die LUT ab (inkl. Klemmen außerhalb)", async () => {
-    const f = DiffusionField.create(device, { nx: 6, ny: 1, alpha: 0.2 });
-    f.upload(Float32Array.from([-5, 0, 10, 20, 30, 99]));
+    const f = staticField(device, 6, 1, Float32Array.from([-5, 0, 10, 20, 30, 99]));
     const px = await renderToPixels(f, 6, 1, [0, 30]);
     expect(px(0, 0)).toEqual(lutAt(0));
     expect(px(1, 0)).toEqual(lutAt(0));
@@ -54,8 +52,7 @@ describe("FieldRenderer (Inferno-LUT)", () => {
   });
 
   it("Zeile j = 0 liegt unten (y nach oben)", async () => {
-    const f = DiffusionField.create(device, { nx: 1, ny: 2, alpha: 0.2 });
-    f.upload(Float32Array.from([1, 0])); // j = 0 heiß, j = 1 kalt
+    const f = staticField(device, 1, 2, Float32Array.from([1, 0])); // j = 0 heiß, j = 1 kalt
     const px = await renderToPixels(f, 1, 2, [0, 1]);
     expect(px(0, 1)).toEqual(lutAt(255)); // unten
     expect(px(0, 0)).toEqual(lutAt(0)); // oben

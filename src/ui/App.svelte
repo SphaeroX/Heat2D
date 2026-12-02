@@ -73,7 +73,7 @@ const t = $derived(createTranslator(locale));
 
 const GRID_OPTIONS = [256, 512, 1024] as const;
 const STEP_OPTIONS = [1, 10, 100, 1000, 2000, 5000] as const;
-/** Bezugstemperatur der Platzhalter-Szene in °C (Feld in Differenzform T − T_ref). */
+/** Bezugstemperatur der Testszene in °C (Feld in Differenzform T − T_ref). */
 const T_REF_C = 20;
 
 let gpu = $state<GpuState>({ kind: "pending" });
@@ -81,7 +81,15 @@ let lost = $state(false);
 let running = $state(untrack(() => autoplay));
 let gridSize = $state(256);
 let stepsPerFrame = $state(10);
-let stats = $state<RuntimeStats>({ stepCount: 0, stepsPerSecond: Number.NaN, running: false });
+let stats = $state<RuntimeStats>({
+  stepCount: 0,
+  simTime: 0,
+  stepsPerSecond: Number.NaN,
+  stepsPerFrame: 0,
+  plan: null,
+  energy: null,
+  running: false,
+});
 let canvas = $state<HTMLCanvasElement | null>(null);
 let runtime = $state.raw<SimRuntime | null>(null);
 
@@ -234,7 +242,7 @@ function togglePlay() {
     disabled={!ready}
   />
   <BottomPanel {t} />
-  <StatusBar {t} {locale} {gpu} {gridSize} stepsPerSecond={stats.stepsPerSecond} />
+  <StatusBar {t} {locale} {gpu} {gridSize} stepsPerSecond={stats.stepsPerSecond} plan={stats.plan} />
 </div>
 
 <style>

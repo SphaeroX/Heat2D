@@ -13,6 +13,7 @@ Temperatur- und Strömungsfeld sind über Boussinesq-Auftrieb gekoppelt; die Wä
 
 - **Voraussetzung:** Task_13 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Boussinesq trägt weiter als gedacht; die eigentliche Grenze ist die Turbulenz“, Ra-Abschätzungen, Benchmark-Tabelle (de Vahl Davis/Hortmann, Rayleigh-Bénard). Energy2D nutzte einen 130× zu schwachen Auftriebsparameter und den Mittelwert inkl. Festkörper als Referenz – beides vermeiden.
+- **Aus der GPU-Leitung (Task_05):** Diffusionsschritt per `GpuHeatSolver.encodeSteps()` (RKL2 über den ganzen Strömungsschritt, Stufenzahl aus `planTimeStep`) im Operator-Splitting; RKL2-Stufen sind für allgemeines `M(Y)` formuliert (Konvektionsterme dürfen aber nicht hinein – Splitting). Der Stufenkernel nutzt bereits 8 Storage-Buffer (WebGPU-Mindestlimit): weitere Felder (Geschwindigkeit, Volumenanteile) brauchen eigene Kernel oder Packen.
 
 ## Umfang
 

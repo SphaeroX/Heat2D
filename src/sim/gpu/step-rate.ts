@@ -1,17 +1,27 @@
-import { hotSpotField } from "../initial";
-import { DiffusionField } from "./diffusion-field";
+import { rkl2MaxDt } from "../ref/rkl2";
+import { twoMaterialScene } from "../scenes";
+import { GpuHeatSolver } from "./heat-solver";
 
 export interface StepRateResult {
   n: number;
+  scheme: "explicit" | "rkl2";
+  stages: number;
+  /** (Super-)Schritte je Sekunde Wanduhr */
+  stepsPerSecond: number;
+  /** Stufen-Durchläufe (Dispatches) je Sekunde */
+  sweepsPerSecond: number;
+  /** Zell-Aktualisierungen je Sekunde (n² · Durchläufe/s) */
+  cellUpdatesPerSecond: number;
+  /** simulierte Zeit je Sekunde Wanduhr (Testszene) */
+  simSecondsPerSecond: number;
   steps: number;
   seconds: number;
-  stepsPerSecond: number;
-  /** Zell-Aktualisierungen pro Sekunde (n² · Schritte/s). */
-  cellUpdatesPerSecond: number;
 }
 
 export interface StepRateOptions {
-  /** Teilschritte je Übermittlung (entspricht „Teilschritte je Bild“). */
+  /** RKL2-Stufenzahl; fehlt sie, wird explizit bei Δt_pos gerechnet. */
+  stages?: number;
+  /** Schritte je Übermittlung (entspricht „Schritte je Bild“). */
   stepsPerSubmit?: number;
   /** Mindestmessdauer in ms. */
   minDurationMs?: number;
@@ -19,8 +29,8 @@ export interface StepRateOptions {
 }
 
 /**
- * Misst die Teilschrittrate des Platzhalter-Kernels für ein n×n-Feld: Wanduhrzeit über mehrere
- * Übermittlungen bis `queue.onSubmittedWorkDone()`; enthält damit Dispatch- und Übermittlungskosten.
+ * Misst den Durchsatz des GPU-Leitungslösers an der Zwei-Materialien-Testszene (n × n): Wanduhr über
+ * mehrere Übermittlungen bis `queue.onSubmittedWorkDone()`, inklusive Dispatch- und Übermittlungskosten.
  */
 export async function measureStepRate(
   device: GPUDevice,
@@ -30,18 +40,22 @@ export async function measureStepRate(
   const per = opts.stepsPerSubmit ?? 100;
   const minMs = opts.minDurationMs ?? 1000;
   const now = opts.now ?? (() => performance.now());
-  const field = DiffusionField.create(device, { nx: n, ny: n, alpha: 0.2 });
+  const scene = twoMaterialScene(n);
+  const solver = GpuHeatSolver.create(device, scene.problem, { tRef: scene.tRef });
   try {
-    field.upload(hotSpotField(n, n, { radiusCells: n / 16, deltaT: 50 }));
-    field.step(per); // Aufwärmen (Pipeline-Kompilierung, Taktanhebung)
+    solver.setTemperature(scene.T0);
+    const plan =
+      opts.stages === undefined
+        ? solver.setTimeStep(solver.dtPos, "explicit")
+        : solver.setTimeStep(rkl2MaxDt(opts.stages, solver.dtPos), "rkl2");
+    solver.step(per); // Aufwärmen (Pipeline-Kompilierung, Taktanhebung)
     await device.queue.onSubmittedWorkDone();
     let steps = 0;
     const t0 = now();
     let t1 = t0;
     while (t1 - t0 < minMs) {
-      // mehrere Übermittlungen in der Warteschlange halten, dann synchronisieren
       for (let k = 0; k < 4; k++) {
-        field.step(per);
+        solver.step(per);
         steps += per;
       }
       await device.queue.onSubmittedWorkDone();
@@ -49,8 +63,19 @@ export async function measureStepRate(
     }
     const seconds = (t1 - t0) / 1000;
     const stepsPerSecond = steps / seconds;
-    return { n, steps, seconds, stepsPerSecond, cellUpdatesPerSecond: stepsPerSecond * n * n };
+    const sweepsPerSecond = stepsPerSecond * plan.stages;
+    return {
+      n,
+      scheme: plan.scheme,
+      stages: plan.stages,
+      stepsPerSecond,
+      sweepsPerSecond,
+      cellUpdatesPerSecond: sweepsPerSecond * n * n,
+      simSecondsPerSecond: stepsPerSecond * plan.dt,
+      steps,
+      seconds,
+    };
   } finally {
-    field.destroy();
+    solver.destroy();
   }
 }
