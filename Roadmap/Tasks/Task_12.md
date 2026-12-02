@@ -17,6 +17,7 @@ Auf Geräten ohne WebGPU läuft die Wärmeleitung mit dem f64-Referenzlöser in 
 - **Aus dem Durchstich (Task_03):** `detectWebGpu` (`src/sim/gpu/detect.ts`) liefert `unsupported` / `no-adapter` / `error` / `ok` (mit `isFallback` für Software-Adapter); `App.svelte` zeigt bei den Fehlerzuständen bisher eine Hinweis-Karte (`gpu.*`-Texte) und in der Statusleiste „Kein WebGPU“ bzw. „GPU (Software)“. Der CPU-Modus ersetzt die Karte; die Texte `gpu.unsupported.body` („Ein CPU-Modus folgt …“) dann anpassen.
 - **Aus der GPU-Leitung (Task_05):** Die gemeinsame Löserschnittstelle steht: `HeatSolver` (`src/sim/solver.ts`) mit der f64-Implementierung `RefHeatSolver` (`src/sim/ref-solver.ts`, explizit + RKL2 + exakte Bilanz je Term). Der Worker-Wrapper kapselt `RefHeatSolver`; `readTemperature`/`readEnergy` sind bereits asynchron. Für 128² im Worker RKL2 mit moderatem s nutzen (s Operator-Auswertungen je Schritt, `stepRkl2Balanced` wertet zusätzlich je Stufe `powerTerms` aus – für Geschwindigkeit eine Variante ohne Bilanz je Stufe vorsehen).
 
+- **Aus dem Szenenmodell (Task_06):** Die CPU-Rasterung existiert schon als f64-Referenz (`rasterizeCpu`/`rasterizeScene` in `src/sim/raster/raster-cpu.ts`, Backend `CpuRasterBackend` für den `SceneCompiler`) – im Worker einfach `new SceneCompiler(new CpuRasterBackend())` verwenden; sie ist DOM-/GPU-frei. Kosten in JS etwa S² = 16 Teilzellen × Formen je Zelle; für 128² unkritisch.
 ## Umfang
 
 **Gehört dazu:**

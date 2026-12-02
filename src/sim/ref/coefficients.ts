@@ -65,7 +65,7 @@ function sideCoefficients(pr: ConductionProblem, side: Side): SideCoefficients {
   const B = new Float64Array(len);
   const bc = pr.bc[side];
   for (let s = 0; s < len; s++) {
-    const kP = pr.k[boundaryCell(pr.grid, side, s)] ?? Number.NaN;
+    const kP = (pr.kHalf ? pr.kHalf[side] : pr.k)[boundaryCell(pr.grid, side, s)] ?? Number.NaN;
     switch (bc.type) {
       case "adiabatic":
         break;
@@ -98,20 +98,22 @@ export function buildCoefficients(pr: ConductionProblem): Coefficients {
     cap[p] = (pr.rhoCp[p] ?? 0) * V;
     source[p] = (pr.q[p] ?? 0) * V;
   }
+  // Halbzellen je Richtung (Task_06); ohne kHalf ist es überall k (Task_04-Schema unverändert)
+  const kh = pr.kHalf ?? { west: pr.k, east: pr.k, south: pr.k, north: pr.k };
   const rx = dy / dx;
   const ry = dx / dy;
   const gx = new Float64Array((nx - 1) * ny);
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx - 1; i++) {
       const p = j * nx + i;
-      gx[j * (nx - 1) + i] = harmonicConductance(pr.k[p] ?? 0, pr.k[p + 1] ?? 0, rx);
+      gx[j * (nx - 1) + i] = harmonicConductance(kh.east[p] ?? 0, kh.west[p + 1] ?? 0, rx);
     }
   }
   const gy = new Float64Array(nx * (ny - 1));
   for (let j = 0; j < ny - 1; j++) {
     for (let i = 0; i < nx; i++) {
       const p = j * nx + i;
-      gy[p] = harmonicConductance(pr.k[p] ?? 0, pr.k[p + nx] ?? 0, ry);
+      gy[p] = harmonicConductance(kh.north[p] ?? 0, kh.south[p + nx] ?? 0, ry);
     }
   }
   const sides = {} as Record<Side, SideCoefficients>;

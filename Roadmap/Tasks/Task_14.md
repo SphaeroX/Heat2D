@@ -15,6 +15,7 @@ Temperatur- und Strömungsfeld sind über Boussinesq-Auftrieb gekoppelt; die Wä
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Boussinesq trägt weiter als gedacht; die eigentliche Grenze ist die Turbulenz“, Ra-Abschätzungen, Benchmark-Tabelle (de Vahl Davis/Hortmann, Rayleigh-Bénard). Energy2D nutzte einen 130× zu schwachen Auftriebsparameter und den Mittelwert inkl. Festkörper als Referenz – beides vermeiden.
 - **Aus der GPU-Leitung (Task_05):** Diffusionsschritt per `GpuHeatSolver.encodeSteps()` (RKL2 über den ganzen Strömungsschritt, Stufenzahl aus `planTimeStep`) im Operator-Splitting; RKL2-Stufen sind für allgemeines `M(Y)` formuliert (Konvektionsterme dürfen aber nicht hinein – Splitting). Der Stufenkernel nutzt bereits 8 Storage-Buffer (WebGPU-Mindestlimit): weitere Felder (Geschwindigkeit, Volumenanteile) brauchen eigene Kernel oder Packen.
 
+- **Aus dem Szenenmodell (Task_06):** Leitung in Teilzellen nutzt Halbzellen-Leitfähigkeiten (`ConductionProblem.kHalf`, Laminat-Regel; `docs/research/Task_06-szenenmodell-rasterung.md`); für die konjugierte Kopplung Fest/Fluid an schrägen Wänden dieselbe Regel verwenden, damit der Wandwiderstand konsistent bleibt. Fluid-Volumen- und Flächenanteile kommen aus derselben Rasterung (`F.SOLID`, `F.OPEN_W`, `F.OPEN_S`).
 ## Umfang
 
 **Gehört dazu:**

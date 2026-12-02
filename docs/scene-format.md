@@ -1,0 +1,91 @@
+# Szenen-Dateiformat (JSON, Version 1)
+
+> Wann lesen: bevor du das Dokumentmodell, Laden/Speichern, die Kommando-API (Task_18), Teilen per Link (Task_20) oder die Beispielgalerie (Task_21) änderst. Umsetzung: `src/core/scene/` (`types.ts`, `validate.ts`, `serialize.ts`); Beispiel: `src/core/scene/examples/kupferstab.json`.
+
+## Grundsätze
+
+- Eine Datei ist ein JSON-Objekt mit Formatkennung, Version, **expliziten SI-Einheiten** und der Szene. Endung `.heat2d.json`, MIME `application/json`, UTF-8.
+- Alle Zahlen in SI: Länge m, Winkel rad, Temperatur **K (absolut)**, Leistung W/m (je Meter Tiefe, 2D-Schnitt), Leitfähigkeit W/(m·K), Dichte kg/m³, spezifische Wärmekapazität J/(kg·K), Wärmeübergang W/(m²·K), Wärmestrom W/m². Die Oberfläche darf in °C/mm/° anzeigen, gespeichert wird SI.
+- Strikte Prüfung beim Laden: unbekannte Felder, fehlende Felder, falsche Typen, nicht endliche Zahlen und physikalisch unmögliche Werte werden abgelehnt. Jede Fehlermeldung nennt den Pfad (`scene.shapes[2].geometry.width: muss eine Zahl > 0 sein (ist -1)`).
+- Rundreise: `parseScene(serializeScene(doc))` ergibt dasselbe Dokument; `serializeScene` ist deterministisch (2 Leerzeichen Einrückung, Zeilenende `\n`).
+
+## Aufbau
+
+```json
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m", "angle": "rad", "temperature": "K", "power": "W/m",
+    "conductivity": "W/(m·K)", "density": "kg/m³", "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)", "heatFlux": "W/m²"
+  },
+  "scene": { … }
+}
+```
+
+| Feld | Typ | Regel |
+|---|---|---|
+| `format` | string | genau `"heat2d-scene"` |
+| `version` | ganze Zahl | `1`; kleinere Versionen werden migriert, größere abgelehnt („neuer als die unterstützte Version“) |
+| `units` | Objekt | genau die neun Einträge oben mit genau diesen Werten (Version 1 kennt keine anderen Einheiten) |
+| `scene` | Objekt | siehe unten |
+
+### `scene`
+
+| Feld | Typ | Einheit | Regel |
+|---|---|---|---|
+| `name` | string | – | beliebig (Dokumentname in der Kopfleiste, Dateiname beim Speichern) |
+| `domain.width`, `domain.height` | Zahl | m | > 0; Rechengebiet `[0, width] × [0, height]`, Ursprung unten links, y nach oben |
+| `grid.nx`, `grid.ny` | ganze Zahl | – | 1 … 8192; Zellweite `dx = width/nx`, `dy = height/ny` |
+| `initialTemperature` | Zahl | K | > 0; Anfangstemperatur von Hintergrund und Formen ohne eigene; zugleich Bezugstemperatur `T_ref` der Differenzform |
+| `background.material` | string | – | Schlüssel in `materials`; füllt alles, was keine Form bedeckt |
+| `boundary.west/east/south/north` | Objekt | – | alle vier Seiten Pflicht, siehe Randbedingungen |
+| `materials` | Objekt | – | Schlüssel (nicht leer) → Material |
+| `shapes` | Liste | – | Formen in Zeichenreihenfolge (spätere liegen oben) |
+
+### Material
+
+| Feld | Einheit | Regel |
+|---|---|---|
+| `name` | – | Anzeigename |
+| `k` | W/(m·K) | > 0 |
+| `rho` | kg/m³ | > 0 |
+| `cp` | J/(kg·K) | > 0 (die Rasterung nutzt `ρ·c_p`) |
+| `phase` | – | `"solid"` oder `"fluid"` (offene Flächen für die Strömung ab Task_13) |
+
+Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibliothek). Die Materialbibliothek (Task_08) füllt diese Einträge; sie ändert das Format nicht.
+
+### Randbedingungen (je Seite)
+
+| `type` | weitere Felder | Bedeutung |
+|---|---|---|
+| `"adiabatic"` | – | kein Wärmestrom |
+| `"dirichlet"` | `T` (K, > 0) | Wandtemperatur an der Randfläche |
+| `"neumann"` | `qIn` (W/m², endlich) | eintretender Wärmestrom, positiv = Heizen |
+| `"robin"` | `h` (W/(m²·K), ≥ 0), `Tinf` (K, > 0) | Wärmeübergang an die Umgebung |
+
+### Form (`shapes[i]`)
+
+| Feld | Typ | Regel |
+|---|---|---|
+| `id` | string | nicht leer, eindeutig, **stabil** (bleibt über Kommandos, Speichern und Laden erhalten) |
+| `name` | string | Anzeigename |
+| `geometry` | Objekt | `{ "kind": "rect", "width", "height" }` bzw. `{ "kind": "ellipse", "width", "height" }` (volle Achsen, m, > 0) oder `{ "kind": "polygon", "points": [[x, y], …] }` (≥ 3 Punkte, lokal in m, einfaches Polygon ohne Selbstüberschneidung, Umlaufsinn beliebig; keine Bézier-Kanten in v1) |
+| `transform` | Objekt | `x`, `y` (m): Position = Mittelpunkt bei Rechteck/Ellipse, Ursprung der Punkte beim Polygon; `rotation` (rad, gegen den Uhrzeigersinn) |
+| `material` | string | Schlüssel in `materials` |
+| `role` | Objekt | `{ "kind": "none" }`, `{ "kind": "heater", "power": P }` (W/m, endlich; negativ = Senke; gleichmäßig über die sichtbare Fläche verteilt, eingespeist wird genau P) oder `{ "kind": "fixed", "temperature": T }` (K, > 0; Körper fester Temperatur, Zellen mit Anteil ≥ ½ werden Dirichlet-Zellen) |
+| `initialTemperature` | Zahl, optional | K, > 0; fehlt es, gilt `scene.initialTemperature` |
+
+Wie Formen auf das Gitter kommen (Teilzellen-Anteile, Mischungsregel): `docs/research/Task_06-szenenmodell-rasterung.md`.
+
+## Versionierung und Migration
+
+- `SCENE_VERSION` (`src/core/scene/serialize.ts`) ist die aktuelle Version. Eine Änderung, die alte Dateien nicht mehr gültig liest oder Bedeutungen ändert, erhöht die Version.
+- `MIGRATIONS[v]` überführt eine Rohdatei von Version `v` nach `v + 1` (Rohdaten → Rohdaten, vor der Prüfung); `parseScene` wendet sie der Reihe nach an und setzt `version` selbst. Fehlt eine Migration, lautet der Fehler `version: keine Migration von Version v auf v + 1 vorhanden`.
+- Neue Version anlegen: Typen und `decodeScene` anpassen, `SCENE_VERSION` erhöhen, Migration `MIGRATIONS[alt]` ergänzen, Test „ältere Datei lädt“ mit einer echten Datei der alten Version hinzufügen, diese Datei aktualisieren.
+- Nicht Teil des Formats: Simulationszustand (Temperaturfeld, Zeit), Ansichtseinstellungen, Undo-Historie.
+
+## Laden und Speichern in der App
+
+`src/ui/scene-file.ts`: Speichern über die File System Access API (`showSaveFilePicker`), sonst Download; Laden über `showOpenFilePicker`, sonst `<input type="file">`. Abbruch im Dialog ist kein Fehler. Ungültige Dateien zeigen eine Meldung mit Pfad und Grund (Toast); das aktuelle Dokument bleibt dann unverändert. Laden ersetzt das Dokument und leert die Undo-Historie.

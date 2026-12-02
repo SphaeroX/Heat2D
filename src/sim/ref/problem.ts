@@ -31,6 +31,12 @@ export interface ConductionProblem {
   grid: Grid;
   /** W/(m·K), > 0 */
   k: Float64Array;
+  /**
+   * Optional (Task_06, Teilzellen-Mischung): effektive Leitfähigkeit der Halbzelle je Richtung, W/(m·K), > 0.
+   * Fehlt das Feld, gilt `k` in allen vier Halbzellen. Flächenleitwerte und Randtripel verwenden die
+   * Halbzelle, die an der jeweiligen Fläche liegt (Aufarbeitung Task_06, Abschnitt 3).
+   */
+  kHalf?: Record<Side, Float64Array>;
   /** ρ·c_p in J/(m³·K), > 0 */
   rhoCp: Float64Array;
   /** volumetrische Quelle, W/m³ */
@@ -48,6 +54,7 @@ export interface ProblemInit {
   dx: number;
   dy: number;
   k: number | Float64Array;
+  kHalf?: Record<Side, Float64Array>;
   rhoCp: number | Float64Array;
   q?: number | Float64Array;
   fixed?: Uint8Array;
@@ -111,6 +118,18 @@ export function validateProblem(pr: ConductionProblem): void {
       throw new RangeError(`fixedT[${p}] ist nicht endlich`);
     }
   }
+  if (pr.kHalf) {
+    for (const side of SIDES) {
+      const f = pr.kHalf[side];
+      if (!f || f.length !== n) throw new RangeError(`kHalf.${side}: Länge ${f?.length}, erwartet ${n}`);
+      for (let p = 0; p < n; p++) {
+        const v = f[p] ?? Number.NaN;
+        if (!(v > 0 && Number.isFinite(v))) {
+          throw new RangeError(`kHalf.${side}[${p}] = ${v} muss endlich und > 0 sein`);
+        }
+      }
+    }
+  }
   for (const side of SIDES) {
     const b = pr.bc[side];
     const len = sideLength(pr.grid, side);
@@ -140,6 +159,16 @@ export function createProblem(init: ProblemInit): ConductionProblem {
   const pr: ConductionProblem = {
     grid: { nx: init.nx, ny: init.ny, dx: init.dx, dy: init.dy },
     k: cellField("k", init.k, n, 0),
+    ...(init.kHalf
+      ? {
+          kHalf: {
+            west: Float64Array.from(init.kHalf.west ?? []),
+            east: Float64Array.from(init.kHalf.east ?? []),
+            south: Float64Array.from(init.kHalf.south ?? []),
+            north: Float64Array.from(init.kHalf.north ?? []),
+          },
+        }
+      : {}),
     rhoCp: cellField("rhoCp", init.rhoCp, n, 0),
     q: cellField("q", init.q, n, 0),
     fixed,

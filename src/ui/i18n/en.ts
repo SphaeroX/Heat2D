@@ -4,7 +4,8 @@ import type { MessageKey } from "./de";
 export const en: Record<MessageKey, string> = {
   "app.title": "Heat2D",
   "app.docName": "Untitled",
-  "app.docState": "Placeholder scene",
+  "app.docSaved": "saved",
+  "app.docModified": "modified",
 
   "menu.file": "File",
   "menu.edit": "Edit",
@@ -13,6 +14,11 @@ export const en: Record<MessageKey, string> = {
   "menu.undo": "Undo",
   "menu.redo": "Redo",
   "menu.settings": "Settings",
+  "file.open": "Open scene …",
+  "file.save": "Save scene …",
+  "file.openError": "Could not load the scene",
+  "file.saveError": "Could not save the scene",
+  "file.dismiss": "Dismiss message",
 
   "time.reset": "Reset to t = 0",
   "time.step": "Single step",
@@ -56,7 +62,7 @@ export const en: Record<MessageKey, string> = {
   "inspector.resolution": "Resolution",
   "inspector.substeps": "Steps per frame (max)",
   "inspector.sceneInfo":
-    "Test scene: copper bar in PVC, heater at 70 °C, heat transfer h = 10 W/(m²·K) to 20 °C. Conduction with RKL2 super-steps.",
+    "Scene from a JSON file (format v1). Shapes are rasterized on the GPU with sub-cell fractions; conduction with RKL2 super-steps.",
   "inspector.objectEmpty": "No part selected",
   "inspector.objectEmptyHint": "Drawing tools follow in a later version.",
 

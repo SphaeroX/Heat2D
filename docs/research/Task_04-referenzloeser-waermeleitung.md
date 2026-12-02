@@ -116,6 +116,8 @@ Innere y-Flächen (zwischen `(i,j)` und `(i,j+1)`), Array `gy` der Länge `nx·(
 gy[j·nx+i] = (2·kS·kN / (kS + kN)) · (dx / dy)        kS = k[j·nx+i], kN = k[(j+1)·nx+i]
 ```
 
+**Erweiterung Task_06 (Halbzellen):** Trägt das Problem `kHalf` (effektive Leitfähigkeit je Halbzelle und Richtung aus der Teilzellen-Mischung), stehen in diesen Formeln statt `kP`/`kE` die einander zugewandten Halbzellen `kHalf.east[P]`, `kHalf.west[E]` (x) bzw. `kHalf.north[S]`, `kHalf.south[N]` (y); Randtripel (3.4) nutzen `kHalf[Seite]` der Randzelle. Ohne `kHalf` gilt das Schema unverändert. Herleitung und Orakel: `docs/research/Task_06-szenenmodell-rasterung.md`, Abschnitt 3.
+
 Auswertungsreihenfolge in f64 (für bitgleiche CPU-Implementierungen): erst `2·kP·kE` als `(2*kP)*kE`, dann Division durch `(kP+kE)`, dann Multiplikation mit dem Quotienten `dy/dx` (einmal vorab berechnet).
 
 ### 3.4 Randkoeffizienten (abgeleitet)
@@ -313,7 +315,7 @@ Für die GPU (Task_05): `gx`, `gy`, `cap`, `fixed`, `fixedT` und die Randtripel 
 ## 9. Gültigkeitsgrenzen, Annahmen, Fallstricke
 
 - Konstante Stoffwerte je Zelle (keine Temperaturabhängigkeit), lineare Randbedingungen; Strahlungsrand `εσ(T⁴ − T_sur⁴)` gehört nicht dazu (Task_16).
-- Teilzellen-Anteile (Task_06) ändern nur `k`/`ρc_p` je Zelle bzw. später die Flächenleitwerte; das Schema bleibt.
+- Teilzellen-Anteile (Task_06) ändern nur `ρc_p` je Zelle und die Flächenleitwerte über Halbzellen-Leitfähigkeiten `kHalf` (3.3); das Schema bleibt.
 - Randparameter zeitlich konstant je Schritt (zeitabhängige Ränder: Wert zum jeweiligen Zeitpunkt einsetzen – explizit `t^n`, implizit `t^{n+1}`).
 - Dirichlet am Gebietsrand gilt an der **Fläche**, feste Zellen im **Zellmittelpunkt** – bewusster Unterschied (Abschnitt 2.5); bei feinem Gitter/hohem k_fix verschwindet er.
 - Explizites Verfahren: Grenze aus 4.1, nicht `ρc_pΔx²/(4k)`.

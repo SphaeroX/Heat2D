@@ -14,6 +14,7 @@ Eine inkompressible Strömung auf einem versetzten (MAC-)Gitter mit inkrementell
 - **Voraussetzung:** Task_12 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Strömung: inkrementelle Projektion und begrenzte, konservative Advektion“, „Lattice-Boltzmann ist schnell, aber der falsche Kern“, Benchmark-Tabelle. Keine Wirbelverstärkung (vorticity confinement), keine FFT-Poisson-Löser.
 
+- **Aus dem Szenenmodell (Task_06):** Die Rasterung liefert je Zelle den Festphasenanteil (`F.SOLID`) und die offenen (Fluid-)Anteile der West- und Südfläche (`F.OPEN_W`, `F.OPEN_S`; `src/sim/raster/fields.ts`), auf CPU und GPU identisch. Ost-/Nordflächen am Gebietsrand gehören zu keiner Zelle (Gebietswand). Fluid ist, was ein Material mit `phase: "fluid"` füllt (Hintergrund oder Form). Fallstrick: Liegt eine Kante exakt auf einer Zellfläche, entscheidet das Vorzeichen von `d` (Rundung) über offen/zu – Flächen zwischen Fest- und Fluidzelle über die Nachbar-Volumenanteile absichern (Aufarbeitung Task_06, Abschnitt 7). Die Felder liegen nach der Rasterung als f64-Kopie auf der CPU (`SceneCompiler.fields`); für die GPU-Projektion als Buffer hochladen oder einen GPU-direkten Weg ergänzen.
 ## Umfang
 
 **Gehört dazu:**

@@ -12,7 +12,8 @@
 ## Struktur und Organisation
 
 - Neue Physik oder Numerik gehört nach `src/sim/` (CPU-Referenz und GPU-Variante nebeneinander, gleiche Schnittstelle).
-- Neue Szenenobjekte (Formen, Sensoren, Geräte) werden im Kern als Dokumenttyp mit Serialisierung und Kommando angelegt, bevor UI dafür entsteht.
+- Neue Szenenobjekte (Formen, Sensoren, Geräte) werden im Kern als Dokumenttyp mit Serialisierung und Kommando angelegt, bevor UI dafür entsteht. Ort: `src/core/scene/` (Typen, Prüfung in `validate.ts`, Kommando mit Inversem in `commands.ts`, Format in `docs/scene-format.md`).
+- Dokumente sind unveränderlich; die UI ändert sie nur über `SceneHistory.execute(cmd)`. Simulationszustand (Feld, Zeit) gehört nie ins Dokument oder in die Historie.
 - Jede Benutzeraktion ist ein Kommando der Kommando-API (ab Task_18); UI ruft keine Kernfunktionen direkt mutierend auf.
 
 ## Best Practices (projektspezifisch)

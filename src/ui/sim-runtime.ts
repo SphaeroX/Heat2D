@@ -1,7 +1,10 @@
+import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { GpuHeatSolver } from "../sim/gpu/heat-solver";
-import { TWO_MATERIAL_SCENE, twoMaterialScene } from "../sim/scenes";
+import type { HeaterReport } from "../sim/raster/assemble";
+import { SceneCompiler } from "../sim/raster/compiler";
+import { GpuRasterizer } from "../sim/raster/raster-gpu";
 import type { EnergyReport, StepPlan } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
 
@@ -17,10 +20,14 @@ export interface RuntimeStats {
   /** letzte asynchron gelesene Energiebilanz (null, solange keine vorliegt) */
   energy: EnergyReport | null;
   running: boolean;
+  /** Gitter der aktuell simulierten Szene (null, solange die erste Rasterung läuft) */
+  grid: { nx: number; ny: number } | null;
+  /** Bericht über die Wärmequellen der Szene (eingespeiste Leistung) */
+  heaters: HeaterReport[];
 }
 
-/** Übertemperatur des Heizkörpers in K (Anzeigebereich T_ref … T_ref + ΔT). */
-export const HOT_SPOT_DELTA_T = TWO_MATERIAL_SCENE.heater - TWO_MATERIAL_SCENE.ambient;
+/** Anzeigebereich T_ref … T_ref + ΔT in K (feste Legende bis Task_10). */
+export const HOT_SPOT_DELTA_T = 50;
 /** Superschritt als Vielfaches von Δt_pos: 27 = RKL2 mit s = 10 (Aufarbeitung Task_05, 2.3). */
 export const SUPERSTEP_FACTOR = 27;
 /** GPU-Zeit je Bild, auf die die Schrittzahl geregelt wird, ms. */
@@ -28,7 +35,9 @@ export const FRAME_BUDGET_MS = 12;
 const STATS_INTERVAL_MS = 500;
 
 /**
- * Verbindet GPU-Kontext, Leitungslöser, Renderer und Canvas mit einer requestAnimationFrame-Schleife.
+ * Verbindet GPU-Kontext, Szenen-Rasterung (GPU), Leitungslöser, Renderer und Canvas mit einer
+ * requestAnimationFrame-Schleife. Eine geänderte Szene wird asynchron (nur im geänderten Bereich) neu
+ * gerastert und per `setProblem` übernommen – das Temperaturfeld bleibt bei gleichem Gitter erhalten.
  * Neue Arbeit wird erst übermittelt, wenn die vorige fertig ist (kein Aufstauen in der Queue); die
  * Schritte je Bild folgen dem Frame-Budget (höchstens der eingestellte Wert). Kein Readback je Schritt:
  * nur eine asynchrone Energiediagnose je Statistikintervall. Nach Geräteverlust Neuaufbau.
@@ -40,7 +49,14 @@ export class SimRuntime {
   private canvasCtx: GPUCanvasContext | null = null;
   private solver: GpuHeatSolver | null = null;
   private renderer: FieldRenderer | null = null;
-  private n: number;
+  private compiler: SceneCompiler | null = null;
+  private rasterizer: GpuRasterizer | null = null;
+  private scene: SceneDocument;
+  /** Anfangsfeld der aktuellen Szene (für „Reset auf t = 0“) */
+  private T0: Float64Array | null = null;
+  private heaters: HeaterReport[] = [];
+  /** wird bei jedem GPU-Neuaufbau erhöht; veraltete asynchrone Rasterungen verwerfen sich selbst */
+  private generation = 0;
   private maxStepsPerFrame: number;
   private stepsPerFrame: number;
   private running: boolean;
@@ -56,13 +72,13 @@ export class SimRuntime {
     ctx: GpuContext,
     canvas: HTMLCanvasElement,
     format: GPUTextureFormat,
-    opts: { n: number; stepsPerFrame: number; running: boolean },
+    opts: { scene: SceneDocument; stepsPerFrame: number; running: boolean },
     private readonly onStats: (s: RuntimeStats) => void,
   ) {
     this.ctx = ctx;
     this.canvas = canvas;
     this.format = format;
-    this.n = opts.n;
+    this.scene = opts.scene;
     this.maxStepsPerFrame = opts.stepsPerFrame;
     this.stepsPerFrame = opts.stepsPerFrame;
     this.running = opts.running;
@@ -74,27 +90,72 @@ export class SimRuntime {
 
   private build(): void {
     const device = this.ctx.device;
-    this.canvas.width = this.n;
-    this.canvas.height = this.n;
+    this.generation++;
     this.canvasCtx = this.canvas.getContext("webgpu");
     this.canvasCtx?.configure({ device, format: this.format, alphaMode: "opaque" });
-    const scene = twoMaterialScene(this.n);
-    this.solver = GpuHeatSolver.create(device, scene.problem, { tRef: scene.tRef });
-    this.solver.setTemperature(scene.T0);
-    this.solver.setTimeStep(this.solver.dtPos * SUPERSTEP_FACTOR);
     this.renderer = FieldRenderer.create(device, this.format);
-    this.renderer.setField(this.solver);
     this.renderer.setRange(0, HOT_SPOT_DELTA_T);
+    this.rasterizer = new GpuRasterizer(device);
+    this.compiler = new SceneCompiler(this.rasterizer);
+    this.busy = false;
+    this.dirty = true;
+    this.resetWindow();
+    void this.applyScene(this.scene);
+    this.emit();
+  }
+
+  /** Rastert die Szene (asynchron, nur Änderungen) und übergibt sie dem Löser. */
+  private async applyScene(doc: SceneDocument): Promise<void> {
+    const gen = this.generation;
+    const compiler = this.compiler;
+    if (!compiler) return;
+    let r: Awaited<ReturnType<SceneCompiler["compile"]>>;
+    try {
+      r = await compiler.compile(doc);
+    } catch (e) {
+      // Geräteverlust während der Rasterung: der Neuaufbau rastert erneut
+      if (gen === this.generation) console.error("Rasterung fehlgeschlagen", e);
+      return;
+    }
+    if (gen !== this.generation || doc !== this.scene) return;
+    const device = this.ctx.device;
+    const { nx, ny } = r.problem.grid;
+    const s = this.solver;
+    if (s && s.nx === nx && s.ny === ny && s.tRef === r.tRef) {
+      s.setProblem(r.problem);
+    } else {
+      s?.destroy();
+      this.canvas.width = nx;
+      this.canvas.height = ny;
+      const solver = GpuHeatSolver.create(device, r.problem, { tRef: r.tRef });
+      solver.setTemperature(r.T0);
+      this.solver = solver;
+      this.renderer?.setField(solver);
+    }
+    const solver = this.solver as GpuHeatSolver;
+    solver.setTimeStep(solver.dtPos * SUPERSTEP_FACTOR);
+    this.T0 = r.T0;
+    this.heaters = r.heaters;
     this.busy = false;
     this.dirty = true;
     this.resetWindow();
     this.emit();
   }
 
+  /** Neue Szene übernehmen (z. B. nach einem Kommando, Undo/Redo oder Laden). */
+  setScene(doc: SceneDocument): void {
+    if (doc === this.scene) return;
+    this.scene = doc;
+    void this.applyScene(doc);
+  }
+
   private releaseGpu(): void {
+    this.generation++;
     this.solver = null;
     this.renderer = null;
     this.canvasCtx = null;
+    this.compiler = null;
+    this.rasterizer = null;
   }
 
   private resetWindow(): void {
@@ -113,6 +174,8 @@ export class SimRuntime {
       plan: s?.plan ?? null,
       energy: s?.latestEnergy() ?? null,
       running: this.running,
+      grid: s ? { nx: s.nx, ny: s.ny } : null,
+      heaters: this.heaters,
     });
   }
 
@@ -162,16 +225,10 @@ export class SimRuntime {
     this.resetWindow();
   }
 
-  setGridSize(n: number): void {
-    if (n === this.n) return;
-    this.n = n;
-    this.disposeGpu();
-    this.build();
-  }
-
+  /** „Reset auf t = 0“: Anfangsfeld der aktuellen Szene (gehört nicht zur Undo-Historie). */
   reset(): void {
-    if (!this.solver) return;
-    this.solver.setTemperature(twoMaterialScene(this.n).T0);
+    if (!this.solver || !this.T0) return;
+    this.solver.setTemperature(this.T0);
     this.dirty = true;
     this.resetWindow();
     this.emit();
@@ -187,6 +244,7 @@ export class SimRuntime {
   private disposeGpu(): void {
     this.solver?.destroy();
     this.renderer?.destroy();
+    this.rasterizer?.destroy();
     this.canvasCtx?.unconfigure();
     this.releaseGpu();
   }

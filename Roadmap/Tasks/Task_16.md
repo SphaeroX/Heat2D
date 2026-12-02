@@ -14,6 +14,7 @@ Graue, diffuse Wärmestrahlung zwischen Oberflächen wird berechnet: Sichtfaktor
 - **Voraussetzung:** Task_15 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Strahlung gehört in den Kern“, „Strahlung und Phasenwechsel numerisch“. Energy2D: Patches 5 % der Gebietsbreite, 2 Sweeps, nur alle 20 Schritte, Ecken doppelt gezählt – alles vermeiden. Radiance Cascades nur als spätere Vorschau, nicht als Kern.
 
+- **Aus dem Szenenmodell (Task_06):** Formen liegen analytisch im Dokument vor (Rechteck, Ellipse, Polygon mit Transformation; `src/core/scene/geometry.ts`, Abstandsfelder `src/sim/raster/sdf.ts`); Strahlungsflächen (Patches) lassen sich exakt aus den Kanten statt aus dem Zellraster gewinnen. Emissionsgrad ist noch kein Material-/Formfeld – Formatversion des Szenenformats erhöhen und Migration ergänzen (`docs/scene-format.md`).
 ## Umfang
 
 **Gehört dazu:**

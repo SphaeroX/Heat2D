@@ -1,0 +1,79 @@
+// Dokumentmodell einer Szene (Kern, ohne DOM/GPU). Alle Größen in SI-Einheiten; Dateiformat und
+// Einheiten: docs/scene-format.md. Dokumente sind unveränderlich: Änderungen laufen über Kommandos
+// (`commands.ts`), die ein neues Dokument mit struktureller Teilung liefern.
+
+export type Side = "west" | "east" | "south" | "north";
+export const SIDES: readonly Side[] = ["west", "east", "south", "north"];
+
+/** Stoffwerte, konstant (keine Temperaturabhängigkeit in v1). */
+export interface Material {
+  name: string;
+  /** Wärmeleitfähigkeit, W/(m·K), > 0 */
+  k: number;
+  /** Dichte, kg/m³, > 0 */
+  rho: number;
+  /** spezifische Wärmekapazität, J/(kg·K), > 0 */
+  cp: number;
+  /** Fluid-Zellen sind für die Strömung (ab Task_13) offen; für die Leitung ohne Bedeutung. */
+  phase: "solid" | "fluid";
+}
+
+/** Geometrie in lokalen Koordinaten (Ursprung = Position der Form, vor der Drehung), m. */
+export type Geometry =
+  | { kind: "rect"; width: number; height: number }
+  | { kind: "ellipse"; width: number; height: number }
+  /** einfaches Polygon (ohne Selbstüberschneidung), ≥ 3 Punkte, Umlaufsinn beliebig */
+  | { kind: "polygon"; points: readonly (readonly [number, number])[] };
+
+/** Lage der Form: Position (m) im Gebiet und Drehung gegen den Uhrzeigersinn (rad). */
+export interface Transform {
+  x: number;
+  y: number;
+  rotation: number;
+}
+
+/** Thermische Rolle einer Form. */
+export type Role =
+  | { kind: "none" }
+  /** Wärmequelle: Gesamtleistung je Meter Tiefe, W/m (gleichmäßig über die sichtbare Fläche verteilt) */
+  | { kind: "heater"; power: number }
+  /** Körper fester Temperatur (Dirichlet-Zellen), K */
+  | { kind: "fixed"; temperature: number };
+
+export interface Shape {
+  /** stabile, eindeutige ID (bleibt über alle Kommandos und Speichern/Laden erhalten) */
+  id: string;
+  name: string;
+  geometry: Geometry;
+  transform: Transform;
+  /** Schlüssel in `SceneDocument.materials` */
+  material: string;
+  role: Role;
+  /** Anfangstemperatur der Form, K; fehlt sie, gilt die der Szene */
+  initialTemperature?: number;
+}
+
+export type BoundarySpec =
+  | { type: "adiabatic" }
+  /** Wandtemperatur, K */
+  | { type: "dirichlet"; T: number }
+  /** eintretender Wärmestrom, W/m² (positiv = Heizen) */
+  | { type: "neumann"; qIn: number }
+  /** Wärmeübergang h in W/(m²·K), Umgebungstemperatur in K */
+  | { type: "robin"; h: number; Tinf: number };
+
+export interface SceneDocument {
+  name: string;
+  /** Rechengebiet [0, width] × [0, height], m; y nach oben */
+  domain: { width: number; height: number };
+  /** Zellen in x und y */
+  grid: { nx: number; ny: number };
+  /** Anfangstemperatur der Szene (Hintergrund und Formen ohne eigene), zugleich Bezugstemperatur, K */
+  initialTemperature: number;
+  /** Material, das alle nicht von Formen bedeckten Teile füllt */
+  background: { material: string };
+  boundary: Record<Side, BoundarySpec>;
+  materials: Record<string, Material>;
+  /** Zeichenreihenfolge: spätere Formen liegen oben und verdecken frühere */
+  shapes: Shape[];
+}

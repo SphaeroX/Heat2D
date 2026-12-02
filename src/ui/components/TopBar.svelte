@@ -17,6 +17,14 @@ let {
   onTogglePlay,
   onReset,
   onStep,
+  docName,
+  docModified = false,
+  canUndo = false,
+  canRedo = false,
+  onUndo = () => {},
+  onRedo = () => {},
+  onOpen = () => {},
+  onSave = () => {},
 }: {
   t: Translate;
   locale: Locale;
@@ -29,25 +37,80 @@ let {
   onTogglePlay: () => void;
   onReset: () => void;
   onStep: () => void;
+  docName?: string;
+  docModified?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onOpen?: () => void;
+  onSave?: () => void;
 } = $props();
+
+let fileOpen = $state(false);
+function pick(action: () => void) {
+  fileOpen = false;
+  action();
+}
+function onMenuKey(e: KeyboardEvent) {
+  if (e.key === "Escape") fileOpen = false;
+}
 </script>
 
 <header class="ed-top">
   <div class="ed-brand"><Logo />{t("app.title")}</div>
   <nav class="menus">
-    <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.file")}</button>
+    <div class="menu-anchor">
+      <button
+        class="btn btn--ghost btn--sm"
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={fileOpen}
+        data-testid="file-menu"
+        onclick={() => (fileOpen = !fileOpen)}
+        onkeydown={onMenuKey}
+      >{t("menu.file")}</button>
+      {#if fileOpen}
+        <div class="menu file-menu" role="menu" tabindex="-1" onkeydown={onMenuKey}>
+          <button class="menu-item" type="button" role="menuitem" data-testid="file-open" onclick={() => pick(onOpen)}>
+            {t("file.open")}
+          </button>
+          <button class="menu-item" type="button" role="menuitem" data-testid="file-save" onclick={() => pick(onSave)}>
+            {t("file.save")}
+          </button>
+        </div>
+      {/if}
+    </div>
     <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.edit")}</button>
     <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.view")}</button>
     <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.help")}</button>
   </nav>
   <div class="sep-v"></div>
-  <button class="icon-btn" type="button" aria-label={t("menu.undo")} title={t("menu.undo")} disabled>
+  <button
+    class="icon-btn"
+    type="button"
+    aria-label={t("menu.undo")}
+    title={t("menu.undo")}
+    disabled={!canUndo}
+    data-testid="undo"
+    onclick={onUndo}
+  >
     <Icon name="undo" />
   </button>
-  <button class="icon-btn" type="button" aria-label={t("menu.redo")} title={t("menu.redo")} disabled>
+  <button
+    class="icon-btn"
+    type="button"
+    aria-label={t("menu.redo")}
+    title={t("menu.redo")}
+    disabled={!canRedo}
+    data-testid="redo"
+    onclick={onRedo}
+  >
     <Icon name="redo" />
   </button>
-  <div class="ed-doc"><b>{t("app.docName")}</b><span>{t("app.docState")}</span></div>
+  <div class="ed-doc" data-testid="doc-name">
+    <b>{docName || t("app.docName")}</b><span>{docModified ? t("app.docModified") : t("app.docSaved")}</span>
+  </div>
   <span class="ed-spacer"></span>
   <div class="time">
     <button class="icon-btn" type="button" aria-label={t("time.reset")} title={t("time.reset")} disabled={!ready} onclick={onReset}>
@@ -110,5 +173,24 @@ let {
   .menus {
     display: flex;
     gap: var(--space-0-5);
+  }
+  .menu-anchor {
+    position: relative;
+  }
+  .file-menu {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    left: 0;
+  }
+  /* Menüeinträge als Buttons: Aussehen kommt aus .menu-item (Design-System) */
+  .file-menu .menu-item {
+    width: 100%;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+  }
+  .file-menu .menu-item:hover {
+    background: var(--bg-hover);
   }
 </style>

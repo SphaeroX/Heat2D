@@ -1,5 +1,9 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import exampleScene from "../core/scene/examples/kupferstab.json?raw";
+import { SceneHistory } from "../core/scene/history";
+import { parseScene } from "../core/scene/serialize";
+import type { SceneDocument } from "../core/scene/types";
 import { COLORMAPS } from "../render/colormap";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
@@ -12,6 +16,7 @@ import TopBar from "./components/TopBar.svelte";
 import { type GpuState, gpuMessage } from "./gpu-state";
 import { formatInteger } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
+import { openSceneFile, saveSceneFile } from "./scene-file";
 import { HOT_SPOT_DELTA_T, type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
   nextThemePreference,
@@ -73,13 +78,31 @@ const t = $derived(createTranslator(locale));
 
 const GRID_OPTIONS = [256, 512, 1024] as const;
 const STEP_OPTIONS = [1, 10, 100, 1000, 2000, 5000] as const;
-/** Bezugstemperatur der Testszene in °C (Feld in Differenzform T − T_ref). */
+/** Unterer Rand der festen Legende in °C (Bezugstemperatur der Beispielszene; automatische Grenzen: Task_10). */
 const T_REF_C = 20;
+
+// Dokumentmodell: Beispielszene aus JSON, Änderungen nur über Kommandos (Undo/Redo)
+const history = new SceneHistory(parseScene(exampleScene));
+let doc = $state.raw<SceneDocument>(history.doc);
+let savedDoc = $state.raw<SceneDocument>(history.doc);
+let canUndo = $state(false);
+let canRedo = $state(false);
+let fileError = $state<{ title: string; text: string } | null>(null);
+history.subscribe((d) => {
+  doc = d;
+  canUndo = history.canUndo;
+  canRedo = history.canRedo;
+});
 
 let gpu = $state<GpuState>({ kind: "pending" });
 let lost = $state(false);
 let running = $state(untrack(() => autoplay));
-let gridSize = $state(256);
+let gridSize = $state(untrack(() => doc.grid.nx));
+const gridOptions = $derived(
+  (GRID_OPTIONS as readonly number[]).includes(doc.grid.nx)
+    ? GRID_OPTIONS
+    : [...GRID_OPTIONS, doc.grid.nx].sort((a, b) => a - b),
+);
 let stepsPerFrame = $state(10);
 let stats = $state<RuntimeStats>({
   stepCount: 0,
@@ -89,6 +112,8 @@ let stats = $state<RuntimeStats>({
   plan: null,
   energy: null,
   running: false,
+  grid: null,
+  heaters: [],
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let runtime = $state.raw<SimRuntime | null>(null);
@@ -143,7 +168,7 @@ $effect(() => {
   const cv = canvas;
   if (g.kind !== "ok" || !cv || !nav?.gpu) return;
   const format = nav.gpu.getPreferredCanvasFormat();
-  const opts = untrack(() => ({ n: gridSize, stepsPerFrame, running }));
+  const opts = untrack(() => ({ scene: doc, stepsPerFrame, running }));
   const rt = new SimRuntime(g, cv, format, opts, (s) => {
     stats = s;
   });
@@ -155,8 +180,17 @@ $effect(() => {
 });
 // Wichtig: Werte vor dem optionalen Aufruf lesen, sonst verfolgt Svelte die Abhängigkeit nicht.
 $effect(() => {
+  const d = doc;
+  runtime?.setScene(d);
+  gridSize = d.grid.nx;
+});
+// Auflösung ist eine Eigenschaft der Szene → Kommando (rückgängig machbar); Seitenverhältnis bleibt
+$effect(() => {
   const n = gridSize;
-  runtime?.setGridSize(n);
+  const d = untrack(() => doc);
+  if (n === d.grid.nx) return;
+  const ny = Math.max(1, Math.round((n * d.domain.height) / d.domain.width));
+  history.execute({ type: "updateScene", changes: { grid: { nx: n, ny } } });
 });
 $effect(() => {
   const k = stepsPerFrame;
@@ -170,6 +204,27 @@ function toggleTheme() {
 function toggleLocale() {
   locale = locale === "de" ? "en" : "de";
   write(LOCALE_STORAGE_KEY, locale);
+}
+async function openFile() {
+  try {
+    const loaded = await openSceneFile();
+    if (!loaded) return;
+    history.reset(loaded);
+    savedDoc = loaded;
+    fileError = null;
+  } catch (e) {
+    fileError = { title: t("file.openError"), text: (e as Error).message };
+  }
+}
+async function saveFile() {
+  const d = doc;
+  try {
+    const r = await saveSceneFile(d);
+    if (r !== "cancelled") savedDoc = d;
+    fileError = null;
+  } catch (e) {
+    fileError = { title: t("file.saveError"), text: (e as Error).message };
+  }
 }
 function togglePlay() {
   running = !running;
@@ -190,6 +245,14 @@ function togglePlay() {
     onTogglePlay={togglePlay}
     onReset={() => runtime?.reset()}
     onStep={() => runtime?.stepOnce()}
+    docName={doc.name}
+    docModified={doc !== savedDoc}
+    {canUndo}
+    {canRedo}
+    onUndo={() => history.undo()}
+    onRedo={() => history.redo()}
+    onOpen={openFile}
+    onSave={saveFile}
   />
   <ToolBar {t} />
   <section class="ed-canvas">
@@ -210,6 +273,18 @@ function togglePlay() {
       </span>
     </div>
     <div class="ed-stage">
+      {#if fileError}
+        <div class="toast file-toast" role="alert" data-testid="file-error">
+          <span><Icon name="error" /></span>
+          <div class="t-body">
+            <span class="t-title">{fileError.title}</span>
+            <span class="t-text">{fileError.text}</span>
+          </div>
+          <button class="icon-btn" type="button" aria-label={t("file.dismiss")} onclick={() => (fileError = null)}>
+            <Icon name="close" />
+          </button>
+        </div>
+      {/if}
       {#if message}
         <div class="ed-hint" role="alert" data-testid="gpu-message">
           <h3>{t(message[0])}</h3>
@@ -237,12 +312,18 @@ function togglePlay() {
     {locale}
     bind:gridSize
     bind:stepsPerFrame
-    gridOptions={GRID_OPTIONS}
+    {gridOptions}
     stepOptions={STEP_OPTIONS}
     disabled={!ready}
   />
   <BottomPanel {t} />
-  <StatusBar {t} {locale} {gpu} {gridSize} stepsPerSecond={stats.stepsPerSecond} plan={stats.plan} />
+  <StatusBar
+    {t}
+    {locale}
+    {gpu}
+    gridSize={stats.grid?.nx ?? doc.grid.nx}
+    gridNy={stats.grid?.ny ?? doc.grid.ny}
+    stepsPerSecond={stats.stepsPerSecond} plan={stats.plan} />
 </div>
 
 <style>
@@ -256,6 +337,12 @@ function togglePlay() {
   }
   .legend-box {
     height: calc(0.9 * (100% - 2 * var(--space-6)));
+  }
+  .file-toast {
+    position: absolute;
+    right: var(--space-4);
+    bottom: var(--space-4);
+    z-index: var(--z-popover);
   }
   .ramp-swatch {
     display: inline-block;

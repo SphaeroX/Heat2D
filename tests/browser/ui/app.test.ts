@@ -139,3 +139,40 @@ describe("App mit WebGPU", () => {
     );
   });
 });
+
+describe("App mit Szenendokument (Task_06)", () => {
+  it("lädt die Beispielszene aus JSON; Auflösung ist ein Kommando mit Undo/Redo", async () => {
+    const el = start({ nav: navigator, storage: memoryStorage(), initialLocale: "de", autoplay: false });
+    expect(el.querySelector("[data-testid=doc-name]")?.textContent).toContain("Kupferstab in PVC");
+    expect(el.querySelector("[data-testid=doc-name]")?.textContent).toContain(de["app.docSaved"]);
+    await waitFor(() => el.querySelector("canvas")?.width === 256);
+    const undo = el.querySelector<HTMLButtonElement>("[data-testid=undo]");
+    const redo = el.querySelector<HTMLButtonElement>("[data-testid=redo]");
+    expect(undo?.disabled).toBe(true);
+    const sel = el.querySelector<HTMLSelectElement>("[data-testid=grid-size]");
+    await waitFor(() => sel?.disabled === false);
+    if (!sel || !undo || !redo) throw new Error("Bedienelement fehlt");
+    sel.value = "512";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    await waitFor(() => el.querySelector("canvas")?.width === 512);
+    expect(undo.disabled).toBe(false);
+    expect(el.querySelector("[data-testid=doc-name]")?.textContent).toContain(de["app.docModified"]);
+    undo.click();
+    flushSync();
+    await waitFor(() => el.querySelector("canvas")?.width === 256);
+    expect(sel.value).toBe("256");
+    expect(redo.disabled).toBe(false);
+    redo.click();
+    flushSync();
+    await waitFor(() => el.querySelector("canvas")?.width === 512);
+  });
+
+  it("Datei-Menü zeigt Öffnen und Speichern", () => {
+    const el = start({ nav: {}, storage: memoryStorage(), initialLocale: "de" });
+    el.querySelector<HTMLButtonElement>("[data-testid=file-menu]")?.click();
+    flushSync();
+    expect(el.querySelector("[data-testid=file-open]")?.textContent).toContain(de["file.open"]);
+    expect(el.querySelector("[data-testid=file-save]")?.textContent).toContain(de["file.save"]);
+  });
+});

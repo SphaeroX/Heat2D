@@ -2,7 +2,8 @@
 export const de = {
   "app.title": "Heat2D",
   "app.docName": "Unbenannt",
-  "app.docState": "Platzhalter-Szene",
+  "app.docSaved": "gespeichert",
+  "app.docModified": "geändert",
 
   "menu.file": "Datei",
   "menu.edit": "Bearbeiten",
@@ -11,6 +12,11 @@ export const de = {
   "menu.undo": "Rückgängig",
   "menu.redo": "Wiederholen",
   "menu.settings": "Einstellungen",
+  "file.open": "Szene öffnen …",
+  "file.save": "Szene speichern …",
+  "file.openError": "Szene konnte nicht geladen werden",
+  "file.saveError": "Szene konnte nicht gespeichert werden",
+  "file.dismiss": "Meldung schließen",
 
   "time.reset": "Zurücksetzen auf t = 0",
   "time.step": "Einzelschritt",
@@ -54,7 +60,7 @@ export const de = {
   "inspector.resolution": "Auflösung",
   "inspector.substeps": "Schritte je Bild (max.)",
   "inspector.sceneInfo":
-    "Testszene: Kupferstab in PVC, Heizkörper 70 °C, Übergang h = 10 W/(m²·K) zu 20 °C. Wärmeleitung mit RKL2-Superschritten.",
+    "Szene aus einer JSON-Datei (Format v1). Formen werden auf der GPU mit Teilzellen-Anteilen gerastert; Wärmeleitung mit RKL2-Superschritten.",
   "inspector.objectEmpty": "Kein Teil ausgewählt",
   "inspector.objectEmptyHint": "Zeichenwerkzeuge folgen in einer späteren Version.",
 

@@ -14,6 +14,7 @@ Alle Editor- und Simulationsaktionen sind als dokumentierte, typisierte Kommando
 - **Voraussetzung:** Task_17 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „eine einzige saubere Kommandoschnittstelle, auf der Undo, Skripting, Parameterstudien und KI aufsetzen“. Kommandos aus Task_06 sind die Basis; Energy2D-Issue „keine Zeit in Skripten“ beachten. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
 
+- **Aus dem Szenenmodell (Task_06):** Kommandos sind reine, serialisierbare Daten (`Command` in `src/core/scene/commands.ts`); `applyCommand(doc, cmd)` liefert neues Dokument + inverses Kommando und prüft das Ergebnis vollständig (`CommandError` mit verständlicher Meldung). Die Kommando-API kann diese Typen direkt als Protokoll übernehmen und um Laufzeit-Aktionen (Start/Pause, Reset, Sensoren lesen) ergänzen, die **nicht** in die Undo-Historie gehören.
 ## Umfang
 
 **Gehört dazu:**

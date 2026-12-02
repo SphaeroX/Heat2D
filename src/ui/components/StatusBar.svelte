@@ -10,6 +10,7 @@ let {
   locale,
   gpu,
   gridSize,
+  gridNy = gridSize,
   stepsPerSecond,
   plan = null,
 }: {
@@ -17,6 +18,8 @@ let {
   locale: Locale;
   gpu: GpuState;
   gridSize: number;
+  /** Zellen in y (Standard: quadratisches Gitter) */
+  gridNy?: number;
   stepsPerSecond: number;
   plan?: StepPlan | null;
 } = $props();
@@ -32,7 +35,7 @@ const badge = $derived(
         }
       : { cls: "badge--error", text: t("status.noGpu") },
 );
-const grid = $derived(`${formatInteger(gridSize, locale)} × ${formatInteger(gridSize, locale)}`);
+const grid = $derived(`${formatInteger(gridSize, locale)} × ${formatInteger(gridNy, locale)}`);
 const dt = $derived(
   plan ? formatQuantity(plan.dt, "s", locale, plan.dt < 0.01 ? 5 : plan.dt < 1 ? 3 : 1) : "–",
 );

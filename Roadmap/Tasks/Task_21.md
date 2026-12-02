@@ -14,6 +14,7 @@ Eine Galerie mit eigenen Beispielszenen (keine Energy2D-Dateien) zeigt, was Heat
 - **Voraussetzung:** Task_20 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Benchmark-Tabelle mit Sollwerten und Belegstatus; Positionierung „Tiefe statt Breite“. Benchmark-Szenen existieren bereits als Tests aus Task_11, 13, 14, 16. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
 
+- **Aus dem Szenenmodell (Task_06):** Galerie-Szenen als JSON-Dateien im Format v1 ablegen (Muster `src/core/scene/examples/kupferstab.json`); ein Test sollte jede Galerie-Datei mit `parseScene` laden. Kandidat für die Validierungsgalerie: Vergleich der Teilzellen-Mischung bei schrägen Materialgrenzen (Aufarbeitung Task_06, Abschnitt 3.3 – bisher nur für ebene, achsparallele Schichten exakt belegt).
 ## Umfang
 
 **Gehört dazu:**
