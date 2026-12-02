@@ -6,7 +6,8 @@ import { SceneHistory } from "../core/scene/history";
 import { nextSensorId, sceneSensors } from "../core/scene/sensors";
 import { parseScene } from "../core/scene/serialize";
 import { type SceneDocument, type SensorKind, type Shape, sceneDepth } from "../core/scene/types";
-import { COLORMAPS } from "../render/colormap";
+import { COLORMAP_NAMES, colormapGradient } from "../render/colormap";
+import { autoIsoStep, type ColorRange } from "../render/scale";
 import {
   type AccuracyVerdict,
   accuracyVerdict,
@@ -21,14 +22,18 @@ import { SensorLog } from "../sim/sensors/log";
 import FieldView from "./components/FieldView.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
+import Legend from "./components/Legend.svelte";
 import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
+import Select from "./components/Select.svelte";
 import SensorGraph from "./components/SensorGraph.svelte";
 import StatusBar from "./components/StatusBar.svelte";
+import Switch from "./components/Switch.svelte";
 import TimeControls from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
+import ViewOptions from "./components/ViewOptions.svelte";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
 import { downloadText } from "./download";
 import {
@@ -50,7 +55,7 @@ import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "
 import { formatPercent, formatSensorValue, type MeasureUnits } from "./measure/format";
 import { seriesColor } from "./measure/graph";
 import { openSceneFile, saveSceneFile, sceneFileName } from "./scene-file";
-import { HOT_SPOT_DELTA_T, type RuntimeStats, SimRuntime } from "./sim-runtime";
+import { type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
   nextThemePreference,
   parseThemePreference,
@@ -58,6 +63,13 @@ import {
   THEME_STORAGE_KEY,
   type ThemePreference,
 } from "./theme/theme";
+import {
+  parseViewSettings,
+  resolveVisual,
+  serializeViewSettings,
+  VIEW_SETTINGS_STORAGE_KEY,
+  type ViewSettings,
+} from "./view-settings";
 
 interface StorageLike {
   getItem(k: string): string | null;
@@ -122,13 +134,19 @@ function setUnits(u: DisplayUnits) {
   units = u;
   write(DISPLAY_UNITS_STORAGE_KEY, JSON.stringify(u));
 }
+/** Ansichtseinstellungen der Feldvisualisierung (Task_10) – Einstellung, nicht Teil der Szene */
+let viewSettings = $state<ViewSettings>(parseViewSettings(read(VIEW_SETTINGS_STORAGE_KEY)));
+function updateView(p: Partial<ViewSettings>) {
+  viewSettings = { ...viewSettings, ...p };
+  write(VIEW_SETTINGS_STORAGE_KEY, serializeViewSettings(viewSettings));
+}
+let optionsOpen = $state(false);
+let optsAnchor = $state<HTMLElement | null>(null);
 /** offener Materialbibliothek-Dialog und sein Ziel (Teil oder Hintergrund) */
 let libraryTarget = $state<MaterialTarget | null>(null);
 
 const GRID_OPTIONS = [256, 512, 1024, 2048] as const;
 const STEP_OPTIONS = [1, 10, 100, 1000, 2000, 5000] as const;
-/** Unterer Rand der festen Legende in °C (Bezugstemperatur der Beispielszene; automatische Grenzen: Task_10). */
-const T_REF_C = 20;
 /** Abstand des eingepassten Felds zum Rand des Viewports, px (--space-6). */
 const FIT_MARGIN = 24;
 
@@ -174,8 +192,10 @@ let stats = $state<RuntimeStats>({
   pointerT: null,
   sensorLagFrames: Number.NaN,
   logRevision: 0,
+  field: null,
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
+let overlayCanvas = $state<HTMLCanvasElement | null>(null);
 let runtime = $state.raw<SimRuntime | null>(null);
 let edRoot = $state<HTMLElement | null>(null);
 let rootSize = $state({ w: 1440, h: 900 });
@@ -210,12 +230,35 @@ const gridOptions = $derived.by(() => {
 
 const message = $derived(gpuMessage(gpu, lost));
 const ready = $derived(gpu.kind === "ok" && !lost);
-const legendTicks = Array.from({ length: 6 }, (_, i) => T_REF_C + HOT_SPOT_DELTA_T - i * 10);
-const rampStops = COLORMAPS.inferno
-  .map((c, i) => `${c} ${(i / (COLORMAPS.inferno.length - 1)) * 100}%`)
-  .join(", ");
-const ramp = `linear-gradient(to top, ${rampStops})`;
-const rampH = `linear-gradient(to right, ${rampStops})`;
+// Feldvisualisierung: Bereich, Isothermen und Pfeilreferenz aus Einstellung + Feldstatistik
+const colormapOptions = $derived(
+  COLORMAP_NAMES.map((c) => ({
+    value: c,
+    label: t(`view.cmap.${c}`),
+    swatch: colormapGradient(c, "to right"),
+  })),
+);
+/** zuletzt automatisch bestimmter Bereich (bleibt stehen, bis eine neue Statistik vorliegt) */
+let lastAuto: ColorRange | null = null;
+const visual = $derived.by(() => {
+  const v = resolveVisual(viewSettings, units.temperature, stats.field, lastAuto, shown.initialTemperature);
+  return v;
+});
+$effect(() => {
+  if (viewSettings.rangeMode === "auto") lastAuto = visual.range;
+});
+const isoAutoStep = $derived(autoIsoStep(visual.range.min, visual.range.max));
+$effect(() => {
+  const v = visual;
+  runtime?.setVisual(v);
+});
+function toggleRangeFixed() {
+  if (viewSettings.rangeMode === "fixed") updateView({ rangeMode: "auto" });
+  else updateView({ rangeMode: "fixed", fixedMin: visual.range.min, fixedMax: visual.range.max });
+}
+function onWindowPointer(e: PointerEvent) {
+  if (optionsOpen && optsAnchor && !optsAnchor.contains(e.target as Node)) optionsOpen = false;
+}
 const selected = $derived(shown.shapes.find((s) => s.id === selectedId) ?? null);
 
 // Editor-Gesten
@@ -358,7 +401,8 @@ $effect(() => {
   const cv = canvas;
   if (g.kind !== "ok" || !cv || !nav?.gpu) return;
   const format = nav.gpu.getPreferredCanvasFormat();
-  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running }));
+  const oc = overlayCanvas;
+  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running, overlayCanvas: oc, visual }));
   const rt = new SimRuntime(g, cv, format, opts, (s) => {
     stats = s;
   });
@@ -373,6 +417,21 @@ $effect(() => {
 $effect(() => {
   const p = pointer;
   runtime?.setPointer(p);
+});
+// Lage des Overlay-Canvas (Viewport) und des Felds darin, CSS-Pixel
+$effect(() => {
+  const l = {
+    width: viewport.w,
+    height: viewport.h,
+    dpr: globalThis.devicePixelRatio || 1,
+    field: {
+      x: view.ox,
+      y: view.oy - shown.domain.height * view.scale,
+      w: shown.domain.width * view.scale,
+      h: shown.domain.height * view.scale,
+    },
+  };
+  runtime?.setOverlayLayout(l);
 });
 // Wichtig: Werte vor dem optionalen Aufruf lesen, sonst verfolgt Svelte die Abhängigkeit nicht.
 $effect(() => {
@@ -505,6 +564,10 @@ function zoomBy(f: number) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (optionsOpen && e.key === "Escape") {
+    optionsOpen = false;
+    return;
+  }
   // modaler Dialog: Editor-Kürzel ruhen
   if (libraryTarget) {
     if (e.key === "Escape") libraryTarget = null;
@@ -520,7 +583,10 @@ function onKeydown(e: KeyboardEvent) {
   const sc = shortcutFor(e);
   if (!sc) return;
   // Leertaste/Enter auf einem fokussierten Knopf lösen den Knopf aus, nicht das Kürzel
-  if ((sc.kind === "playPause" || sc.kind === "enter") && el?.closest("button, [role=slider], [role=option]"))
+  if (
+    (sc.kind === "playPause" || sc.kind === "enter") &&
+    el?.closest("button, [role=slider], [role=option], [role=switch]")
+  )
     return;
   e.preventDefault();
   switch (sc.kind) {
@@ -716,7 +782,13 @@ function openProps(id: string | null) {
 }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onpointerdown={onWindowPointer} />
+
+{#snippet overlaySwitches()}
+  <Switch checked={viewSettings.isotherms} testid="switch-isotherms" onchange={(v) => updateView({ isotherms: v })}>{t("view.isotherms")}</Switch>
+  <Switch checked={viewSettings.arrows} testid="switch-heatflow" onchange={(v) => updateView({ arrows: v })}>{t("view.heatFlow")}</Switch>
+  <Switch checked={false} disabled testid="switch-streamlines" title={t("view.streamlinesLater")}>{t("view.streamlines")}</Switch>
+{/snippet}
 
 <div
   class="ed ed--{layout} h2d"
@@ -727,6 +799,7 @@ function openProps(id: string | null) {
   data-scene-updates={stats.sceneUpdates}
   data-edit-ms={Number.isFinite(stats.editLatencyMs) ? stats.editLatencyMs.toFixed(1) : undefined}
   data-sensor-lag={Number.isFinite(stats.sensorLagFrames) ? stats.sensorLagFrames : undefined}
+  data-sps={Number.isFinite(stats.stepsPerSecond) ? Math.round(stats.stepsPerSecond) : undefined}
   lang={locale}
   bind:this={edRoot}
 >
@@ -778,18 +851,41 @@ function openProps(id: string | null) {
     {#if !tablet}
       <div class="ed-viewbar">
         <span class="label">{t("view.colorScale")}</span>
-        <button class="select" type="button" disabled>
-          <span><span class="ramp-swatch" style:background={rampH}></span>{t("view.inferno")}</span>
-          <Icon name="chevDown" />
-        </button>
-        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
-          <span class="knob"></span>{t("view.isotherms")}
-        </span>
-        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
-          <span class="knob"></span>{t("view.heatFlow")}
-        </span>
-        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
-          <span class="knob"></span>{t("view.streamlines")}
+        <Select
+          value={viewSettings.colormap}
+          options={colormapOptions}
+          label={t("view.colorScale")}
+          testid="colormap"
+          onchange={(v) => updateView({ colormap: v })}
+        />
+        {@render overlaySwitches()}
+        <span class="ed-viewopts-anchor" bind:this={optsAnchor}>
+          <button
+            class="icon-btn"
+            type="button"
+            aria-label={t("view.options")}
+            title={t("view.options")}
+            aria-expanded={optionsOpen}
+            aria-pressed={optionsOpen}
+            data-testid="view-options"
+            onclick={() => (optionsOpen = !optionsOpen)}
+          >
+            <Icon name="sliders" />
+          </button>
+          {#if optionsOpen}
+            <div
+              class="ed-viewopts"
+              role="dialog"
+              tabindex="-1"
+              aria-label={t("view.options")}
+              onkeydowncapture={(e) => {
+                if (e.key === "Escape") optionsOpen = false;
+              }}
+            >
+              <h4>{t("view.options")}</h4>
+              <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} />
+            </div>
+          {/if}
         </span>
         <span class="ed-spacer"></span>
         <span class="ed-zoom">
@@ -848,31 +944,26 @@ function openProps(id: string | null) {
           {controller}
           {view}
           bind:canvas
+          bind:overlayCanvas
           onResize={(w, h) => (viewport = { w, h })}
           onPointer={(p) => (pointer = p)}
           onDoubleTap={openProps}
           selectedSensor={selectedSensorId}
           {sensorText}
         />
-        {#if layout === "tablet-p"}
-          <div class="legend legend--h ed-legend-h">
-            <div class="legend-title">T <span class="u">°C</span></div>
-            <div class="ramp" style:background={rampH}></div>
-            <div class="ticks">
-              {#each [...legendTicks].reverse() as v}<span>{formatInteger(v, locale)}</span>{/each}
-            </div>
-          </div>
-        {:else}
-          <div class="legend legend--v legend-box" style:height="{legendH}px">
-            <div class="legend-title">T <span class="u">°C</span></div>
-            <div class="ramp" style:background={ramp}></div>
-            <div class="ticks">
-              {#each legendTicks as v, i}
-                <span style:top="{(i / (legendTicks.length - 1)) * 100}%">{formatInteger(v, locale)}</span>
-              {/each}
-            </div>
-          </div>
-        {/if}
+        <Legend
+          {t}
+          {locale}
+          colormap={viewSettings.colormap}
+          range={visual.range}
+          unit={units.temperature}
+          fixed={viewSettings.rangeMode === "fixed"}
+          isoStep={visual.isotherms?.stepK ?? null}
+          arrows={visual.arrows}
+          orientation={layout === "tablet-p" ? "h" : "v"}
+          height={layout === "tablet-p" ? undefined : legendH}
+          onToggleFixed={toggleRangeFixed}
+        />
         {#if shown.shapes.length === 0 && ready}
           <div class="ed-hint" data-testid="empty-hint">
             <h3>{t("empty.title")}</h3>
@@ -1004,11 +1095,16 @@ function openProps(id: string | null) {
       <div class="ed-pop" role="dialog" aria-label={t("panel.view")}>
         <h4>{t("panel.view")}</h4>
         <div class="field"><span class="label">{t("view.colorScale")}</span>
-          <button class="select" type="button" disabled><span>{t("view.inferno")}</span><Icon name="chevDown" /></button>
+          <Select
+            value={viewSettings.colormap}
+            options={colormapOptions}
+            label={t("view.colorScale")}
+            testid="colormap"
+            onchange={(v) => updateView({ colormap: v })}
+          />
         </div>
-        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true"><span class="knob"></span>{t("view.isotherms")}</span>
-        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true"><span class="knob"></span>{t("view.heatFlow")}</span>
-        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true"><span class="knob"></span>{t("view.streamlines")}</span>
+        {@render overlaySwitches()}
+        <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} />
         <div class="ed-zoom">
           <button class="icon-btn" type="button" aria-label={t("view.zoomOut")} onclick={() => zoomBy(0.8)}><Icon name="minus" /></button>
           <span class="num zoom-level">{zoomText}</span>
@@ -1097,22 +1193,11 @@ function openProps(id: string | null) {
 </div>
 
 <style>
-  .legend-box {
-    flex: none;
-    margin-right: var(--space-8);
-  }
   .file-toast {
     position: absolute;
     right: var(--space-4);
     bottom: var(--space-4);
     z-index: var(--z-popover);
-  }
-  .ramp-swatch {
-    display: inline-block;
-    width: var(--space-6);
-    height: var(--space-2);
-    margin-right: var(--space-1-5);
-    vertical-align: 1px;
   }
   .zoom-level {
     min-width: var(--space-12);

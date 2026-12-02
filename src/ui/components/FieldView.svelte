@@ -1,6 +1,7 @@
 <script lang="ts">
-// Simulationsfeld mit Zoom/Schwenken und Overlay (Konturen, Auswahl mit acht Griffen, Polygon-Entwurf,
-// Maß-Chip, Sensoren mit Wert-Chip). Zeiger-Ereignisse gehen an den EditorController; Overlays sind
+// Simulationsfeld mit Zoom/Schwenken und Overlay (Isothermen/Wärmestrompfeile als GPU-Canvas in
+// Bildschirmauflösung, darüber Konturen, Auswahl mit acht Griffen, Polygon-Entwurf, Maß-Chip, Sensoren
+// mit Wert-Chip). Zeiger-Ereignisse gehen an den EditorController; Overlays sind
 // achromatisch (docs/design.md), Kennfarbe nur als Quadrat im Sensor-Chip.
 import { localToWorld } from "../../core/scene/geometry";
 import { sceneSensors } from "../../core/scene/sensors";
@@ -20,6 +21,7 @@ let {
   controller,
   view,
   canvas = $bindable(null),
+  overlayCanvas = $bindable(null),
   onResize,
   onPointer = () => {},
   onDoubleTap = () => {},
@@ -33,6 +35,8 @@ let {
   controller: EditorController;
   view: View;
   canvas?: HTMLCanvasElement | null;
+  /** Canvas für Isothermen und Wärmestrompfeile in Bildschirmauflösung (Task_10) */
+  overlayCanvas?: HTMLCanvasElement | null;
   /** Größe des Viewports in CSS-Pixeln */
   onResize: (w: number, h: number) => void;
   /** Weltposition des Zeigers (null = außerhalb) */
@@ -201,6 +205,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
   >
     <canvas bind:this={canvas}></canvas>
   </div>
+  <canvas class="ed-overlay-gl" bind:this={overlayCanvas} aria-hidden="true" data-testid="overlay-canvas"></canvas>
   <svg class="ed-overlay" aria-hidden="true">
     {#each doc.shapes as s (s.id)}
       {@const pts = outline(s)}

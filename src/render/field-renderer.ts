@@ -22,6 +22,7 @@ export class FieldRenderer {
   private field: FieldSource | null = null;
   private bindGroups: GPUBindGroup[] = [];
   private range: [number, number] = [0, 1];
+  private colormap: ColormapName | null = null;
 
   private constructor(device: GPUDevice, format: GPUTextureFormat, colormap: ColormapName) {
     this.device = device;
@@ -39,14 +40,21 @@ export class FieldRenderer {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.lut = device.createTexture({
-      label: `lut-${colormap}`,
+      label: "field-lut",
       size: [256, 1],
       format: "rgba8unorm",
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
-    device.queue.writeTexture(
+    this.setColormap(colormap);
+  }
+
+  /** Farbskala wechseln (LUT-Textur neu beschreiben; Bind-Gruppen bleiben gültig). */
+  setColormap(name: ColormapName): void {
+    if (name === this.colormap) return;
+    this.colormap = name;
+    this.device.queue.writeTexture(
       { texture: this.lut },
-      buildLut(COLORMAPS[colormap], 256),
+      buildLut(COLORMAPS[name], 256),
       { bytesPerRow: 1024 },
       [256, 1],
     );

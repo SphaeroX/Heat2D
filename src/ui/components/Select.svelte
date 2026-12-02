@@ -12,7 +12,8 @@ let {
   onchange = () => {},
 }: {
   value: V;
-  options: readonly { value: V; label: string; trail?: string }[];
+  /** swatch: CSS-Hintergrund eines Mini-Verlaufs vor dem Namen (Farbskalen, Task_10) */
+  options: readonly { value: V; label: string; trail?: string; swatch?: string }[];
   disabled?: boolean;
   label?: string;
   testid?: string | undefined;
@@ -78,7 +79,7 @@ function onWindowDown(e: PointerEvent) {
     onclick={toggle}
     onkeydown={onKey}
   >
-    <span class="sel-value">{current?.label ?? ""}{#if current?.trail}<span class="sel-trail">{current.trail}</span>{/if}</span>
+    <span class="sel-value">{#if current?.swatch}<span class="ramp-swatch" style:background={current.swatch}></span>{/if}{current?.label ?? ""}{#if current?.trail}<span class="sel-trail">{current.trail}</span>{/if}</span>
     <Icon name="chevDown" />
   </button>
   {#if open}
@@ -95,7 +96,7 @@ function onWindowDown(e: PointerEvent) {
           onclick={() => choose(o.value)}
           onkeydown={onKey}
         >
-          {o.label}{#if o.trail}<span class="trail">{o.trail}</span>{/if}
+          {#if o.swatch}<span class="ramp-swatch" style:background={o.swatch}></span>{/if}{o.label}{#if o.trail}<span class="trail">{o.trail}</span>{/if}
         </div>
       {/each}
     </div>

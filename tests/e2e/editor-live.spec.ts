@@ -49,7 +49,9 @@ async function ready(page: Page, grid = 512) {
   if (grid !== 256) {
     await page.getByTestId("grid-size").first().click();
     await page.locator(`[role=option][data-value="${grid}"]`).click();
-    await expect(page.locator("canvas")).toHaveAttribute("width", String(grid));
+    await expect(
+      page.locator(".ed-field canvas") /* Feld-Canvas; seit Task_10 gibt es zusätzlich den Overlay-Canvas */,
+    ).toHaveAttribute("width", String(grid));
   }
   await expect.poll(() => page.getByTestId("sim-time").textContent()).not.toBe("00:00:00,0");
 }

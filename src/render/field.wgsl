@@ -1,5 +1,6 @@
 // Render-Pass des Temperaturfelds (Task_03): Vollbild-Dreieck, Zelle nachschlagen (nächster Nachbar),
-// Wert auf [tMin, tMax] normieren und Farbe aus einer 256er-LUT (Inferno) holen.
+// Wert auf [tMin, tMax] normieren und Farbe aus einer 256er-LUT holen (Farbskala wählbar seit Task_10;
+// gleiche Formel wie `lutIndex` in src/render/scale.ts).
 // Feld-Layout wie im Löser: f32, zeilenweise j·nx + i, j = 0 ist die untere Zeile.
 
 struct RenderParams {

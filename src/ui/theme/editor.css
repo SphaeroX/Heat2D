@@ -136,3 +136,34 @@
 .ed-balance .row--crit .num { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .ed-balance .ed-bar { margin: var(--space-0-5) 0; }
 .ed-strip .meta .badge { height: 20px; }
+/* === Visualisierung Wärme (Task_10, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); }
+.ed-viewbar .switch { flex: none; }
+.ramp-swatch { display: inline-block; width: var(--space-6); height: var(--space-2); border-radius: 1px; margin-right: var(--space-1-5); vertical-align: 1px; flex: none; }
+.ed-viewbar .select { width: 170px; }
+.ed-viewopts-anchor { position: relative; display: inline-flex; }
+.ed-viewopts { position: absolute; top: calc(100% + var(--space-1)); left: 0; width: 340px; display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-popover); white-space: normal; }
+.ed-viewopts h4 { margin: 0; font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-semibold); }
+.ed-viewopts .field-row { grid-template-columns: 88px minmax(0, 1fr); }
+.ed-viewopts .help, .ed-pop .help { margin: 0; }
+.ed-pop .switch { justify-self: start; }
+.ed-pop { width: 360px; max-height: calc(100% - 180px); overflow: auto; }
+.ed-pop .field-row { grid-template-columns: 72px minmax(0, 1fr); }
+.legend--v { row-gap: var(--space-2); grid-template-rows: auto minmax(0, 1fr) auto; }
+.legend .ramp { position: relative; }
+.legend-title .range-lock { margin-left: auto; }
+.legend button.range-lock { border: 0; padding: 0 var(--space-0-5); background: transparent; font: inherit; border-radius: var(--radius-xs); cursor: pointer; }
+.legend button.range-lock:hover { color: var(--text-primary); background: var(--bg-hover); }
+.legend .iso-mark { position: absolute; background: var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo); pointer-events: none; }
+.legend--v .iso-mark { left: 1px; right: 1px; height: 1px; transform: translateY(-50%); }
+.legend--h .iso-mark { top: 1px; bottom: 1px; width: 1px; transform: translateX(-50%); }
+.legend--h { display: grid; gap: var(--space-1); }
+.legend--h .ticks { position: relative; display: block; height: var(--lh-xs); }
+.legend--h .ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.legend-extra { grid-column: 1 / -1; display: grid; gap: var(--space-0-5); color: var(--text-muted); }
+.legend--h .legend-extra { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.legend-extra span { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.legend-extra b { color: var(--text-secondary); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.legend-arrow { flex: none; overflow: visible; }
+.legend-arrow .ol-halo { fill: var(--overlay-halo); stroke: var(--overlay-halo); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
+.legend-arrow .ol-ink { fill: var(--overlay-ink); stroke: var(--overlay-ink); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }

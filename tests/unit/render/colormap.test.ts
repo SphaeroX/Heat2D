@@ -1,24 +1,45 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildLut, COLORMAPS, hexToRgb } from "../../../src/render/colormap";
+import { buildLut, COLORMAP_NAMES, COLORMAPS, hexToRgb } from "../../../src/render/colormap";
 
-// Orakel: Inferno-Stützstellen aus docs/design.md (Abschnitt Feldfarbskalen).
-const INFERNO = [
-  "#000004",
-  "#1B0C41",
-  "#4A0C6B",
-  "#781C6D",
-  "#A52C60",
-  "#CF4446",
-  "#ED6925",
-  "#FB9B06",
-  "#F7D13D",
-  "#FCFFA4",
-];
+// Orakel: Stützstellen aus docs/design.md (Abschnitt Feldfarbskalen), dort von Hand gepflegt.
+const root = resolve(import.meta.dirname, "../../..");
+const designMd = readFileSync(resolve(root, "docs/design.md"), "utf8");
+function designStops(name: string): string[] {
+  const line = designMd.split("\n").find((l) => l.startsWith(`- **\`${name}\`**`));
+  if (!line) throw new Error(`Farbskala ${name} fehlt in docs/design.md`);
+  const part = line.slice(line.lastIndexOf(":") + 1);
+  return [...part.matchAll(/#[0-9A-Fa-f]{6}/g)].map((m) => m[0].toUpperCase());
+}
+
+/** CIE-Helligkeit L* (sRGB linearisiert, D65) – Maß für „Helligkeit monoton“. */
+function lightness(lut: Uint8Array, i: number): number {
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const y =
+    0.2126 * lin(lut[i * 4] ?? 0) + 0.7152 * lin(lut[i * 4 + 1] ?? 0) + 0.0722 * lin(lut[i * 4 + 2] ?? 0);
+  return y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (24389 / 27) * y;
+}
 
 describe("Farbskalen", () => {
-  it("Inferno-Stützstellen entsprechen docs/design.md", () => {
-    expect(COLORMAPS.inferno.map((c) => c.toUpperCase())).toEqual(INFERNO);
+  it("bietet genau inferno, viridis, cividis und Wärmebild (kein Jet/Turbo)", () => {
+    expect([...COLORMAP_NAMES]).toEqual(["inferno", "viridis", "cividis", "waermebild"]);
   });
+
+  for (const name of ["inferno", "viridis", "cividis", "waermebild"] as const) {
+    it(`${name}: Stützstellen entsprechen docs/design.md`, () => {
+      expect(COLORMAPS[name].map((c) => c.toUpperCase())).toEqual(designStops(name));
+    });
+
+    it(`${name}: Helligkeit L* monoton steigend (8-bit-Toleranz 0,05)`, () => {
+      const lut = buildLut(COLORMAPS[name], 256);
+      for (let i = 1; i < 256; i++)
+        expect(lightness(lut, i)).toBeGreaterThanOrEqual(lightness(lut, i - 1) - 0.05);
+    });
+  }
 
   it("hexToRgb", () => {
     expect(hexToRgb("#FB9B06")).toEqual([251, 155, 6]);
@@ -37,15 +58,5 @@ describe("Farbskalen", () => {
     expect([...lut.slice(8, 12)]).toEqual([255, 0, 0, 255]);
     expect([...lut.slice(4, 8)]).toEqual([128, 0, 0, 255]); // 127,5 gerundet
     expect([...lut.slice(12, 16)]).toEqual([255, 128, 128, 255]);
-  });
-
-  it("Inferno-LUT ist in der Helligkeit monoton steigend (wahrnehmungslinear)", () => {
-    const lut = buildLut(COLORMAPS.inferno, 256);
-    let prev = -1;
-    for (let i = 0; i < 256; i++) {
-      const y = 0.2126 * (lut[i * 4] ?? 0) + 0.7152 * (lut[i * 4 + 1] ?? 0) + 0.0722 * (lut[i * 4 + 2] ?? 0);
-      expect(y).toBeGreaterThanOrEqual(prev - 1e-9);
-      prev = y;
-    }
   });
 });

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildLut, COLORMAPS } from "../../../src/render/colormap";
+import { buildLut, COLORMAPS, type ColormapName } from "../../../src/render/colormap";
 import { FieldRenderer, type FieldSource } from "../../../src/render/field-renderer";
 import { requireDevice, staticField } from "../helpers/gpu";
 
@@ -9,7 +9,13 @@ beforeAll(async () => {
 });
 afterAll(() => device?.destroy());
 
-async function renderToPixels(field: FieldSource, w: number, h: number, range: [number, number]) {
+async function renderToPixels(
+  field: FieldSource,
+  w: number,
+  h: number,
+  range: [number, number],
+  colormap?: ColormapName,
+) {
   const tex = device.createTexture({
     size: [w, h],
     format: "rgba8unorm",
@@ -18,6 +24,7 @@ async function renderToPixels(field: FieldSource, w: number, h: number, range: [
   const r = FieldRenderer.create(device, "rgba8unorm");
   r.setField(field);
   r.setRange(...range);
+  if (colormap) r.setColormap(colormap);
   const bytesPerRow = 256;
   const buf = device.createBuffer({
     size: bytesPerRow * h,
@@ -58,4 +65,19 @@ describe("FieldRenderer (Inferno-LUT)", () => {
     expect(px(0, 0)).toEqual(lutAt(0)); // oben
     f.destroy();
   });
+});
+
+describe("FieldRenderer: Farbskala wechseln (Task_10)", () => {
+  for (const name of ["viridis", "cividis", "waermebild"] as const) {
+    it(`${name}: Min, Mitte und Max aus der LUT der Skala`, async () => {
+      const lut = buildLut(COLORMAPS[name], 256);
+      const at = (k: number) => [...lut.slice(k * 4, k * 4 + 4)];
+      const f = staticField(device, 3, 1, Float32Array.from([10, 35, 60]));
+      const px = await renderToPixels(f, 3, 1, [10, 60], name);
+      expect(px(0, 0)).toEqual(at(0));
+      expect(px(1, 0)).toEqual(at(128));
+      expect(px(2, 0)).toEqual(at(255));
+      f.destroy();
+    });
+  }
 });

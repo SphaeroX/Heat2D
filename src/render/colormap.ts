@@ -16,9 +16,58 @@ export const COLORMAPS = {
     "#F7D13D",
     "#FCFFA4",
   ],
+  viridis: [
+    "#440154",
+    "#482878",
+    "#3E4989",
+    "#31688E",
+    "#26828E",
+    "#1F9E89",
+    "#35B779",
+    "#6ECE58",
+    "#B5DE2B",
+    "#FDE725",
+  ],
+  cividis: [
+    "#00224E",
+    "#123570",
+    "#3B496C",
+    "#575D6D",
+    "#707173",
+    "#8A8678",
+    "#A59C74",
+    "#C3B369",
+    "#E1CC55",
+    "#FEE838",
+  ],
+  waermebild: [
+    "#000000",
+    "#1E0B57",
+    "#4E0C8C",
+    "#8A1A8D",
+    "#C1306E",
+    "#E55A35",
+    "#F68C0F",
+    "#FBC02D",
+    "#FDE98A",
+    "#FFFFFF",
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ColormapName = keyof typeof COLORMAPS;
+
+/** Reihenfolge im Farbskalen-Dropdown (Standard Temperatur: inferno). Turbo/Jet bewusst nicht. */
+export const COLORMAP_NAMES: readonly ColormapName[] = ["inferno", "viridis", "cividis", "waermebild"];
+
+export function isColormapName(v: unknown): v is ColormapName {
+  return typeof v === "string" && (COLORMAP_NAMES as readonly string[]).includes(v);
+}
+
+/** CSS-Verlauf einer Farbskala (Legende, Dropdown-Vorschau); Richtung z. B. "to top". */
+export function colormapGradient(name: ColormapName, direction: string): string {
+  const stops = COLORMAPS[name];
+  return `linear-gradient(${direction}, ${stops.map((c, i) => `${c} ${(i / (stops.length - 1)) * 100}%`).join(", ")})`;
+}
 
 export function hexToRgb(hex: string): [number, number, number] {
   const v = Number.parseInt(hex.replace("#", ""), 16);

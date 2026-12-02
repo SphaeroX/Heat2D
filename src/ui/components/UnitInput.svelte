@@ -27,6 +27,7 @@ let {
   digits = undefined,
   onCommit,
   onScrub = undefined,
+  showUnit = false,
 }: {
   value: number;
   kind: QuantityKind;
@@ -46,6 +47,8 @@ let {
   onCommit: (si: number) => void;
   /** Zwischenstand beim Scrubben (ohne Historie); fehlt er, wird erst beim Loslassen übernommen */
   onScrub?: ((si: number) => void) | undefined;
+  /** Einheit auch mit Präfix im Feld zeigen (z. B. „min … °C“ in den Anzeigeoptionen) */
+  showUnit?: boolean;
 } = $props();
 
 let draft = $state<string | null>(null);
@@ -143,5 +146,5 @@ function scrubUp() {
     onkeydown={onKey}
     onblur={commit}
   />
-  {#if !prefix}<span class="unit">{opts.unit}</span>{/if}
+  {#if !prefix || showUnit}<span class="unit">{opts.unit}</span>{/if}
 </div>

@@ -549,6 +549,38 @@
 .ed-balance .ed-bar { margin: var(--space-0-5) 0; }
 .ed-strip .meta .badge { height: 20px; }
 
+/* === Visualisierung Wärme (Task_10, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); }
+.ed-viewbar .switch { flex: none; }
+.ramp-swatch { display: inline-block; width: var(--space-6); height: var(--space-2); border-radius: 1px; margin-right: var(--space-1-5); vertical-align: 1px; flex: none; }
+.ed-viewbar .select { width: 170px; }
+.ed-viewopts-anchor { position: relative; display: inline-flex; }
+.ed-viewopts { position: absolute; top: calc(100% + var(--space-1)); left: 0; width: 340px; display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-popover); white-space: normal; }
+.ed-viewopts h4 { margin: 0; font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-semibold); }
+.ed-viewopts .field-row { grid-template-columns: 88px minmax(0, 1fr); }
+.ed-viewopts .help, .ed-pop .help { margin: 0; }
+.ed-pop .switch { justify-self: start; }
+.ed-pop { width: 360px; max-height: calc(100% - 180px); overflow: auto; }
+.ed-pop .field-row { grid-template-columns: 72px minmax(0, 1fr); }
+.legend--v { row-gap: var(--space-2); grid-template-rows: auto minmax(0, 1fr) auto; }
+.legend .ramp { position: relative; }
+.legend-title .range-lock { margin-left: auto; }
+.legend button.range-lock { border: 0; padding: 0 var(--space-0-5); background: transparent; font: inherit; border-radius: var(--radius-xs); cursor: pointer; }
+.legend button.range-lock:hover { color: var(--text-primary); background: var(--bg-hover); }
+.legend .iso-mark { position: absolute; background: var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo); pointer-events: none; }
+.legend--v .iso-mark { left: 1px; right: 1px; height: 1px; transform: translateY(-50%); }
+.legend--h .iso-mark { top: 1px; bottom: 1px; width: 1px; transform: translateX(-50%); }
+.legend--h { display: grid; gap: var(--space-1); }
+.legend--h .ticks { position: relative; display: block; height: var(--lh-xs); }
+.legend--h .ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.legend-extra { grid-column: 1 / -1; display: grid; gap: var(--space-0-5); color: var(--text-muted); }
+.legend--h .legend-extra { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.legend-extra span { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.legend-extra b { color: var(--text-secondary); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.legend-arrow { flex: none; overflow: visible; }
+.legend-arrow .ol-halo { fill: var(--overlay-halo); stroke: var(--overlay-halo); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
+.legend-arrow .ol-ink { fill: var(--overlay-ink); stroke: var(--overlay-ink); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+
 /* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
 html, body { margin: 0; }
 body.h2d { font-size: var(--fs-md); line-height: var(--lh-md); }
@@ -1217,6 +1249,59 @@ function desktop9(f) {
   return html;
 }
 
+/* === Task_10: Visualisierung Wärme – Farbskalen, Isothermen, Wärmestrompfeile, Legende (per Delegation ergänzt) === */
+const L10 = {
+  de: { opts: 'Anzeigeoptionen', scale: 'Skala', auto: 'Automatisch', fixed: 'Fest', range: 'Bereich', iso: 'Isothermen', isoAuto: 'Automatisch (5 K)', len: 'Pfeillänge', linear: 'Linear', log: 'Logarithmisch',
+    every: 'alle', logShort: 'log.', linShort: 'linear', hint: 'Automatisch: Grenzen folgen Minimum und Maximum des Felds. Fest: Farben behalten beim Aufheizen ihre Bedeutung.', fixedT: 'Bereich fest – klicken für automatisch', autoT: 'Bereich automatisch – klicken zum Festhalten' },
+  en: { opts: 'View options', scale: 'Scale', auto: 'Automatic', fixed: 'Fixed', range: 'Range', iso: 'Isotherms', isoAuto: 'Automatic (5 K)', len: 'Arrow length', linear: 'Linear', log: 'Logarithmic',
+    every: 'every', logShort: 'log.', linShort: 'linear', hint: 'Automatic: limits follow the field minimum and maximum. Fixed: colours keep their meaning while heating.', fixedT: 'Range fixed – click for automatic', autoT: 'Range automatic – click to fix' },
+};
+const legendArrow = (len) => `<svg class="legend-arrow" width="${len + 4}" height="10" viewBox="-2 -5 ${len + 4} 10" aria-hidden="true"><g class="ol-halo"><path d="M0 0H${len - 4}"/><path d="M${len} 0L${len - 5} -3.5L${len - 5} 3.5Z"/></g><g class="ol-ink"><path d="M0 0H${len - 4}"/><path d="M${len} 0L${len - 5} -3.5L${len - 5} 3.5Z"/></g></svg>`;
+function legend10(f, h) {
+  const t = L10[f.lang], cm = f.cmap || 'inferno';
+  const lo = 20, hi = f.fixedRange ? 100 : 80;
+  const ticks = []; for (let v = lo; v <= hi; v += 10) ticks.push(v);
+  const marks = []; for (let v = lo; v <= hi; v += 5) marks.push((v - lo) / (hi - lo));
+  const lock = f.fixedRange ? `<button class="range-lock" type="button" title="${t.fixedT}">${ic('lock')}${t.fixed.toLowerCase()}</button>` : `<button class="range-lock" type="button" title="${t.autoT}">auto</button>`;
+  return `<div class="legend legend--v" style="height:${h}px"><div class="legend-title">T <span class="u">°C</span>${lock}</div>
+    <div class="ramp" style="background:${grad(CMAPS[cm].stops, 'to top')}">${marks.map((m) => `<i class="iso-mark" style="top:${(1 - m) * 100}%"></i>`).join('')}</div>
+    <div class="ticks">${ticks.map((v) => `<span style="top:${(1 - (v - lo) / (hi - lo)) * 100}%">${v}</span>`).join('')}</div>
+    <div class="legend-extra"><span>${ic('isotherm')}${t.iso} <b>${t.every} 5 K</b></span><span>${legendArrow(24)}<b>20 kW/m²</b> ${f.linear ? t.linShort : t.logShort}</span></div></div>`;
+}
+function viewbar10(t, f) {
+  const u = L10[f.lang], lg = f.lang, cm = f.cmap || 'inferno';
+  const sel = (lab, val) => `<div class="field-row"><span class="label">${lab}</span><button class="select" type="button"><span>${val}</span>${ic('chevDown')}</button></div>`;
+  const inp = (p, v) => `<div class="input-wrap"><span class="prefix">${p}</span><input class="input input--num" value="${v}"${f.fixedRange ? '' : ' disabled'}><span class="unit">°C</span></div>`;
+  const pop = f.opts ? `<div class="ed-viewopts" role="dialog" aria-label="${u.opts}"><h4>${u.opts}</h4>
+      <div class="field-row"><span class="label">${u.scale}</span><div class="segmented"><button type="button" aria-pressed="${!f.fixedRange}">${u.auto}</button><button type="button" aria-pressed="${!!f.fixedRange}">${u.fixed}</button></div></div>
+      <div class="field-row"><span class="label">${u.range}</span><div class="ed-pair">${inp('min', n(lg, 20, 0))}${inp('max', n(lg, f.fixedRange ? 100 : 80, 0))}</div></div>
+      <p class="help">${u.hint}</p>
+      ${sel(u.iso, u.isoAuto)}
+      <div class="field-row"><span class="label">${u.len}</span><div class="segmented"><button type="button" aria-pressed="${!!f.linear}">${u.linear}</button><button type="button" aria-pressed="${!f.linear}">${u.log}</button></div></div>
+    </div>` : '';
+  const name = (c) => c.label.replace(' (Standard)', '').replace(' (farbfehlsichtig)', '');
+  const menu = f.cmapMenu ? `<div class="menu" role="listbox" style="position:absolute;left:84px;top:34px;width:210px">${Object.entries(CMAPS).map(([k, c]) => `<div class="menu-item" role="option" aria-selected="${k === cm}"><span class="ramp-swatch" style="background:${grad(c.stops, 'to right')}"></span>${name(c)}</div>`).join('')}</div>` : '';
+  return `<div class="ed-viewbar" style="position:relative"><span class="label">${t.colormap}</span><button class="select" type="button" aria-expanded="${!!f.cmapMenu}"><span><span class="ramp-swatch" style="background:${grad(CMAPS[cm].stops, 'to right')}"></span>${name(CMAPS[cm])}</span>${ic('chevDown')}</button>${menu}
+    <span class="switch" role="switch" aria-checked="true"><span class="knob"></span>${t.iso}</span>
+    <span class="switch" role="switch" aria-checked="true"><span class="knob"></span>${t.flux}</span>
+    <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true"><span class="knob"></span>${t.stream}</span>
+    <span class="ed-viewopts-anchor"><button class="icon-btn" type="button" aria-label="${u.opts}" title="${u.opts}" aria-expanded="${!!f.opts}" aria-pressed="${!!f.opts}">${ic('sliders')}</button>${pop}</span>
+    <span class="ed-spacer"></span>
+    <span class="ed-zoom"><button class="icon-btn" type="button" aria-label="−">${ic('minus')}</button><span class="num" style="min-width:40px;text-align:center">100 %</span><button class="icon-btn" type="button" aria-label="+">${ic('plus')}</button><button class="icon-btn" type="button" aria-label="${t.fit}" title="${t.fit}">${ic('fit')}</button></span></div>`;
+}
+function desktop10(f) {
+  const t = L[f.lang];
+  let html = desktop({ ...f, empty: false });
+  const a = html.indexOf('<div class="ed-viewbar">');
+  const b = html.indexOf('<div class="ed-stage">');
+  html = html.slice(0, a) + viewbar10(t, f) + '\n      ' + html.slice(b);
+  const c = html.indexOf('<div class="legend legend--v"');
+  const d = html.indexOf('</div></div>', html.indexOf('class="range-lock"', c)) + '</div></div>'.length;
+  html = html.slice(0, c) + legend10(f, 420) + html.slice(d);
+  html = html.replace('<canvas width="960"', `<canvas data-cmap="${f.cmap || 'inferno'}"${f.fixedRange ? ' data-tmax="100"' : ''} width="960"`);
+  return html;
+}
+
 const FRAMES = [
   { id: 'desktop-befuellt', nav: 'Desktop befüllt', title: 'Desktop 1440 × 900, dunkel: Szene mit Inhalt, Teil ausgewählt, Simulation läuft', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive',
     notes: ['Der Chip (Wärmequelle 8 W/m) ist ausgewählt: doppelte Kontur mit acht Griffen, Inspector zeigt Geometrie, Material und Thermisch.', 'Simulation läuft während des Bearbeitens weiter; Play wird zu einem neutralen Pause-Knopf, die Ampel steht auf „gut“.', 'Sensoren T1 bis T3 und Q1 im Feld (Chip dunkel, Kennfarbe im Chip) entsprechen den Zeilen und Linien im unteren Bereich.', 'Isothermen alle 5 K und Wärmestrompfeile sind eingeschaltet, Stromlinien aus (erst mit Konvektion sinnvoll).'] },
@@ -1240,16 +1325,20 @@ const FRAMES = [
     notes: ['Sensor-Werkzeug (S) mit Flyout: Thermometer, Wärmestromsensor, Bereichsmittel; S wechselt den Typ. Thermometer per Klick, Wärmestromlinie per Ziehen (Normale rechts der Zugrichtung, Pfeil zeigt die positive Richtung), Bereichsmittel per Ziehen oder Klick.', 'Feld-Overlays achromatisch: Linie und gestricheltes Rechteck wie Konturen (weiß über schwarzem Halo); Pin-Formen Kreis (Thermometer), Quadrat (Wärmestrom), Ring (Bereichsmittel); Kennfarbe nur im Chip.', 'Unten: Sensorliste (ID, Name, Wert), Verlauf mit Zeitraum, Anhalten und CSV; Temperaturen an der linken Achse, Leistungen gestrichelt an der rechten. Mausrad zoomt die Zeitachse, Doppelklick kehrt zu „live“ zurück.', 'Energiebilanz als mittlere Leistung seit der letzten Änderung; Bilanzfehler mit Ampelform, darunter die weiteren Ampelkriterien Zeitschritt (τ/Δt_pos) und kleinster Körper (Zellen).'] },
   { id: 'messwerte-hell-en', nav: 'Messwerte hell (EN)', title: 'Task_09 – Desktop 1440 × 900, hell, Englisch: Messwerte', w: 1440, h: 900, theme: 'light', lang: 'en', device: 'desktop9', running: true, mode: 'interactive',
     notes: ['Gleicher Zustand im hellen Theme mit englischen Begriffen (Supplied, Removed, Stored, Balance error).'] },
+  { id: 'visualisierung', nav: 'Visualisierung', title: 'Task_10 – Desktop 1440 × 900, dunkel: Isothermen, Wärmestrompfeile, Anzeigeoptionen offen', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop10', running: true, selected: true, opts: true, mode: 'interactive',
+    notes: ['Ansicht-Leiste: Farbskala (Dropdown mit Mini-Verlauf), Schalter Isothermen, Wärmestrom, Stromlinien (bis Task_15 deaktiviert), daneben „Anzeigeoptionen“ (Popover 340 px, `--bg-raised`, `--shadow-2`).', 'Anzeigeoptionen: Skala Automatisch/Fest (fest: Min/Max in der Temperatureinheit), Isothermen-Abstand (Automatisch ≈ 8 Linien oder 0,1…50 K), Pfeillänge Linear/Logarithmisch (3 Dekaden). Einstellungen gelten im Browser, nicht in der Szene.', 'Isothermen und Pfeile werden in Bildschirmauflösung gezeichnet (1 px weißer Kern, 1 px schwarzer Halo, Deckkraft 0,85/0,55 wie die Pfeile im Entwurf), Pfeile auf einem groben Raster (≈ 28 px), Pfeil in Richtung −k∇T.', 'Legende: Titel mit Einheit und Schalter auto/fest (Schloss), Isothermen als Marken auf dem Verlauf, darunter „Isothermen alle 5 K“ und ein Referenzpfeil mit Betrag (volle Länge) und Längenart.'] },
+  { id: 'visualisierung-hell-en', nav: 'Visualisierung hell (EN)', title: 'Task_10 – Desktop 1440 × 900, hell, Englisch: Farbskala Cividis, Bereich fest, Dropdown offen', w: 1440, h: 900, theme: 'light', lang: 'en', device: 'desktop10', running: true, selected: true, cmap: 'cividis', cmapMenu: true, fixedRange: true, linear: true, mode: 'interactive',
+    notes: ['Farbskalen: Inferno (Standard), Viridis, Cividis (farbfehlsichtig), Wärmebild (Iron); kein Jet/Turbo. Der Mini-Verlauf zeigt die Skala.', 'Bereich fest (Schloss in der Legende): Werte außerhalb werden auf die Endfarben geklemmt. Pfeile linear: Länge proportional zum Betrag, Referenzpfeil = volle Länge.'] },
 ];
 const box = document.getElementById('frames');
 document.getElementById('pg-nav').innerHTML = FRAMES.map((f) => `<a href="#${f.id}">${f.nav}</a>`).join('');
 for (const f of FRAMES) {
-  const html = f.device === 'desktop9' ? desktop9(f) : f.device === 'desktop8' ? desktop8(f) : f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
+  const html = f.device === 'desktop10' ? desktop10(f) : f.device === 'desktop9' ? desktop9(f) : f.device === 'desktop8' ? desktop8(f) : f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
   box.insertAdjacentHTML('beforeend', `<section class="pg-frame" id="${f.id}"><h2>${f.title}</h2><ul class="notes">${f.notes.map((x) => `<li>${x}</li>`).join('')}</ul><div class="pg-scaler" data-w="${f.w}" data-h="${f.h}"><div class="pg-device" style="width:${f.w}px;height:${f.h}px">${html}</div></div></section>`);
 }
 document.querySelectorAll('.ed canvas').forEach((c) => {
   const empty = !!c.dataset.empty;
-  drawField(c, { cmap: CMAPS.inferno.stops, tMin: empty ? 15 : 20, tMax: empty ? 65 : 80, empty, iso: true, arrows: true, outlines: true, arrowGrid: 32 });
+  drawField(c, { cmap: CMAPS[c.dataset.cmap || 'inferno'].stops, tMin: empty ? 15 : 20, tMax: empty ? 65 : +(c.dataset.tmax || 80), empty, iso: true, arrows: true, outlines: true, arrowGrid: 32 });
 });
 let zoomMode = 'fit';
 function applyZoom() {

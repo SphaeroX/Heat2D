@@ -3,7 +3,10 @@
 // gelesen (kein Stocken, kein Readback pro Teilschritt). Formeln: `src/sim/sensors/program.ts`. Kein DOM.
 
 import { SENSOR_PARAMS, type SensorProgram } from "../sensors/program";
-import shaderCode from "./sensors.wgsl?raw";
+import faceFlux from "./face-flux.wgsl?raw";
+import sensorsCode from "./sensors.wgsl?raw";
+
+const shaderCode = `${faceFlux}\n${sensorsCode}`;
 
 /** Eingänge der Auswertung aus dem Leitungslöser (aktueller Zustand). */
 export interface SensorSource {

@@ -1,6 +1,7 @@
 import { physicsUnchanged, sceneSensors } from "../core/scene/sensors";
 import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
+import { FieldOverlay, type OverlayTicket } from "../render/overlay";
 import { summarizeBalance } from "../sim/balance";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { GpuHeatSolver } from "../sim/gpu/heat-solver";
@@ -12,6 +13,7 @@ import { SensorLog } from "../sim/sensors/log";
 import { compileSensors, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, StepPlan } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
+import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
 
 export interface RuntimeStats {
   stepCount: number;
@@ -43,6 +45,16 @@ export interface RuntimeStats {
   sensorLagFrames: number;
   /** wird bei jeder neuen Zeile im Sensorverlauf erhöht (Anstoß zum Neuzeichnen des Graphen) */
   logRevision: number;
+  /** Feldstatistik (Min/Max in K, größter sichtbarer Pfeilbetrag in W/m²), null bis zur ersten Messung */
+  field: FieldStats | null;
+}
+
+/** Lage des Overlay-Canvas und des Felds darin, CSS-Pixel (y nach unten). */
+export interface OverlayLayout {
+  width: number;
+  height: number;
+  dpr: number;
+  field: { x: number; y: number; w: number; h: number };
 }
 
 export interface SensorReading {
@@ -52,8 +64,6 @@ export interface SensorReading {
   values: Float64Array;
 }
 
-/** Anzeigebereich T_ref … T_ref + ΔT in K (feste Legende bis Task_10). */
-export const HOT_SPOT_DELTA_T = 50;
 /** Superschritt als Vielfaches von Δt_pos: 27 = RKL2 mit s = 10 (Aufarbeitung Task_05, 2.3). */
 export const SUPERSTEP_FACTOR = 27;
 /** GPU-Zeit je Bild, auf die die Schrittzahl geregelt wird, ms. */
@@ -115,12 +125,27 @@ export class SimRuntime {
   private logRev = 0;
   /** Sensorverlauf der Szene (simulierte Zeit; beginnt nach Reset/Laden neu) */
   readonly log = new SensorLog(4096);
+  private overlay: FieldOverlay | null = null;
+  private overlayCanvas: HTMLCanvasElement | null = null;
+  private overlayCtx: GPUCanvasContext | null = null;
+  private layout: OverlayLayout | null = null;
+  private vis: Visual = resolveVisual(DEFAULT_VIEW_SETTINGS, "°C", null, null, 293.15);
+  private fieldStats: FieldStats | null = null;
+  /** Overlay-Canvas ist leer (nichts mehr zu zeichnen, solange keine Overlays an sind) */
+  private overlayClear = false;
 
   constructor(
     ctx: GpuContext,
     canvas: HTMLCanvasElement,
     format: GPUTextureFormat,
-    opts: { scene: SceneDocument; stepsPerFrame: number; running: boolean },
+    opts: {
+      scene: SceneDocument;
+      stepsPerFrame: number;
+      running: boolean;
+      /** Canvas für Isothermen/Pfeile in Bildschirmauflösung (Task_10) */
+      overlayCanvas?: HTMLCanvasElement | null;
+      visual?: Visual;
+    },
     private readonly onStats: (s: RuntimeStats) => void,
   ) {
     this.ctx = ctx;
@@ -130,6 +155,8 @@ export class SimRuntime {
     this.maxStepsPerFrame = opts.stepsPerFrame;
     this.stepsPerFrame = opts.stepsPerFrame;
     this.running = opts.running;
+    this.overlayCanvas = opts.overlayCanvas ?? null;
+    if (opts.visual) this.vis = opts.visual;
     this.unsub.push(ctx.onLost(() => this.releaseGpu()));
     this.unsub.push(ctx.onRestored(() => this.build()));
     this.build();
@@ -141,8 +168,17 @@ export class SimRuntime {
     this.generation++;
     this.canvasCtx = this.canvas.getContext("webgpu");
     this.canvasCtx?.configure({ device, format: this.format, alphaMode: "opaque" });
-    this.renderer = FieldRenderer.create(device, this.format);
-    this.renderer.setRange(0, HOT_SPOT_DELTA_T);
+    this.renderer = FieldRenderer.create(device, this.format, this.vis.colormap);
+    this.overlay = new FieldOverlay(device, this.format);
+    this.overlay.setOptions({
+      isotherms: this.vis.isotherms,
+      arrows: this.vis.arrows,
+      stats: this.vis.stats,
+    });
+    this.overlayCtx = this.overlayCanvas?.getContext("webgpu") ?? null;
+    this.overlayCtx?.configure({ device, format: this.format, alphaMode: "premultiplied" });
+    this.overlayClear = false;
+    this.applyLayout();
     this.rasterizer = new GpuRasterizer(device);
     this.compiler = new SceneCompiler(this.rasterizer);
     this.probe = new GpuSensorProbe(device);
@@ -218,7 +254,10 @@ export class SimRuntime {
       solver.setTemperature(r.T0);
       this.solver = solver;
       this.renderer?.setField(solver);
+      this.overlay?.setSource(solver.sensorSource());
+      this.fieldStats = null;
     }
+    this.applyRange();
     const solver = this.solver as GpuHeatSolver;
     solver.setTimeStep(solver.dtPos * SUPERSTEP_FACTOR);
     // Anfangsfeld der aktuellen Szene (der Compiler hält es bei Teiländerungen an Ort und Stelle aktuell)
@@ -319,10 +358,85 @@ export class SimRuntime {
     });
   }
 
+  /** Aktuelle Darstellung (Farbskala, Bereich, Overlays). */
+  get visual(): Visual {
+    return this.vis;
+  }
+
+  get isRunning(): boolean {
+    return this.running;
+  }
+
+  /** Darstellung übernehmen (Farbskala, Bereich in K, Isothermen, Pfeile, Statistik). */
+  setVisual(v: Visual): void {
+    const o = this.vis;
+    this.vis = v;
+    if (o.colormap !== v.colormap) this.renderer?.setColormap(v.colormap);
+    this.overlay?.setOptions({ isotherms: v.isotherms, arrows: v.arrows, stats: v.stats });
+    this.applyRange();
+    this.dirty = true;
+  }
+
+  /** Lage des Overlay-Canvas und des Felds (bei Zoom, Schwenken, Größenänderung). */
+  setOverlayLayout(l: OverlayLayout): void {
+    const o = this.layout;
+    if (
+      o &&
+      o.width === l.width &&
+      o.height === l.height &&
+      o.dpr === l.dpr &&
+      o.field.x === l.field.x &&
+      o.field.y === l.field.y &&
+      o.field.w === l.field.w &&
+      o.field.h === l.field.h
+    )
+      return;
+    this.layout = l;
+    this.applyLayout();
+    this.dirty = true;
+  }
+
+  private applyLayout(): void {
+    const l = this.layout;
+    const cv = this.overlayCanvas;
+    if (!l || !this.overlay) return;
+    const w = Math.max(1, Math.round(l.width * l.dpr));
+    const h = Math.max(1, Math.round(l.height * l.dpr));
+    if (cv && (cv.width !== w || cv.height !== h)) {
+      cv.width = w;
+      cv.height = h;
+      this.overlayClear = false;
+    }
+    const d = l.dpr;
+    this.overlay.setView({
+      width: w,
+      height: h,
+      dpr: d,
+      field: { x: l.field.x * d, y: l.field.y * d, w: l.field.w * d, h: l.field.h * d },
+    });
+  }
+
+  private applyRange(): void {
+    const s = this.solver;
+    if (!s || !this.renderer) return;
+    this.renderer.setRange(this.vis.range.min - s.tRef, this.vis.range.max - s.tRef);
+  }
+
+  private collectOverlay(ticket: OverlayTicket): void {
+    const ov = this.overlay;
+    ov?.collect(ticket).then((st) => {
+      if (!st || ov !== this.overlay) return;
+      this.fieldStats = st;
+      this.emit();
+    });
+  }
+
   private releaseGpu(): void {
     this.generation++;
     this.solver = null;
     this.renderer = null;
+    this.overlay = null;
+    this.overlayCtx = null;
     this.canvasCtx = null;
     this.compiler = null;
     this.rasterizer = null;
@@ -361,6 +475,7 @@ export class SimRuntime {
       pointerT: this.pointerT,
       sensorLagFrames: this.lagShown,
       logRevision: this.logRev,
+      field: this.fieldStats,
     });
   }
 
@@ -377,12 +492,25 @@ export class SimRuntime {
     const enc = device.createCommandEncoder({ label: "frame" });
     solver.encodeSteps(enc, steps);
     renderer.encode(enc, cc.getCurrentTexture().createView());
+    // Isothermen/Pfeile und Feldstatistik (Zustand nach den Schritten)
+    let overlayTicket: OverlayTicket | null = null;
+    const ov = this.overlay;
+    if (ov) {
+      ov.updateSource(solver.sensorSource());
+      const shown = !!this.vis.isotherms || !!this.vis.arrows;
+      const oc = this.overlayCtx;
+      const target =
+        oc && this.layout && (shown || !this.overlayClear) ? oc.getCurrentTexture().createView() : null;
+      overlayTicket = ov.encode(enc, target);
+      if (target) this.overlayClear = !shown;
+    }
     // Sensoren im selben Auftrag auswerten (Zustand nach den Schritten), asynchron lesen
     const doc = this.applied;
     const ticket = doc ? (this.probe?.encode(enc, solver.sensorSource()) ?? null) : null;
     const t0 = performance.now();
     device.queue.submit([enc.finish()]);
     if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
+    if (overlayTicket) this.collectOverlay(overlayTicket);
     this.dirty = false;
     this.busy = true;
     device.queue.onSubmittedWorkDone().then(() => {
@@ -439,6 +567,8 @@ export class SimRuntime {
 
   private disposeGpu(): void {
     this.probe?.destroy();
+    this.overlay?.destroy();
+    this.overlayCtx?.unconfigure();
     this.solver?.destroy();
     this.renderer?.destroy();
     this.rasterizer?.destroy();

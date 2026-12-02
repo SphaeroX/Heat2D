@@ -16,6 +16,7 @@ Graue, diffuse Wärmestrahlung zwischen Oberflächen wird berechnet: Sichtfaktor
 
 - **Aus dem Szenenmodell (Task_06):** Formen liegen analytisch im Dokument vor (Rechteck, Ellipse, Polygon mit Transformation; `src/core/scene/geometry.ts`, Abstandsfelder `src/sim/raster/sdf.ts`); Strahlungsflächen (Patches) lassen sich exakt aus den Kanten statt aus dem Zellraster gewinnen. Emissionsgrad ist noch kein Material-/Formfeld – Formatversion des Szenenformats erhöhen und Migration ergänzen (`docs/scene-format.md`).
 - **Aus Task_08 (Emissionsgrad):** Die Bibliothek hat das Feld `emissivity` (`null` = unbekannt) samt `refs.emissivity`; bisher ist nur Natron-Kalk-Glas belegt (0,84, Pilkington). Emissionsgrade sind oberflächenabhängig – für Metalle Zustand (poliert/oxidiert) als eigene Einträge oder Feld vorsehen. Szenenmaterialien haben noch kein ε (Formatänderung nötig). Randbedingungen je Seite werden im Szenen-Tab über `src/ui/editor/boundary.ts` (`boundaryWithType`, `BOUNDARY_TYPES`) bearbeitet – ein Strahlungsrand fügt sich dort als weiterer Typ ein.
+- **Aus Task_10 (Pfeile):** Wärmestrompfeile (`FieldOverlay`, `src/render/overlay.ts`) zeigen −k∇T aus den Flächenflüssen des Leitungsschemas (`src/sim/gpu/face-flux.wgsl`); Strahlungsflüsse als Pfeile wären eine zweite Pfeilquelle (eigener Puffer, gleiche Zeichen-Pipeline `vs_arrow`/`fs_arrow`, Längenformel `arrowLength` in `src/render/scale.ts`).
 
 ## Umfang
 
