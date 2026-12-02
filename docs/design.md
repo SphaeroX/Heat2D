@@ -421,7 +421,7 @@ Klassennamen aus dem CSS-Block (Vorlage für Svelte-Komponenten). Zustände: Nor
 - Gesten auf dem Feld: ein Finger = aktives Werkzeug (zeichnen/verschieben), zwei Finger = schwenken, Pinch = zoomen, langes Drücken = Kontextmenü, Doppeltipp auf ein Teil = Inspector öffnen. Stift wie Maus.
 - Fokus: 2 px `--focus-ring`, Abstand 2 px (Eingabefelder 0), nur `:focus-visible`. Auf dem Feld statt Ring die doppelte Kontur (weiß über schwarz).
 - Reihenfolge: Kopfleiste → Werkzeugleiste → Feld → Inspector → unteres Panel → Statusleiste; F6 springt zwischen Bereichen; Werkzeugleiste und Segmented Controls mit Roving Tabindex (Pfeiltasten).
-- Kürzel: V Auswahl, R Rechteck, E Ellipse, P Polygon, S Sensor, H Hand, Z Zoom, Leertaste Start/Pause, `.` Schritt, Strg+0 Einpassen, Strg+Enter Stationär lösen.
+- Kürzel: V Auswahl, R Rechteck, E Ellipse, P Polygon, S Sensor, H Hand, Z Zoom, Leertaste Start/Pause, `.` Schritt, Strg+0 Einpassen, Strg+Enter Stationär lösen. Seit Task_07 zusätzlich: Entf/Rücktaste löschen (Rücktaste beim Polygon: letzten Punkt), Strg+Z/Strg+Y bzw. Strg+Umschalt+Z, Strg+C/X/V/D, Pfeiltasten verschieben um eine Fangweite (Umschalt ×10), Esc bricht ab bzw. hebt die Auswahl auf, Enter schließt das Polygon, +/− zoomen, Strg+S/O. Alt beim Ziehen schaltet das Fangraster ab, Umschalt erzwingt Quadrat/Kreis bzw. Achsenrichtung.
 - `prefers-reduced-motion`: Übergänge aus.
 
 ## Haupt-Editor (Task_02)
@@ -473,6 +473,22 @@ Smartphones sind kein Ziel für v1.0; unter 700 px Breite greift `tablet-portrai
 - Alle Labels über i18n-Schlüssel; Entwurf auf Deutsch dimensioniert (längere Texte), Englisch passt ohne Layoutänderung.
 - Zahlen: DE `71,4 °C`, `2 380 Schritte/s` (U+202F), EN `71.4 °C`, `2,380 steps/s`. Einheiten bleiben gleich (SI, °C/K umschaltbar).
 - Englische Begriffe: Interactive / Accurate, Solve steady state, Accuracy good/check, Energy balance (Supplied, Removed, Stored, Balance error), Heat source, Fixed temp., Colour scale, Isotherms, Heat flow, Streamlines.
+
+### Editor-Erweiterungen (Task_07, per Delegation)
+
+Im Entwurf nicht gezeichnete, für das Bearbeiten nötige Teile; ergänzt im Block `Editor-Erweiterungen` von [`docs/design/haupt-editor.html`](design/haupt-editor.html) (wörtlich in `src/ui/theme/editor.css`), nur aus Tokens:
+
+- **`compact`-Raster** `.ed--compact` (Inspector 280 px) und `.is-bottom-collapsed` (unteres Panel nur Kopfzeile 30 px, Knopf im Sensoren-Kopf).
+- **Feld-Viewport** `.ed-viewport` (Zoom/Schwenken, `touch-action: none`), Feld absolut positioniert; Zoomstufe relativ zu „Einpassen“ = 100 %, Grenzen 5…6400 %. Tablet hoch: Feld oben ausgerichtet.
+- **Konturen** `.ed-overlay .ol-halo/.ol-ink` (weiß 1,5 px über schwarzem Halo 3 px), Körper fester Temperatur gestrichelt (`.ol-fixed`), Polygon-Entwurf gestrichelt mit Punkten (`.ol-vertex`, Startpunkt invertiert, solange Schließen möglich).
+- **Auswahl** `.sel-box` wie entworfen, bei gedrehten Formen mitgedreht (lokale Hülle). Drehen: ziehen knapp außerhalb einer Ecke (Maus 6–20 px, Touch 22–44 px), Umschalt rastet auf 15°. Skalieren an den acht Griffen, Umschalt an Ecken hält das Seitenverhältnis.
+- **Maß-Chip** `.ed-dim` beim Zeichnen/Skalieren („40,0 × 10,0 mm“), Aussehen wie der Wert-Chip der Sensoren (dunkel, 88 %).
+- **Tablet quer:** Eigenschaften als Sheet von rechts `.ed-sheet--right` (320 px), Messwerte als Bottom-Sheet, Ansicht als `.ed-pop`; Status (GPU, Schritte/s, Gitter) rechts in der unteren Leiste. **Tablet hoch:** Sheet mit Tabs Objekt/Messwerte/Szene, einspaltig (statt zweispaltig wie im Entwurf).
+- **Dropdowns** sind die Design-Komponente `.select` + `.menu` (`role=listbox`), nicht mehr native Selects; Auflösung mit Δx als Trail.
+- **Eingabefelder mit Kürzel-Präfix** (X, Y, B/W, H) zeigen die Einheit wie im Entwurf im Abschnittskopf („mm“), Felder ohne Präfix im Feld; ab 100 Anzeigeeinheiten ohne Nachkommastelle. Präfix scrubbar.
+- **Statusleiste** zusätzlich „Schritte N“ (Schrittzahl, früher in der Kopfleiste); Zeiger x/y in mm (T unter dem Zeiger folgt mit Task_09/10).
+- **Menü „Bearbeiten“** (Rückgängig, Wiederholen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Löschen mit Kürzeln) und Datei-Menü mit „Neue Szene“, „Beispiel öffnen“.
+- Nicht umgesetzt (offen): Abschnitt „Anzeige“ im Inspector (Inhalt nicht entworfen), Link „Materialbibliothek öffnen“ (Task_08), Ränder/Physik im Szenen-Tab, Kontextmenü bei langem Drücken, Zeitraffer-Auswahl (Task_15).
 
 ### Touch-Gesten (Tablet)
 

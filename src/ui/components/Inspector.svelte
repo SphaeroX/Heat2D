@@ -1,62 +1,285 @@
 <script lang="ts">
-import { formatInteger } from "../i18n/format";
+// Inspector (docs/design.md, „Inspector-Inhalte“): Tab Objekt (Name, Geometrie in mm/°, Material,
+// thermische Rolle) und Tab Szene (Feldgröße, Auflösung, Schritte je Bild). Jede Änderung ist ein
+// Kommando (onCommand); Scrubben/Slider zeigen Zwischenstände (onPreview) ohne Historie.
+import type { Command } from "../../core/scene/commands";
+import type { SceneDocument, Shape } from "../../core/scene/types";
+import { localBox } from "../editor/shape-ops";
+import type { MessageKey } from "../i18n/de";
+import { formatInteger, formatQuantity } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
+import type { IconName } from "../icons";
 import Icon from "./Icon.svelte";
+import NumSlider from "./NumSlider.svelte";
+import Select from "./Select.svelte";
+import UnitInput from "./UnitInput.svelte";
 
 let {
   t,
   locale,
-  gridSize = $bindable(),
+  doc,
+  selected,
+  tab = $bindable("scene"),
+  gridSize,
   stepsPerFrame = $bindable(),
   gridOptions,
   stepOptions,
   disabled,
+  variant = "panel",
+  hideTabs = false,
+  onCommand,
+  onPreview,
+  onGridSize,
+  onDelete,
 }: {
   t: Translate;
   locale: Locale;
+  doc: SceneDocument;
+  selected: Shape | null;
+  tab?: "object" | "scene";
   gridSize: number;
   stepsPerFrame: number;
   gridOptions: readonly number[];
   stepOptions: readonly number[];
   disabled: boolean;
+  /** panel = Desktop-Spalte, sheet = Tablet-Sheet (ohne eigenen Rahmen) */
+  variant?: "panel" | "sheet";
+  /** Tabs blendet der Aufrufer selbst ein (Tablet-Sheet) */
+  hideTabs?: boolean;
+  onCommand: (cmd: Command) => void;
+  onPreview: (cmd: Command | null) => void;
+  onGridSize: (n: number) => void;
+  onDelete: () => void;
 } = $props();
 
-let tab = $state<"object" | "scene">("scene");
+const KIND: Record<Shape["geometry"]["kind"], { icon: IconName; key: MessageKey }> = {
+  rect: { icon: "rect", key: "shape.rect" },
+  ellipse: { icon: "ellipse", key: "shape.ellipse" },
+  polygon: { icon: "polygon", key: "shape.polygon" },
+};
+
+let nameDraft = $state<string | null>(null);
+const box = $derived(selected ? localBox(selected) : null);
+const material = $derived(selected ? doc.materials[selected.material] : undefined);
+const materialOptions = $derived(
+  Object.entries(doc.materials).map(([id, m]) => ({ value: id, label: m.name })),
+);
+const gridLabel = (n: number) => {
+  const ny = Math.max(1, Math.round((n * doc.domain.height) / doc.domain.width));
+  return `${formatInteger(n, locale)} × ${formatInteger(ny, locale)}`;
+};
+const gridSelectOptions = $derived(
+  gridOptions.map((n) => ({
+    value: n,
+    label: gridLabel(n),
+    trail: t("inspector.cellSize", { v: formatQuantity((doc.domain.width / n) * 1000, "mm", locale, 2) }),
+  })),
+);
+const stepSelectOptions = $derived(stepOptions.map((s) => ({ value: s, label: formatInteger(s, locale) })));
+const powerMax = $derived(
+  selected?.role.kind === "heater"
+    ? Math.max(100, 10 ** Math.ceil(Math.log10(Math.abs(selected.role.power) + 1)))
+    : 100,
+);
+
+function move(axis: "x" | "y", v: number, preview = false) {
+  if (!selected) return;
+  const cmd: Command = { type: "transformShape", id: selected.id, transform: { [axis]: v } };
+  preview ? onPreview(cmd) : onCommand(cmd);
+}
+function rotate(v: number, preview = false) {
+  if (!selected) return;
+  const r = Math.atan2(Math.sin(v), Math.cos(v));
+  const cmd: Command = { type: "transformShape", id: selected.id, transform: { rotation: r } };
+  preview ? onPreview(cmd) : onCommand(cmd);
+}
+function resize(axis: "w" | "h", v: number, preview = false) {
+  if (!selected || !box) return;
+  const g = selected.geometry;
+  let geometry: Shape["geometry"];
+  if (g.kind === "polygon") {
+    const cu = (box.u0 + box.u1) / 2;
+    const cv = (box.v0 + box.v1) / 2;
+    const s = axis === "w" ? v / (box.u1 - box.u0) : v / (box.v1 - box.v0);
+    geometry = {
+      kind: "polygon",
+      points: g.points.map(([u, w]): readonly [number, number] =>
+        axis === "w" ? [cu + (u - cu) * s, w] : [u, cv + (w - cv) * s],
+      ),
+    };
+  } else {
+    geometry = { ...g, ...(axis === "w" ? { width: v } : { height: v }) };
+  }
+  const cmd: Command = { type: "updateShape", id: selected.id, changes: { geometry } };
+  preview ? onPreview(cmd) : onCommand(cmd);
+}
+function setRole(kind: Shape["role"]["kind"]) {
+  if (!selected || selected.role.kind === kind) return;
+  const role: Shape["role"] =
+    kind === "heater"
+      ? { kind, power: 10 }
+      : kind === "fixed"
+        ? { kind, temperature: selected.initialTemperature ?? doc.initialTemperature + 50 }
+        : { kind: "none" };
+  onCommand({ type: "updateShape", id: selected.id, changes: { role } });
+}
+function roleValue(v: number, preview = false) {
+  if (!selected) return;
+  const r = selected.role;
+  const role: Shape["role"] =
+    r.kind === "heater"
+      ? { kind: "heater", power: v }
+      : r.kind === "fixed"
+        ? { kind: "fixed", temperature: v }
+        : r;
+  const cmd: Command = { type: "updateShape", id: selected.id, changes: { role } };
+  preview ? onPreview(cmd) : onCommand(cmd);
+}
+function commitName() {
+  if (!selected || nameDraft === null) return;
+  const n = nameDraft.trim();
+  nameDraft = null;
+  if (n && n !== selected.name) onCommand({ type: "updateShape", id: selected.id, changes: { name: n } });
+}
+function domain(axis: "width" | "height", v: number) {
+  const d = { ...doc.domain, [axis]: v };
+  const ny = Math.max(1, Math.round((doc.grid.nx * d.height) / d.width));
+  onCommand({ type: "updateScene", changes: { domain: d, grid: { nx: doc.grid.nx, ny } } });
+}
 </script>
 
-<aside class="ed-insp panel">
-  <div class="tabs" role="tablist">
-    <button class="tab" role="tab" type="button" aria-selected={tab === "object"} onclick={() => (tab = "object")}>
+<aside class="ed-insp" class:panel={variant === "panel"} data-testid="inspector">
+  {#if !hideTabs}<div class="tabs" role="tablist">
+    <button class="tab" role="tab" type="button" aria-selected={tab === "object"} data-testid="tab-object" onclick={() => (tab = "object")}>
       {t("inspector.object")}
     </button>
-    <button class="tab" role="tab" type="button" aria-selected={tab === "scene"} onclick={() => (tab = "scene")}>
+    <button class="tab" role="tab" type="button" aria-selected={tab === "scene"} data-testid="tab-scene" onclick={() => (tab = "scene")}>
       {t("inspector.scene")}
     </button>
-  </div>
+  </div>{/if}
   <div class="ed-insp-body">
     {#if tab === "scene"}
       <div class="section">
         <button class="section-head" type="button" aria-expanded="true">
-          <Icon name="chevDown" extra="chev" />{t("inspector.field")}
+          <Icon name="chevDown" extra="chev" />{t("inspector.field")}<span class="trail">mm</span>
         </button>
         <div class="section-body">
-          <label class="field-row">
+          <div class="field-row">
+            <span class="label">{t("inspector.domainSize")}</span>
+            <div class="ed-pair">
+              <UnitInput value={doc.domain.width} kind="length" {locale} prefix={t("inspector.prefixW")} label={t("inspector.width")} min={1e-4} testid="domain-w" onCommit={(v) => domain("width", v)} />
+              <UnitInput value={doc.domain.height} kind="length" {locale} prefix={t("inspector.prefixH")} label={t("inspector.height")} min={1e-4} testid="domain-h" onCommit={(v) => domain("height", v)} />
+            </div>
+          </div>
+          <div class="field-row">
             <span class="label">{t("inspector.resolution")}</span>
-            <select class="select" bind:value={gridSize} {disabled} data-testid="grid-size">
-              {#each gridOptions as g}
-                <option value={g}>{formatInteger(g, locale)} × {formatInteger(g, locale)}</option>
-              {/each}
-            </select>
-          </label>
-          <label class="field-row">
+            <Select value={gridSize} options={gridSelectOptions} {disabled} label={t("inspector.resolution")} testid="grid-size" onchange={onGridSize} />
+          </div>
+          <div class="field-row">
             <span class="label">{t("inspector.substeps")}</span>
-            <select class="select" bind:value={stepsPerFrame} {disabled} data-testid="steps-per-frame">
-              {#each stepOptions as s}
-                <option value={s}>{formatInteger(s, locale)}</option>
-              {/each}
-            </select>
-          </label>
+            <Select bind:value={stepsPerFrame} options={stepSelectOptions} {disabled} label={t("inspector.substeps")} testid="steps-per-frame" />
+          </div>
           <p class="help">{t("inspector.sceneInfo")}</p>
+        </div>
+      </div>
+    {:else if selected && box}
+      {@const k = KIND[selected.geometry.kind]}
+      <div class="ed-objhead">
+        <Icon name={k.icon} />
+        <div class="input-wrap">
+          <input
+            class="input"
+            aria-label={t("inspector.name")}
+            data-testid="shape-name"
+            value={nameDraft ?? selected.name}
+            oninput={(e) => (nameDraft = (e.currentTarget as HTMLInputElement).value)}
+            onkeydown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") commitName();
+              if (e.key === "Escape") nameDraft = null;
+            }}
+            onblur={commitName}
+          />
+        </div>
+        <span class="badge badge--outline">{t(k.key)}</span>
+      </div>
+      <div class="section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.geometry")}<span class="trail">mm</span>
+        </button>
+        <div class="section-body">
+          <div class="field-row">
+            <span class="label">{t("inspector.position")}</span>
+            <div class="ed-pair">
+              <UnitInput value={selected.transform.x} kind="length" {locale} prefix="X" label="X" testid="pos-x" onCommit={(v) => move("x", v)} onScrub={(v) => move("x", v, true)} />
+              <UnitInput value={selected.transform.y} kind="length" {locale} prefix="Y" label="Y" testid="pos-y" onCommit={(v) => move("y", v)} onScrub={(v) => move("y", v, true)} />
+            </div>
+          </div>
+          <div class="field-row">
+            <span class="label">{t("inspector.size")}</span>
+            <div class="ed-pair">
+              <UnitInput value={box.u1 - box.u0} kind="length" {locale} prefix={t("inspector.prefixW")} label={t("inspector.width")} min={1e-6} testid="size-w" onCommit={(v) => resize("w", v)} onScrub={(v) => resize("w", v, true)} />
+              <UnitInput value={box.v1 - box.v0} kind="length" {locale} prefix={t("inspector.prefixH")} label={t("inspector.height")} min={1e-6} testid="size-h" onCommit={(v) => resize("h", v)} onScrub={(v) => resize("h", v, true)} />
+            </div>
+          </div>
+          <div class="field-row">
+            <span class="label">{t("inspector.rotation")}</span>
+            <UnitInput value={selected.transform.rotation} kind="angle" {locale} label={t("inspector.rotation")} testid="rotation" onCommit={(v) => rotate(v)} />
+          </div>
+        </div>
+      </div>
+      <div class="section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.material")}
+        </button>
+        <div class="section-body">
+          <Select
+            value={selected.material}
+            options={materialOptions}
+            label={t("inspector.material")}
+            testid="material"
+            onchange={(m) => selected && onCommand({ type: "updateShape", id: selected.id, changes: { material: m } })}
+          />
+          {#if material}
+            <div class="ed-prop"><span>λ</span><b>{formatQuantity(material.k, "W/(m·K)", locale, material.k < 10 ? 2 : 0)}</b></div>
+            <div class="ed-prop"><span>ρ</span><b>{formatQuantity(material.rho, "kg/m³", locale, 0)}</b></div>
+            <div class="ed-prop"><span>c<sub>p</sub></span><b>{formatQuantity(material.cp, "J/(kg·K)", locale, 0)}</b></div>
+          {/if}
+        </div>
+      </div>
+      <div class="section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.thermal")}
+        </button>
+        <div class="section-body">
+          <div class="segmented role-seg" role="group" aria-label={t("inspector.roleLabel")}>
+            <button type="button" aria-pressed={selected.role.kind === "none"} data-testid="role-none" onclick={() => setRole("none")}>{t("inspector.roleNone")}</button>
+            <button type="button" aria-pressed={selected.role.kind === "heater"} data-testid="role-heater" onclick={() => setRole("heater")}>{t("inspector.roleHeater")}</button>
+            <button type="button" aria-pressed={selected.role.kind === "fixed"} data-testid="role-fixed" onclick={() => setRole("fixed")}>{t("inspector.roleFixed")}</button>
+          </div>
+          {#if selected.role.kind === "heater"}
+            <div class="field-row">
+              <span class="label">{t("inspector.power")}</span>
+              <NumSlider value={selected.role.power} max={powerMax} kind="power" {locale} label={t("inspector.power")} testid="power" onCommit={(v) => roleValue(v)} onScrub={(v) => roleValue(v, true)} />
+            </div>
+            <div class="help per-depth">{t("inspector.perDepth")}</div>
+          {:else if selected.role.kind === "fixed"}
+            <div class="field-row">
+              <span class="label">{t("inspector.temperature")}</span>
+              <UnitInput value={selected.role.temperature} kind="temperature" {locale} label={t("inspector.temperature")} testid="fixed-temp" onCommit={(v) => roleValue(v)} />
+            </div>
+          {/if}
+          <div class="field-row">
+            <span class="label">{t("inspector.initialTemp")}</span>
+            <UnitInput
+              value={selected.initialTemperature ?? doc.initialTemperature}
+              kind="temperature"
+              {locale}
+              label={t("inspector.initialTemp")}
+              testid="initial-temp"
+              onCommit={(v) => selected && onCommand({ type: "updateShape", id: selected.id, changes: { initialTemperature: v } })}
+            />
+          </div>
         </div>
       </div>
     {:else}
@@ -67,14 +290,35 @@ let tab = $state<"object" | "scene">("scene");
       </div>
     {/if}
   </div>
+  {#if tab === "object" && selected}
+    <div class="ed-insp-foot">
+      <span class="help">{t("inspector.editHint")}</span>
+      <button class="btn btn--danger btn--sm" type="button" data-testid="delete-shape" onclick={onDelete}>
+        <Icon name="trash" />{t("inspector.delete")}
+      </button>
+    </div>
+  {/if}
 </aside>
 
 <style>
   .ed-insp-body {
     display: flex;
     flex-direction: column;
+    overflow: auto;
   }
   .help {
     margin: 0;
+  }
+  .role-seg {
+    justify-self: stretch;
+    display: grid;
+    grid-template-columns: 1fr 1.3fr 1.2fr;
+  }
+  .role-seg button {
+    justify-content: center;
+  }
+  .per-depth {
+    padding-left: calc(96px + var(--space-2));
+    margin-top: calc(-1 * var(--space-1));
   }
 </style>

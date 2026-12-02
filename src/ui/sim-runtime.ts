@@ -24,6 +24,12 @@ export interface RuntimeStats {
   grid: { nx: number; ny: number } | null;
   /** Bericht über die Wärmequellen der Szene (eingespeiste Leistung) */
   heaters: HeaterReport[];
+  /** simulierte Sekunden je Sekunde Wanduhr im laufenden Betrieb (NaN ohne Messung) */
+  realtimeFactor: number;
+  /** übernommene Szenenänderungen seit dem Start (Neu-Rasterungen) */
+  sceneUpdates: number;
+  /** Dauer der letzten Szenenübernahme (setScene → Löser aktualisiert), ms; NaN vor der ersten */
+  editLatencyMs: number;
 }
 
 /** Anzeigebereich T_ref … T_ref + ΔT in K (feste Legende bis Task_10). */
@@ -66,6 +72,17 @@ export class SimRuntime {
   private winSteps = 0;
   private winStart = 0;
   private sps = Number.NaN;
+  private rtf = Number.NaN;
+  private winSim = 0;
+  /** Zeit/Schritte vor dem letzten Problemwechsel (der Löser zählt ab jedem setProblem neu) */
+  private timeBase = 0;
+  private stepBase = 0;
+  private applied: SceneDocument | null = null;
+  private resetPending: SceneDocument | null = null;
+  private pumping = false;
+  private requestedAt = Number.NaN;
+  private updates = 0;
+  private latency = Number.NaN;
   private readonly unsub: (() => void)[] = [];
 
   constructor(
@@ -99,31 +116,59 @@ export class SimRuntime {
     this.compiler = new SceneCompiler(this.rasterizer);
     this.busy = false;
     this.dirty = true;
+    this.applied = null;
+    this.timeBase = 0;
+    this.stepBase = 0;
     this.resetWindow();
-    void this.applyScene(this.scene);
+    void this.pump();
     this.emit();
   }
 
-  /** Rastert die Szene (asynchron, nur Änderungen) und übergibt sie dem Löser. */
-  private async applyScene(doc: SceneDocument): Promise<void> {
+  /** Übernimmt immer nur den neuesten Szenenstand; Zwischenstände während einer Rasterung entfallen. */
+  private async pump(): Promise<void> {
+    if (this.pumping) return;
+    this.pumping = true;
+    try {
+      while (this.compiler && this.applied !== this.scene) {
+        const doc = this.scene;
+        const ok = await this.applyScene(doc);
+        if (!ok) break;
+      }
+    } finally {
+      this.pumping = false;
+    }
+  }
+
+  /**
+   * Rastert die Szene (asynchron, nur Änderungen) und übergibt sie dem Löser: bei gleichem Gitter nur den
+   * Änderungsbereich (`updateRegion`), sonst vollständig. @returns false, wenn abgebrochen
+   */
+  private async applyScene(doc: SceneDocument): Promise<boolean> {
     const gen = this.generation;
     const compiler = this.compiler;
-    if (!compiler) return;
+    if (!compiler) return false;
     let r: Awaited<ReturnType<SceneCompiler["compile"]>>;
     try {
       r = await compiler.compile(doc);
     } catch (e) {
       // Geräteverlust während der Rasterung: der Neuaufbau rastert erneut
       if (gen === this.generation) console.error("Rasterung fehlgeschlagen", e);
-      return;
+      return false;
     }
-    if (gen !== this.generation || doc !== this.scene) return;
+    if (gen !== this.generation) return false;
+    this.applied = doc;
     const device = this.ctx.device;
     const { nx, ny } = r.problem.grid;
     const s = this.solver;
     if (s && s.nx === nx && s.ny === ny && s.tRef === r.tRef) {
-      s.setProblem(r.problem);
+      this.timeBase += s.time;
+      this.stepBase += s.stepCount;
+      if (r.update.kind === "region") s.updateRegion(r.problem, r.update.region);
+      else s.setProblem(r.problem);
     } else {
+      this.timeBase = 0;
+      this.stepBase = 0;
+      this.busy = false; // ausstehende Bild-Rückmeldung gehört zum alten Löser
       s?.destroy();
       this.canvas.width = nx;
       this.canvas.height = ny;
@@ -134,19 +179,38 @@ export class SimRuntime {
     }
     const solver = this.solver as GpuHeatSolver;
     solver.setTimeStep(solver.dtPos * SUPERSTEP_FACTOR);
+    // Anfangsfeld der aktuellen Szene (der Compiler hält es bei Teiländerungen an Ort und Stelle aktuell)
     this.T0 = r.T0;
     this.heaters = r.heaters;
-    this.busy = false;
     this.dirty = true;
-    this.resetWindow();
+    this.updates++;
+    if (Number.isFinite(this.requestedAt)) this.latency = performance.now() - this.requestedAt;
+    this.requestedAt = Number.NaN;
+    this.applyPendingReset();
     this.emit();
+    return true;
   }
 
-  /** Neue Szene übernehmen (z. B. nach einem Kommando, Undo/Redo oder Laden). */
+  /** Geladene Szene: übernehmen und danach auf ihr Anfangsfeld zurücksetzen (t = 0). */
+  loadScene(doc: SceneDocument): void {
+    this.resetPending = doc;
+    this.setScene(doc);
+    if (this.applied === doc) this.applyPendingReset();
+  }
+
+  private applyPendingReset(): void {
+    if (this.resetPending && this.applied === this.resetPending) {
+      this.resetPending = null;
+      this.reset();
+    }
+  }
+
+  /** Neue Szene übernehmen (Kommando, Undo/Redo, Laden oder Zwischenstand beim Ziehen). */
   setScene(doc: SceneDocument): void {
     if (doc === this.scene) return;
     this.scene = doc;
-    void this.applyScene(doc);
+    if (!Number.isFinite(this.requestedAt)) this.requestedAt = performance.now();
+    void this.pump();
   }
 
   private releaseGpu(): void {
@@ -161,14 +225,21 @@ export class SimRuntime {
   private resetWindow(): void {
     this.winSteps = 0;
     this.winStart = performance.now();
+    this.winSim = this.simTime;
     this.sps = Number.NaN;
+    this.rtf = Number.NaN;
+  }
+
+  /** simulierte Zeit seit dem letzten Reset bzw. Gitterwechsel, s */
+  get simTime(): number {
+    return this.timeBase + (this.solver?.time ?? 0);
   }
 
   private emit(): void {
     const s = this.solver;
     this.onStats({
-      stepCount: s?.stepCount ?? 0,
-      simTime: s?.time ?? 0,
+      stepCount: this.stepBase + (s?.stepCount ?? 0),
+      simTime: this.simTime,
       stepsPerSecond: this.sps,
       stepsPerFrame: this.stepsPerFrame,
       plan: s?.plan ?? null,
@@ -176,6 +247,9 @@ export class SimRuntime {
       running: this.running,
       grid: s ? { nx: s.nx, ny: s.ny } : null,
       heaters: this.heaters,
+      realtimeFactor: this.rtf,
+      sceneUpdates: this.updates,
+      editLatencyMs: this.latency,
     });
   }
 
@@ -204,8 +278,10 @@ export class SimRuntime {
       this.winSteps += steps;
       if (now - this.winStart >= STATS_INTERVAL_MS) {
         this.sps = this.running ? (this.winSteps * 1000) / (now - this.winStart) : Number.NaN;
+        this.rtf = this.running ? ((this.simTime - this.winSim) * 1000) / (now - this.winStart) : Number.NaN;
         this.winSteps = 0;
         this.winStart = now;
+        this.winSim = this.simTime;
         // Energiediagnose asynchron (Ring aus Staging-Buffern; bei vollem Ring übersprungen)
         solver.requestDiagnostics()?.then(() => this.emit());
       }
@@ -229,6 +305,8 @@ export class SimRuntime {
   reset(): void {
     if (!this.solver || !this.T0) return;
     this.solver.setTemperature(this.T0);
+    this.timeBase = 0;
+    this.stepBase = 0;
     this.dirty = true;
     this.resetWindow();
     this.emit();

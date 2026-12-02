@@ -3,7 +3,7 @@
 
 import type { SceneDocument } from "../../core/scene/types";
 import type { Grid } from "../ref/problem";
-import { type AssembledScene, assembleProblem } from "./assemble";
+import { type AssembledScene, assembleProblem, assembleRegion } from "./assemble";
 import { allocateFields, type CellRegion, fullRegion, type RasterFields } from "./fields";
 import { DEFAULT_SUBSAMPLES, rasterizeCpu } from "./raster-cpu";
 import { changedRegion } from "./region";
@@ -21,10 +21,18 @@ export class CpuRasterBackend implements RasterBackend {
   }
 }
 
+/**
+ * Art des Zusammenbaus: `full` = Problem vollständig neu gebaut (neues Objekt); `region` = das Problem
+ * des vorigen Aufrufs wurde nur in `region` aktualisiert (null = unverändert) – Gitter, Randbedingungen
+ * und Anfangstemperatur der Szene sind gleich geblieben.
+ */
+export type SceneUpdate = { kind: "full" } | { kind: "region"; region: CellRegion | null };
+
 export interface CompiledScene extends AssembledScene {
   doc: SceneDocument;
   /** neu gerasterter Bereich dieses Aufrufs */
   region: CellRegion | "full" | null;
+  update: SceneUpdate;
 }
 
 export function sceneGrid(doc: SceneDocument): Grid {
@@ -39,6 +47,11 @@ export function sceneGrid(doc: SceneDocument): Grid {
 export class SceneCompiler {
   private doc: SceneDocument | null = null;
   private _fields: RasterFields | null = null;
+  /**
+   * Zuletzt zusammengebautes Problem. Im Bereichs-Pfad werden seine Arrays an Ort und Stelle
+   * aktualisiert: Wer ein früheres Ergebnis aufbewahren will, muss es kopieren.
+   */
+  private assembled: AssembledScene | null = null;
   /** stabile Slots der Wärmequellen (ID → Slot), damit Felder außerhalb des Änderungsbereichs gültig bleiben */
   readonly heaterSlots = new Map<string, number>();
   private nextSlot = 0;
@@ -53,6 +66,7 @@ export class SceneCompiler {
   /** Erzwingt beim nächsten `compile` eine vollständige Rasterung (z. B. nach Geräteverlust). */
   invalidate(): void {
     this.doc = null;
+    this.assembled = null;
   }
 
   /** Aufrufe werden nacheinander abgearbeitet (Reihenfolge bleibt erhalten). */
@@ -63,7 +77,8 @@ export class SceneCompiler {
   }
 
   private async run(doc: SceneDocument): Promise<CompiledScene> {
-    let region = changedRegion(this.doc, doc);
+    const prev = this.doc;
+    let region = changedRegion(prev, doc);
     const grid = sceneGrid(doc);
     if (region === "full" || !this._fields) {
       region = "full";
@@ -77,7 +92,19 @@ export class SceneCompiler {
       await this.backend.rasterize(compileShapes(doc, this.heaterSlots), grid, r, this._fields);
     }
     this.doc = doc;
-    return { ...assembleProblem(doc, this._fields, this.heaterSlots), doc, region };
+    const a = this.assembled;
+    if (
+      region !== "full" &&
+      a &&
+      prev &&
+      prev.initialTemperature === doc.initialTemperature &&
+      JSON.stringify(prev.boundary) === JSON.stringify(doc.boundary)
+    ) {
+      const dirty = assembleRegion(doc, this._fields, this.heaterSlots, a, region);
+      return { ...a, doc, region, update: { kind: "region", region: dirty } };
+    }
+    this.assembled = assembleProblem(doc, this._fields, this.heaterSlots);
+    return { ...this.assembled, doc, region, update: { kind: "full" } };
   }
 
   private updateSlots(doc: SceneDocument): void {

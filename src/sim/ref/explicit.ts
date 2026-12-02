@@ -26,6 +26,28 @@ export function maxStableDt(c: Coefficients): number {
   return dtMax;
 }
 
+/**
+ * Explizite Grenze einer Gitterzeile j: min Cap_p/D_p über die freien Zellen der Zeile (∞ ohne solche).
+ * min über alle Zeilen = `maxStableDt` (bitgleich; D_p in derselben Summationsreihenfolge wie `diagonal`).
+ */
+export function rowStableDt(c: Coefficients, j: number): number {
+  const { nx, ny } = c.grid;
+  const { gx, gy, cap, fixed } = c;
+  const { west, east, south, north } = c.sides;
+  let dtMax = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < nx; i++) {
+    const p = j * nx + i;
+    if (fixed[p] === 1) continue;
+    let d = 0;
+    d += i > 0 ? (gx[j * (nx - 1) + i - 1] ?? 0) : (west.A[j] ?? 0);
+    d += i < nx - 1 ? (gx[j * (nx - 1) + i] ?? 0) : (east.A[j] ?? 0);
+    d += j > 0 ? (gy[p - nx] ?? 0) : (south.A[i] ?? 0);
+    d += j < ny - 1 ? (gy[p] ?? 0) : (north.A[i] ?? 0);
+    if (d > 0) dtMax = Math.min(dtMax, (cap[p] ?? 0) / d);
+  }
+  return dtMax;
+}
+
 /** Relativer Spielraum gegen Rundung, wenn Δt genau aus maxStableDt berechnet wurde. */
 const DT_SLACK = 1e-12;
 

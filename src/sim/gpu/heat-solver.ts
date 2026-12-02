@@ -2,8 +2,13 @@
 // Aufbau: docs/research/Task_05-gpu-waermeleitung-rkl2.md, Abschnitt 4. Kein DOM.
 
 import type { FieldSource } from "../../render/field-renderer";
-import { buildCoefficients, type Coefficients } from "../ref/coefficients";
-import { maxStableDt } from "../ref/explicit";
+import {
+  buildCoefficients,
+  type Coefficients,
+  type CoefRegion,
+  updateCoefficientsRegion,
+} from "../ref/coefficients";
+import { rowStableDt } from "../ref/explicit";
 import { type ConductionProblem, type Grid, SIDES } from "../ref/problem";
 import { rkl2Coefficients } from "../ref/rkl2";
 import {
@@ -39,13 +44,16 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   readonly tRef: number;
   private readonly device: GPUDevice;
   private c: Coefficients;
-  private _dtPos: number;
+  private _dtPos = 0;
   private _plan: StepPlan | null = null;
   private requested: { dt: number; scheme: TimeScheme } | null = null;
   private _time = 0;
   private _steps = 0;
   private cur: 0 | 1 = 0;
   private sourcePower = 0;
+  /** je Gitterzeile: explizite Grenze und Quellleistung der freien Zellen (für Teilaktualisierungen) */
+  private rowDt = new Float64Array(0);
+  private rowSource = new Float64Array(0);
 
   private readonly stagePipeline: GPUComputePipeline;
   private readonly clearPipeline: GPUComputePipeline;
@@ -137,7 +145,6 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     this.reducer = new GpuReducer(device);
     for (let k = 0; k < RING; k++) this.ring.push({ buf: this.createStaging(), busy: false });
     this.c = buildCoefficients(problem);
-    this._dtPos = maxStableDt(this.c);
     this.allocate();
     this.uploadCoefficients();
     this.uploadTheta(new Float32Array(this.c.cap.length));
@@ -249,26 +256,43 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     for (const j of [...r.reduceJobs.energy, ...r.reduceJobs.others]) j.destroy();
   }
 
-  /** Koeffizienten als f32 hochladen (Differenzform: Tb − T_ref; A, B, Leitwerte, q·V unverändert). */
-  private uploadCoefficients(): void {
+  /** Koeffizienten der Zelle (i, j) als f32 in `out` ab `o` (1/Cap bzw. 0 bei fester Zelle, q·V, gx, gy). */
+  private cellData(out: Float32Array, o: number, i: number, j: number): void {
     const c = this.c;
     const { nx, ny } = c.grid;
-    const n = nx * ny;
-    const cell = new Float32Array(4 * n);
-    let qv = 0;
-    for (let j = 0; j < ny; j++) {
+    const p = j * nx + i;
+    out[o] = c.fixed[p] === 1 ? 0 : 1 / (c.cap[p] as number);
+    out[o + 1] = c.source[p] as number;
+    out[o + 2] = i < nx - 1 ? (c.gx[j * (nx - 1) + i] as number) : 0;
+    out[o + 3] = j < ny - 1 ? (c.gy[p] as number) : 0;
+  }
+
+  /** Zeilenwerte (explizite Grenze, Quellleistung) der Zeilen [j0, j1) neu berechnen. */
+  private updateRows(j0: number, j1: number): void {
+    const c = this.c;
+    const { nx } = c.grid;
+    for (let j = j0; j < j1; j++) {
+      this.rowDt[j] = rowStableDt(c, j);
+      let qv = 0;
       for (let i = 0; i < nx; i++) {
         const p = j * nx + i;
-        const fixed = c.fixed[p] === 1;
-        cell[4 * p] = fixed ? 0 : 1 / (c.cap[p] as number);
-        cell[4 * p + 1] = c.source[p] as number;
-        cell[4 * p + 2] = i < nx - 1 ? (c.gx[j * (nx - 1) + i] as number) : 0;
-        cell[4 * p + 3] = j < ny - 1 ? (c.gy[p] as number) : 0;
-        if (!fixed) qv += c.source[p] as number;
+        if (c.fixed[p] !== 1) qv += c.source[p] as number;
       }
+      this.rowSource[j] = qv;
     }
+    let dt = Number.POSITIVE_INFINITY;
+    let qv = 0;
+    for (let j = 0; j < c.grid.ny; j++) {
+      dt = Math.min(dt, this.rowDt[j] as number);
+      qv += this.rowSource[j] as number;
+    }
+    this._dtPos = dt;
     this.sourcePower = qv;
-    const bnd = new Float32Array(8 * (nx + ny));
+  }
+
+  private boundaryData(): Float32Array {
+    const c = this.c;
+    const bnd = new Float32Array(8 * (c.grid.nx + c.grid.ny));
     let f = 0;
     for (const side of SIDES) {
       const { A, Tb, B } = c.sides[side];
@@ -279,9 +303,24 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
         bnd[4 * f + 3] = 0;
       }
     }
+    return bnd;
+  }
+
+  /** Koeffizienten als f32 hochladen (Differenzform: Tb − T_ref; A, B, Leitwerte, q·V unverändert). */
+  private uploadCoefficients(): void {
+    const c = this.c;
+    const { nx, ny } = c.grid;
+    const n = nx * ny;
+    const cell = new Float32Array(4 * n);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) this.cellData(cell, 4 * (j * nx + i), i, j);
+    }
+    this.rowDt = new Float64Array(ny);
+    this.rowSource = new Float64Array(ny);
+    this.updateRows(0, ny);
     const q = this.device.queue;
     q.writeBuffer(this.res.cell, 0, cell);
-    q.writeBuffer(this.res.bnd, 0, bnd);
+    q.writeBuffer(this.res.bnd, 0, this.boundaryData());
     const enc = this.device.createCommandEncoder({ label: "heat-clear" });
     enc.clearBuffer(this.res.m0); // Akkumulator der festen Zellen
     q.submit([enc.finish()]);
@@ -313,22 +352,11 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   setProblem(problem: ConductionProblem): void {
     const same = problem.grid.nx === this.c.grid.nx && problem.grid.ny === this.c.grid.ny;
     this.c = buildCoefficients(problem);
-    this._dtPos = maxStableDt(this.c);
     if (same) {
       // feste Zellen im aktuellen Zustand setzen (ohne Readback): ganzes Feld über eine Maske neu schreiben
       // wäre ein Readback – stattdessen nur die festen Zellen einzeln schreiben.
       this.uploadCoefficients();
-      const buf = this.res.T[this.cur];
-      for (let p = 0; p < this.c.fixed.length; p++) {
-        if (this.c.fixed[p] === 1) {
-          this.device.queue.writeBuffer(
-            buf,
-            p * 4,
-            new Float32Array([(this.c.fixedT[p] as number) - this.tRef]),
-          );
-          this.device.queue.writeBuffer(this.res.lo, p * 4, new Float32Array(1));
-        }
-      }
+      this.writeFixedCells(0, this.c.fixed.length);
     } else {
       this.freeGridResources();
       this.allocate();
@@ -337,6 +365,62 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     }
     this.resetBalance();
     if (this.requested) this.setTimeStep(this.requested.dt, this.requested.scheme);
+  }
+
+  /**
+   * Wie `setProblem`, wenn sich das Problem gegenüber dem zuletzt gesetzten nur in den Zellen von
+   * `region` geändert hat (gleiches Gitter, gleiche Randbedingungen; null = unverändert): Koeffizienten
+   * werden nur dort neu berechnet und nur die betroffenen Zeilenabschnitte hochgeladen (Live-Ziehen,
+   * Task_07). Ergebnis bitgleich zu `setProblem`; Zeit, Schrittzahl und Bilanz werden ebenso zurückgesetzt.
+   */
+  updateRegion(problem: ConductionProblem, region: CoefRegion | null): void {
+    const { nx, ny } = this.c.grid;
+    if (problem.grid.nx !== nx || problem.grid.ny !== ny) {
+      throw new RangeError(
+        `Gitter ${problem.grid.nx}×${problem.grid.ny} statt ${nx}×${ny}: setProblem nutzen`,
+      );
+    }
+    if (region) {
+      const { i0, j0, i1, j1 } = region;
+      updateCoefficientsRegion(this.c, problem, region);
+      this.updateRows(Math.max(0, j0 - 1), Math.min(ny, j1 + 1));
+      const q = this.device.queue;
+      const ia = Math.max(0, i0 - 1);
+      const w = i1 - ia;
+      const row = new Float32Array(4 * w);
+      for (let j = Math.max(0, j0 - 1); j < j1; j++) {
+        for (let i = ia; i < i1; i++) this.cellData(row, 4 * (i - ia), i, j);
+        q.writeBuffer(this.res.cell, (j * nx + ia) * 16, row);
+      }
+      q.writeBuffer(this.res.bnd, 0, this.boundaryData());
+      for (let j = j0; j < j1; j++) this.writeFixedCells(j * nx + i0, j * nx + i1);
+    }
+    this.resetBalance();
+    if (this.requested) this.setTimeStep(this.requested.dt, this.requested.scheme);
+  }
+
+  /**
+   * Setzt im aktuellen Zustand die festen Zellen im Indexbereich [p0, p1) auf T_fix (und ihren
+   * Kompensationsterm auf 0), ohne Readback: je zusammenhängendem Lauf fester Zellen ein Schreibbefehl.
+   */
+  private writeFixedCells(p0: number, p1: number): void {
+    const { fixed, fixedT } = this.c;
+    const buf = this.res.T[this.cur];
+    const q = this.device.queue;
+    let p = p0;
+    while (p < p1) {
+      if (fixed[p] !== 1) {
+        p++;
+        continue;
+      }
+      let e = p;
+      while (e < p1 && fixed[e] === 1) e++;
+      const run = new Float32Array(e - p);
+      for (let k = p; k < e; k++) run[k - p] = (fixedT[k] as number) - this.tRef;
+      q.writeBuffer(buf, p * 4, run);
+      q.writeBuffer(this.res.lo, p * 4, new Float32Array(e - p));
+      p = e;
+    }
   }
 
   setTemperature(T: ArrayLike<number>): void {

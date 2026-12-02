@@ -1,9 +1,16 @@
 // Gerasterte Felder → Leitungsproblem (Task_04-Schema mit Halbzellen-Leitfähigkeiten), Anfangsfeld und
 // Bericht über die Wärmequellen. Läuft in f64 auf der CPU, auch wenn die Felder von der GPU kommen.
 
-import type { SceneDocument } from "../../core/scene/types";
-import { type BoundaryCondition, type ConductionProblem, createProblem, type Side } from "../ref/problem";
-import { F, FIELD_COUNT, type RasterFields } from "./fields";
+import { shapeBounds } from "../../core/scene/geometry";
+import type { SceneDocument, Shape } from "../../core/scene/types";
+import {
+  type BoundaryCondition,
+  type ConductionProblem,
+  createProblem,
+  type Grid,
+  type Side,
+} from "../ref/problem";
+import { type CellRegion, F, FIELD_COUNT, type RasterFields } from "./fields";
 import { defaultHeaterSlots } from "./shapes";
 
 /** Eine Zelle ist Dirichlet-Zelle, wenn feste Körper mindestens diesen Volumenanteil bedecken. */
@@ -114,4 +121,160 @@ export function assembleProblem(
       injected: injected[idx] as number,
     })),
   };
+}
+
+/** Zellbereich (halboffen) des Hüllrechtecks einer Form mit einer Zelle Rand (wie `changedRegion`). */
+export function shapeCellRegion(shape: Shape, grid: Grid): CellRegion | null {
+  const b = shapeBounds(shape);
+  const i0 = Math.max(0, Math.floor(b.x0 / grid.dx) - 1);
+  const j0 = Math.max(0, Math.floor(b.y0 / grid.dy) - 1);
+  const i1 = Math.min(grid.nx, Math.ceil(b.x1 / grid.dx) + 1);
+  const j1 = Math.min(grid.ny, Math.ceil(b.y1 / grid.dy) + 1);
+  return i0 < i1 && j0 < j1 ? { i0, j0, i1, j1 } : null;
+}
+
+/** Vereinigung zweier Zellbereiche (null = leer). */
+export function unionRegion(a: CellRegion | null, b: CellRegion | null): CellRegion | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    i0: Math.min(a.i0, b.i0),
+    j0: Math.min(a.j0, b.j0),
+    i1: Math.max(a.i1, b.i1),
+    j1: Math.max(a.j1, b.j1),
+  };
+}
+
+/**
+ * Aktualisiert ein mit `assembleProblem` gebautes Ergebnis nach einer Neu-Rasterung von `region`
+ * (null = nichts neu gerastert) an Ort und Stelle – Ergebnis bitgleich zum vollständigen Zusammenbau.
+ * Voraussetzung: gleiches Gitter, gleiche Randbedingungen und Anfangstemperatur der Szene.
+ * Quellen werden über das Hüllrechteck jeder Quelle bilanziert (gleiche Summationsreihenfolge wie
+ * vollständig); Quellen mit geänderter Fläche oder Leistung werden auf ihrer ganzen Hülle neu verteilt.
+ * @returns Bereich, in dem sich Problem oder Anfangsfeld geändert haben können (null = nirgends)
+ */
+export function assembleRegion(
+  doc: SceneDocument,
+  fields: RasterFields,
+  heaterSlots: Map<string, number>,
+  target: AssembledScene,
+  region: CellRegion | null,
+): CellRegion | null {
+  const grid = fields.grid;
+  const { nx } = grid;
+  const V = grid.dx * grid.dy;
+  const d = fields.data;
+  const pr = target.problem;
+  const kh = pr.kHalf as NonNullable<ConductionProblem["kHalf"]>;
+  const { rhoCp, k, fixed, fixedT, q } = pr;
+  const T0 = target.T0;
+  const heaterShapes = doc.shapes.filter((s) => s.role.kind === "heater");
+  const slotOf = (id: string) => heaterSlots.get(id) ?? -2;
+  const bySlot = new Map<number, number>();
+  heaterShapes.forEach((s, idx) => {
+    const slot = heaterSlots.get(s.id);
+    if (slot !== undefined) bySlot.set(slot, idx);
+  });
+  if (region) {
+    for (let j = region.j0; j < region.j1; j++) {
+      for (let i = region.i0; i < region.i1; i++) {
+        const p = j * nx + i;
+        const o = p * FIELD_COUNT;
+        const rc = d[o + F.RHOCP] as number;
+        rhoCp[p] = rc;
+        const kw = d[o + F.K_W] as number;
+        const ke = d[o + F.K_E] as number;
+        const ks = d[o + F.K_S] as number;
+        const kn = d[o + F.K_N] as number;
+        kh.west[p] = kw;
+        kh.east[p] = ke;
+        kh.south[p] = ks;
+        kh.north[p] = kn;
+        k[p] = 0.25 * (kw + ke + ks + kn);
+        const ff = d[o + F.FIXED] as number;
+        q[p] = 0;
+        if (ff >= FIXED_THRESHOLD) {
+          fixed[p] = 1;
+          const tf = (d[o + F.FIXED_TW] as number) / ff;
+          fixedT[p] = tf;
+          T0[p] = tf;
+        } else {
+          fixed[p] = 0;
+          fixedT[p] = 0;
+          T0[p] = (d[o + F.RC_T0] as number) / rc;
+        }
+      }
+    }
+  }
+  // Flächen der Quellen über ihre Hüllen (gleiche Reihenfolge wie der vollständige Zusammenbau)
+  const boxes = heaterShapes.map((s) => shapeCellRegion(s, grid));
+  const areas = heaterShapes.map((s, idx) => {
+    const box = boxes[idx];
+    const slot = slotOf(s.id);
+    let a = 0;
+    if (!box) return a;
+    for (let j = box.j0; j < box.j1; j++) {
+      for (let i = box.i0; i < box.i1; i++) {
+        const p = j * nx + i;
+        if (fixed[p] === 1) continue;
+        const o = p * FIELD_COUNT;
+        if ((d[o + F.HEAT_ID] as number) === slot) a += (d[o + F.HEAT] as number) * V;
+      }
+    }
+    return a;
+  });
+  const qAt = (p: number, h: number): number => {
+    const A = areas[h] as number;
+    const s = heaterShapes[h] as Shape;
+    const P = s.role.kind === "heater" ? s.role.power : 0;
+    return A > 0 ? (P * (d[p * FIELD_COUNT + F.HEAT] as number)) / A : 0;
+  };
+  if (region) {
+    for (let j = region.j0; j < region.j1; j++) {
+      for (let i = region.i0; i < region.i1; i++) {
+        const p = j * nx + i;
+        if (fixed[p] === 1) continue;
+        const h = bySlot.get(d[p * FIELD_COUNT + F.HEAT_ID] as number);
+        if (h !== undefined) q[p] = qAt(p, h);
+      }
+    }
+  }
+  const prev = new Map(target.heaters.map((h) => [h.id, h]));
+  let dirty = region;
+  heaterShapes.forEach((s, h) => {
+    const old = prev.get(s.id);
+    const P = s.role.kind === "heater" ? s.role.power : 0;
+    const box = boxes[h];
+    if (!box || (old && old.area === areas[h] && old.power === P)) return;
+    dirty = unionRegion(dirty, box);
+    const slot = slotOf(s.id);
+    for (let j = box.j0; j < box.j1; j++) {
+      for (let i = box.i0; i < box.i1; i++) {
+        const p = j * nx + i;
+        if (fixed[p] !== 1 && (d[p * FIELD_COUNT + F.HEAT_ID] as number) === slot) q[p] = qAt(p, h);
+      }
+    }
+  });
+  target.heaters = heaterShapes.map((s, h) => {
+    const box = boxes[h];
+    const slot = slotOf(s.id);
+    let injected = 0;
+    if (box) {
+      for (let j = box.j0; j < box.j1; j++) {
+        for (let i = box.i0; i < box.i1; i++) {
+          const p = j * nx + i;
+          if (fixed[p] !== 1 && (d[p * FIELD_COUNT + F.HEAT_ID] as number) === slot) {
+            injected += (q[p] as number) * V;
+          }
+        }
+      }
+    }
+    return {
+      id: s.id,
+      power: s.role.kind === "heater" ? s.role.power : 0,
+      area: areas[h] as number,
+      injected,
+    };
+  });
+  return dirty;
 }

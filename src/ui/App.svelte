@@ -1,20 +1,30 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import { applyCommand, type Command } from "../core/scene/commands";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
 import { parseScene } from "../core/scene/serialize";
-import type { SceneDocument } from "../core/scene/types";
+import type { SceneDocument, Shape } from "../core/scene/types";
 import { COLORMAPS } from "../render/colormap";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
 import BottomPanel from "./components/BottomPanel.svelte";
+import FieldView from "./components/FieldView.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
+import type { MenuEntry } from "./components/MenuButton.svelte";
 import StatusBar from "./components/StatusBar.svelte";
+import TimeControls from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
+import { EditorController, type EditorHost, type Tool } from "./editor/controller";
+import { type EditorLayout, layoutFor } from "./editor/layout";
+import { nextShapeId, type ShapeKind } from "./editor/shape-ops";
+import { shortcutFor } from "./editor/shortcuts";
+import { snapStep } from "./editor/units";
+import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
 import { type GpuState, gpuMessage } from "./gpu-state";
-import { formatInteger } from "./i18n/format";
+import { formatInteger, formatQuantity } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
 import { openSceneFile, saveSceneFile } from "./scene-file";
 import { HOT_SPOT_DELTA_T, type RuntimeStats, SimRuntime } from "./sim-runtime";
@@ -44,11 +54,14 @@ let {
   storage = defaultStorage(),
   initialLocale = undefined,
   autoplay = true,
+  /** feste Ansicht statt automatischer Breakpoints (Tests) */
+  forceLayout = undefined,
 }: {
   nav?: NavigatorLike | undefined;
   storage?: StorageLike | null;
   initialLocale?: Locale | undefined;
   autoplay?: boolean;
+  forceLayout?: EditorLayout | undefined;
 } = $props();
 
 const read = (k: string) => {
@@ -67,7 +80,9 @@ const write = (k: string, v: string) => {
 };
 
 const darkQuery = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+const coarseQuery = globalThis.matchMedia?.("(pointer: coarse)");
 let systemDark = $state(darkQuery?.matches ?? true);
+let coarse = $state(coarseQuery?.matches ?? false);
 let themePref = $state<ThemePreference>(parseThemePreference(read(THEME_STORAGE_KEY)));
 const theme = $derived(resolveTheme(themePref, systemDark));
 
@@ -76,33 +91,35 @@ let locale = $state<Locale>(
 );
 const t = $derived(createTranslator(locale));
 
-const GRID_OPTIONS = [256, 512, 1024] as const;
+const GRID_OPTIONS = [256, 512, 1024, 2048] as const;
 const STEP_OPTIONS = [1, 10, 100, 1000, 2000, 5000] as const;
 /** Unterer Rand der festen Legende in °C (Bezugstemperatur der Beispielszene; automatische Grenzen: Task_10). */
 const T_REF_C = 20;
+/** Abstand des eingepassten Felds zum Rand des Viewports, px (--space-6). */
+const FIT_MARGIN = 24;
 
 // Dokumentmodell: Beispielszene aus JSON, Änderungen nur über Kommandos (Undo/Redo)
 const history = new SceneHistory(parseScene(exampleScene));
 let doc = $state.raw<SceneDocument>(history.doc);
 let savedDoc = $state.raw<SceneDocument>(history.doc);
+/** Zwischenstand während einer Geste (ohne Historie); die Simulation rechnet live damit */
+let preview = $state.raw<SceneDocument | null>(null);
+const shown = $derived(preview ?? doc);
 let canUndo = $state(false);
 let canRedo = $state(false);
 let fileError = $state<{ title: string; text: string } | null>(null);
+let selectedId = $state<string | null>(null);
+let tab = $state<"object" | "scene">("scene");
 history.subscribe((d) => {
   doc = d;
   canUndo = history.canUndo;
   canRedo = history.canRedo;
+  if (selectedId && !d.shapes.some((s) => s.id === selectedId)) selectedId = null;
 });
 
 let gpu = $state<GpuState>({ kind: "pending" });
 let lost = $state(false);
 let running = $state(untrack(() => autoplay));
-let gridSize = $state(untrack(() => doc.grid.nx));
-const gridOptions = $derived(
-  (GRID_OPTIONS as readonly number[]).includes(doc.grid.nx)
-    ? GRID_OPTIONS
-    : [...GRID_OPTIONS, doc.grid.nx].sort((a, b) => a - b),
-);
 let stepsPerFrame = $state(10);
 let stats = $state<RuntimeStats>({
   stepCount: 0,
@@ -114,16 +131,107 @@ let stats = $state<RuntimeStats>({
   running: false,
   grid: null,
   heaters: [],
+  realtimeFactor: Number.NaN,
+  sceneUpdates: 0,
+  editLatencyMs: Number.NaN,
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let runtime = $state.raw<SimRuntime | null>(null);
+let edRoot = $state<HTMLElement | null>(null);
+let rootSize = $state({ w: 1440, h: 900 });
+const layout = $derived<EditorLayout>(forceLayout ?? layoutFor(rootSize.w, rootSize.h, coarse));
+const tablet = $derived(layout === "tablet-l" || layout === "tablet-p");
+
+// Ansicht (Zoom/Schwenken); „eingepasst“ folgt Größenänderungen automatisch
+let viewport = $state({ w: 0, h: 0 });
+const fit = $derived(
+  fitView(
+    shown.domain,
+    { width: viewport.w, height: viewport.h },
+    FIT_MARGIN,
+    layout === "tablet-p" ? "top" : "center",
+  ),
+);
+let custom = $state.raw<View | null>(null);
+const view = $derived(custom ?? fit);
+let pointer = $state<[number, number] | null>(null);
+let bottomCollapsed = $state(false);
+/** Tablet: offene Panels (Rail bzw. Dock) */
+let panel = $state<"props" | "readings" | "view" | null>(null);
+let sheetTab = $state<"object" | "readings" | "scene">("object");
+
+const maxGrid = $derived(
+  gpu.kind === "ok" ? Math.floor(Math.sqrt(gpu.device.limits.maxStorageBufferBindingSize / 16)) : 2048,
+);
+const gridOptions = $derived.by(() => {
+  const base = (GRID_OPTIONS as readonly number[]).filter((n) => n <= maxGrid);
+  return base.includes(doc.grid.nx) ? base : [...base, doc.grid.nx].sort((a, b) => a - b);
+});
 
 const message = $derived(gpuMessage(gpu, lost));
 const ready = $derived(gpu.kind === "ok" && !lost);
 const legendTicks = Array.from({ length: 6 }, (_, i) => T_REF_C + HOT_SPOT_DELTA_T - i * 10);
-const ramp = `linear-gradient(to top, ${COLORMAPS.inferno
+const rampStops = COLORMAPS.inferno
   .map((c, i) => `${c} ${(i / (COLORMAPS.inferno.length - 1)) * 100}%`)
-  .join(", ")})`;
+  .join(", ");
+const ramp = `linear-gradient(to top, ${rampStops})`;
+const rampH = `linear-gradient(to right, ${rampStops})`;
+const selected = $derived(shown.shapes.find((s) => s.id === selectedId) ?? null);
+
+// Editor-Gesten
+let clipboard: Shape | null = null;
+let tool = $state<Tool>("select");
+const KIND_NAME: Record<ShapeKind, "shape.rect" | "shape.ellipse" | "shape.polygon"> = {
+  rect: "shape.rect",
+  ellipse: "shape.ellipse",
+  polygon: "shape.polygon",
+};
+function defaultMaterial(d: SceneDocument): string {
+  const sel = d.shapes.find((s) => s.id === selectedId);
+  if (sel) return sel.material;
+  const last = d.shapes[d.shapes.length - 1];
+  if (last) return last.material;
+  return Object.keys(d.materials).find((m) => m !== d.background.material) ?? d.background.material;
+}
+function execute(cmd: Command): boolean {
+  try {
+    history.execute(cmd);
+    return true;
+  } catch (e) {
+    console.warn("Kommando abgelehnt", e);
+    return false;
+  }
+}
+const host: EditorHost = {
+  doc: () => history.doc,
+  view: () => view,
+  fitView: () => fit,
+  setView: (v) => {
+    custom = v;
+  },
+  preview: (d) => {
+    preview = d;
+  },
+  commit: (cmd) => {
+    execute(cmd);
+  },
+  selected: () => selectedId,
+  select: (id) => {
+    selectedId = id;
+    tab = id ? "object" : "scene";
+  },
+  newShapeDefaults: (kind) => {
+    const n = history.doc.shapes.filter((s) => s.geometry.kind === kind).length + 1;
+    return { name: `${t(KIND_NAME[kind])} ${n}`, material: defaultMaterial(history.doc) };
+  },
+};
+const controller = new EditorController(host);
+controller.subscribe(() => {
+  tool = controller.tool;
+});
+function setTool(next: Tool) {
+  controller.setTool(next);
+}
 
 $effect(() => {
   document.documentElement.dataset.theme = theme;
@@ -131,12 +239,26 @@ $effect(() => {
 $effect(() => {
   document.documentElement.lang = locale;
 });
+$effect(() => {
+  const el = edRoot;
+  if (!el) return;
+  const ro = new ResizeObserver(() => {
+    rootSize = { w: el.clientWidth, h: el.clientHeight };
+  });
+  ro.observe(el);
+  rootSize = { w: el.clientWidth, h: el.clientHeight };
+  return () => ro.disconnect();
+});
 
 onMount(() => {
   const onScheme = (e: MediaQueryListEvent) => {
     systemDark = e.matches;
   };
+  const onCoarse = (e: MediaQueryListEvent) => {
+    coarse = e.matches;
+  };
   darkQuery?.addEventListener("change", onScheme);
+  coarseQuery?.addEventListener("change", onCoarse);
   let ctx: GpuContext | null = null;
   let disposed = false;
   createGpuContext(nav).then((r) => {
@@ -158,6 +280,7 @@ onMount(() => {
   return () => {
     disposed = true;
     darkQuery?.removeEventListener("change", onScheme);
+    coarseQuery?.removeEventListener("change", onCoarse);
     ctx?.dispose();
   };
 });
@@ -168,7 +291,7 @@ $effect(() => {
   const cv = canvas;
   if (g.kind !== "ok" || !cv || !nav?.gpu) return;
   const format = nav.gpu.getPreferredCanvasFormat();
-  const opts = untrack(() => ({ scene: doc, stepsPerFrame, running }));
+  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running }));
   const rt = new SimRuntime(g, cv, format, opts, (s) => {
     stats = s;
   });
@@ -180,22 +303,35 @@ $effect(() => {
 });
 // Wichtig: Werte vor dem optionalen Aufruf lesen, sonst verfolgt Svelte die Abhängigkeit nicht.
 $effect(() => {
-  const d = doc;
+  const d = shown;
   runtime?.setScene(d);
-  gridSize = d.grid.nx;
-});
-// Auflösung ist eine Eigenschaft der Szene → Kommando (rückgängig machbar); Seitenverhältnis bleibt
-$effect(() => {
-  const n = gridSize;
-  const d = untrack(() => doc);
-  if (n === d.grid.nx) return;
-  const ny = Math.max(1, Math.round((n * d.domain.height) / d.domain.width));
-  history.execute({ type: "updateScene", changes: { grid: { nx: n, ny } } });
 });
 $effect(() => {
   const k = stepsPerFrame;
   runtime?.setStepsPerFrame(k);
 });
+
+/** Auflösung ist eine Eigenschaft der Szene → Kommando (rückgängig machbar); Seitenverhältnis bleibt. */
+function setGridSize(n: number) {
+  if (n === doc.grid.nx) return;
+  const ny = Math.max(1, Math.round((n * doc.domain.height) / doc.domain.width));
+  execute({ type: "updateScene", changes: { grid: { nx: n, ny } } });
+}
+function inspectorPreview(cmd: Command | null) {
+  if (!cmd) {
+    preview = null;
+    return;
+  }
+  try {
+    preview = applyCommand(history.doc, cmd).doc;
+  } catch {
+    // ungültiger Zwischenstand: ignorieren
+  }
+}
+function inspectorCommand(cmd: Command) {
+  preview = null;
+  execute(cmd);
+}
 
 function toggleTheme() {
   themePref = nextThemePreference(themePref, systemDark);
@@ -205,12 +341,22 @@ function toggleLocale() {
   locale = locale === "de" ? "en" : "de";
   write(LOCALE_STORAGE_KEY, locale);
 }
+function loadDoc(d: SceneDocument) {
+  controller.cancel();
+  preview = null;
+  selectedId = null;
+  tab = "scene";
+  custom = null;
+  history.reset(d);
+  savedDoc = d;
+  // neue Szene: Temperaturfeld und Zeit beginnen bei t = 0
+  runtime?.loadScene(d);
+}
 async function openFile() {
   try {
     const loaded = await openSceneFile();
     if (!loaded) return;
-    history.reset(loaded);
-    savedDoc = loaded;
+    loadDoc(loaded);
     fileError = null;
   } catch (e) {
     fileError = { title: t("file.openError"), text: (e as Error).message };
@@ -226,20 +372,188 @@ async function saveFile() {
     fileError = { title: t("file.saveError"), text: (e as Error).message };
   }
 }
+function newScene() {
+  const ex = parseScene(exampleScene);
+  loadDoc({ ...ex, name: t("file.new"), shapes: [] });
+}
 function togglePlay() {
   running = !running;
   runtime?.setRunning(running);
 }
+
+// Bearbeiten: Löschen, Kopieren/Einfügen, Duplizieren, Verschieben per Pfeiltaste
+function deleteSelected() {
+  if (selectedId) execute({ type: "deleteShape", id: selectedId });
+}
+function copySelected(): boolean {
+  const s = history.doc.shapes.find((x) => x.id === selectedId);
+  if (!s) return false;
+  clipboard = structuredClone(s);
+  return true;
+}
+function paste() {
+  const src = clipboard;
+  if (!src) return;
+  const d = history.doc;
+  const off = 2 * snapStep(view.scale);
+  const shape: Shape = {
+    ...structuredClone(src),
+    id: nextShapeId(d, src.geometry.kind),
+    name: `${src.name} ${t("shape.copySuffix")}`,
+    transform: { ...src.transform, x: src.transform.x + off, y: src.transform.y - off },
+  };
+  if (!d.materials[shape.material]) shape.material = defaultMaterial(d);
+  if (execute({ type: "addShape", shape })) {
+    host.select(shape.id);
+    clipboard = shape;
+  }
+}
+function nudge(dx: number, dy: number) {
+  const s = history.doc.shapes.find((x) => x.id === selectedId);
+  if (!s) return;
+  const st = snapStep(view.scale);
+  execute({
+    type: "transformShape",
+    id: s.id,
+    transform: { x: s.transform.x + dx * st, y: s.transform.y + dy * st },
+  });
+}
+function zoomBy(f: number) {
+  custom = zoomAt(view, f, [viewport.w / 2, viewport.h / 2], fit);
+}
+
+function onKeydown(e: KeyboardEvent) {
+  const el = e.target instanceof Element ? e.target : null;
+  if (el?.closest("input, textarea, select, [contenteditable=true], [role=menu], [role=listbox]")) return;
+  const sc = shortcutFor(e);
+  if (!sc) return;
+  // Leertaste/Enter auf einem fokussierten Knopf lösen den Knopf aus, nicht das Kürzel
+  if ((sc.kind === "playPause" || sc.kind === "enter") && el?.closest("button, [role=slider]")) return;
+  e.preventDefault();
+  switch (sc.kind) {
+    case "tool":
+      setTool(sc.tool);
+      break;
+    case "delete":
+      deleteSelected();
+      break;
+    case "backspace":
+      if (!controller.removeLastPoint()) deleteSelected();
+      break;
+    case "undo":
+      controller.cancel();
+      history.undo();
+      break;
+    case "redo":
+      controller.cancel();
+      history.redo();
+      break;
+    case "copy":
+      copySelected();
+      break;
+    case "cut":
+      if (copySelected()) deleteSelected();
+      break;
+    case "paste":
+      paste();
+      break;
+    case "duplicate":
+      if (copySelected()) paste();
+      break;
+    case "escape":
+      if (!controller.cancel()) host.select(null);
+      break;
+    case "enter":
+      controller.finishPolygon();
+      break;
+    case "nudge":
+      nudge(sc.dx, sc.dy);
+      break;
+    case "playPause":
+      if (ready) togglePlay();
+      break;
+    case "step":
+      if (ready && !running) runtime?.stepOnce();
+      break;
+    case "fit":
+      custom = null;
+      break;
+    case "zoom":
+      zoomBy(sc.factor);
+      break;
+    case "save":
+      void saveFile();
+      break;
+    case "open":
+      void openFile();
+      break;
+  }
+}
+
+const fileEntries = $derived<MenuEntry[]>([
+  { label: t("file.new"), action: newScene, testid: "file-new" },
+  { label: t("file.example"), action: () => loadDoc(parseScene(exampleScene)), testid: "file-example" },
+  { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
+  { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
+]);
+const editEntries = $derived<(MenuEntry | "sep")[]>([
+  { label: t("menu.undo"), kbd: `${t("kbd.ctrl")}+Z`, disabled: !canUndo, action: () => history.undo() },
+  { label: t("menu.redo"), kbd: `${t("kbd.ctrl")}+Y`, disabled: !canRedo, action: () => history.redo() },
+  "sep",
+  {
+    label: t("edit.cut"),
+    kbd: `${t("kbd.ctrl")}+X`,
+    disabled: !selectedId,
+    action: () => copySelected() && deleteSelected(),
+  },
+  { label: t("edit.copy"), kbd: `${t("kbd.ctrl")}+C`, disabled: !selectedId, action: copySelected },
+  { label: t("edit.paste"), kbd: `${t("kbd.ctrl")}+V`, action: paste, testid: "edit-paste" },
+  {
+    label: t("edit.duplicate"),
+    kbd: `${t("kbd.ctrl")}+D`,
+    disabled: !selectedId,
+    action: () => copySelected() && paste(),
+  },
+  {
+    label: t("edit.delete"),
+    kbd: t("kbd.delete"),
+    disabled: !selectedId,
+    action: deleteSelected,
+    testid: "edit-delete",
+  },
+]);
+const zoomText = $derived(`${formatInteger(zoomPercent(view, fit), locale)} %`);
+const legendH = $derived(Math.max(120, 0.9 * fit.scale * shown.domain.height));
+function openProps(id: string | null) {
+  if (id && tablet) {
+    panel = "props";
+    sheetTab = "object";
+  }
+}
 </script>
 
-<div class="ed ed--desktop h2d" data-theme={theme} lang={locale}>
+<svelte:window onkeydown={onKeydown} />
+
+<div
+  class="ed ed--{layout} h2d"
+  class:is-bottom-collapsed={layout === "compact" && bottomCollapsed}
+  data-theme={theme}
+  data-density={tablet ? "touch" : undefined}
+  data-layout={layout}
+  data-scene-updates={stats.sceneUpdates}
+  data-edit-ms={Number.isFinite(stats.editLatencyMs) ? stats.editLatencyMs.toFixed(1) : undefined}
+  lang={locale}
+  bind:this={edRoot}
+>
   <TopBar
     {t}
     {locale}
     {theme}
+    {layout}
     running={running && ready}
     {ready}
-    stepCount={stats.stepCount}
+    simTime={stats.simTime}
+    realtimeFactor={stats.realtimeFactor}
     onToggleTheme={toggleTheme}
     onToggleLocale={toggleLocale}
     onTogglePlay={togglePlay}
@@ -251,30 +565,63 @@ function togglePlay() {
     {canRedo}
     onUndo={() => history.undo()}
     onRedo={() => history.redo()}
-    onOpen={openFile}
-    onSave={saveFile}
+    {fileEntries}
+    {editEntries}
   />
-  <ToolBar {t} />
-  <section class="ed-canvas">
-    <div class="ed-viewbar">
-      <span class="label">{t("view.colorScale")}</span>
-      <button class="select" type="button" disabled>
-        <span><span class="ramp-swatch" style:background={ramp.replace("to top", "to right")}></span>{t("view.inferno")}</span>
-        <Icon name="chevDown" />
-      </button>
-      <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
-        <span class="knob"></span>{t("view.isotherms")}
-      </span>
-      <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
-        <span class="knob"></span>{t("view.heatFlow")}
-      </span>
-      <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
-        <span class="knob"></span>{t("view.streamlines")}
-      </span>
+  {#if layout === "tablet-p"}
+    <div class="ed-time">
+      <TimeControls
+        {t}
+        {locale}
+        running={running && ready}
+        {ready}
+        simTime={stats.simTime}
+        realtimeFactor={stats.realtimeFactor}
+        onTogglePlay={togglePlay}
+        onReset={() => runtime?.reset()}
+        onStep={() => runtime?.stepOnce()}
+      />
+      <span class="ed-spacer"></span>
+      <button class="btn" type="button" disabled><Icon name="steady" />{t("time.steady")}</button>
     </div>
+  {:else}
+    <ToolBar {t} {tool} onTool={setTool} />
+  {/if}
+  <section class="ed-canvas">
+    {#if !tablet}
+      <div class="ed-viewbar">
+        <span class="label">{t("view.colorScale")}</span>
+        <button class="select" type="button" disabled>
+          <span><span class="ramp-swatch" style:background={rampH}></span>{t("view.inferno")}</span>
+          <Icon name="chevDown" />
+        </button>
+        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
+          <span class="knob"></span>{t("view.isotherms")}
+        </span>
+        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
+          <span class="knob"></span>{t("view.heatFlow")}
+        </span>
+        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true">
+          <span class="knob"></span>{t("view.streamlines")}
+        </span>
+        <span class="ed-spacer"></span>
+        <span class="ed-zoom">
+          <button class="icon-btn" type="button" aria-label={t("view.zoomOut")} title={t("view.zoomOut")} data-testid="zoom-out" onclick={() => zoomBy(0.8)}>
+            <Icon name="minus" />
+          </button>
+          <span class="num zoom-level" aria-label={t("view.zoomLevel")} data-testid="zoom-level">{zoomText}</span>
+          <button class="icon-btn" type="button" aria-label={t("view.zoomIn")} title={t("view.zoomIn")} data-testid="zoom-in" onclick={() => zoomBy(1.25)}>
+            <Icon name="plus" />
+          </button>
+          <button class="icon-btn" type="button" aria-label={t("view.fit")} title={t("view.fit")} data-testid="zoom-fit" onclick={() => (custom = null)}>
+            <Icon name="fit" />
+          </button>
+        </span>
+      </div>
+    {/if}
     <div class="ed-stage">
       {#if fileError}
-        <div class="toast file-toast" role="alert" data-testid="file-error">
+        <div class="toast toast--error file-toast" role="alert" data-testid="file-error">
           <span><Icon name="error" /></span>
           <div class="t-body">
             <span class="t-title">{fileError.title}</span>
@@ -292,51 +639,191 @@ function togglePlay() {
         </div>
       {/if}
       {#if gpu.kind === "ok" || gpu.kind === "pending"}
-        <div class="ed-field field-box">
-          <canvas bind:this={canvas} aria-label={t("view.fieldLabel")}></canvas>
-        </div>
-        <div class="legend legend--v legend-box">
-          <div class="legend-title">T <span class="u">°C</span></div>
-          <div class="ramp" style:background={ramp}></div>
-          <div class="ticks">
-            {#each legendTicks as v, i}
-              <span style:top="{(i / (legendTicks.length - 1)) * 100}%">{formatInteger(v, locale)}</span>
-            {/each}
+        <FieldView
+          {t}
+          {locale}
+          doc={shown}
+          {selectedId}
+          {controller}
+          {view}
+          bind:canvas
+          onResize={(w, h) => (viewport = { w, h })}
+          onPointer={(p) => (pointer = p)}
+          onDoubleTap={openProps}
+        />
+        {#if layout === "tablet-p"}
+          <div class="legend legend--h ed-legend-h">
+            <div class="legend-title">T <span class="u">°C</span></div>
+            <div class="ramp" style:background={rampH}></div>
+            <div class="ticks">
+              {#each [...legendTicks].reverse() as v}<span>{formatInteger(v, locale)}</span>{/each}
+            </div>
           </div>
-        </div>
+        {:else}
+          <div class="legend legend--v legend-box" style:height="{legendH}px">
+            <div class="legend-title">T <span class="u">°C</span></div>
+            <div class="ramp" style:background={ramp}></div>
+            <div class="ticks">
+              {#each legendTicks as v, i}
+                <span style:top="{(i / (legendTicks.length - 1)) * 100}%">{formatInteger(v, locale)}</span>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        {#if shown.shapes.length === 0 && ready}
+          <div class="ed-hint" data-testid="empty-hint">
+            <h3>{t("empty.title")}</h3>
+            <p>{t("empty.text")}</p>
+            <div class="ds-row">
+              <button class="btn btn--primary" type="button" onclick={() => setTool("rect")}>
+                <Icon name="rect" />{t("empty.draw")}<span class="kbd kbd--on-accent">R</span>
+              </button>
+              <button class="btn" type="button" onclick={() => loadDoc(parseScene(exampleScene))}>{t("file.example")}</button>
+            </div>
+          </div>
+          <div class="ed-amb">
+            <span class="badge amb-chip">{t("empty.ambient", { v: formatQuantity(shown.initialTemperature - 273.15, "°C", locale, 1) })}</span>
+          </div>
+        {/if}
       {/if}
     </div>
   </section>
-  <Inspector
-    {t}
-    {locale}
-    bind:gridSize
-    bind:stepsPerFrame
-    {gridOptions}
-    stepOptions={STEP_OPTIONS}
-    disabled={!ready}
-  />
-  <BottomPanel {t} />
-  <StatusBar
-    {t}
-    {locale}
-    {gpu}
-    gridSize={stats.grid?.nx ?? doc.grid.nx}
-    gridNy={stats.grid?.ny ?? doc.grid.ny}
-    stepsPerSecond={stats.stepsPerSecond} plan={stats.plan} />
+
+  {#if layout === "desktop" || layout === "compact"}
+    <Inspector
+      {t}
+      {locale}
+      doc={shown}
+      {selected}
+      bind:tab
+      gridSize={doc.grid.nx}
+      bind:stepsPerFrame
+      {gridOptions}
+      stepOptions={STEP_OPTIONS}
+      disabled={!ready}
+      onCommand={inspectorCommand}
+      onPreview={inspectorPreview}
+      onGridSize={setGridSize}
+      onDelete={deleteSelected}
+    />
+    <BottomPanel {t} collapsible={layout === "compact"} bind:collapsed={bottomCollapsed} />
+    <StatusBar
+      {t}
+      {locale}
+      {gpu}
+      gridSize={stats.grid?.nx ?? doc.grid.nx}
+      gridNy={stats.grid?.ny ?? doc.grid.ny}
+      stepsPerSecond={stats.stepsPerSecond}
+      plan={stats.plan}
+      dx={doc.domain.width / doc.grid.nx}
+      realtimeFactor={stats.realtimeFactor}
+      stepCount={stats.stepCount}
+      {pointer}
+    />
+  {:else}
+    {#if layout === "tablet-l"}
+      <nav class="ed-rail" aria-label={t("panel.properties")}>
+        <button class="ed-railbtn" type="button" aria-pressed={panel === "props"} data-testid="rail-props" onclick={() => (panel = panel === "props" ? null : "props")}>
+          <Icon name="panelR" /><span>{t("panel.properties")}</span>
+        </button>
+        <button class="ed-railbtn" type="button" aria-pressed={panel === "readings"} onclick={() => (panel = panel === "readings" ? null : "readings")}>
+          <Icon name="chart" /><span>{t("panel.readings")}</span>
+        </button>
+        <button class="ed-railbtn" type="button" aria-pressed={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")}>
+          <Icon name="sliders" /><span>{t("panel.view")}</span>
+        </button>
+      </nav>
+      <footer class="ed-strip">
+        <div class="meta"><span>{t("bottom.sensors")}</span><b>{t("bottom.sensorsEmpty")}</b></div>
+        <span class="ed-spacer"></span>
+        <div class="meta strip-right">
+          <span><span class="badge status-badge {gpu.kind === 'ok' ? (gpu.summary.isFallback ? 'badge--warn' : 'badge--ok') : ''}"><span class="dot"></span>GPU</span></span>
+          <span data-testid="step-count"><b>{Number.isFinite(stats.stepsPerSecond) ? formatInteger(stats.stepsPerSecond, locale) : "–"}</b> {t("status.stepsPerSecond", { v: "" }).trim()}, {formatInteger(doc.grid.nx, locale)} × {formatInteger(doc.grid.ny, locale)}</span>
+        </div>
+      </footer>
+    {:else}
+      <nav class="ed-dock" aria-label={t("toolbar.label")}>
+        <ToolBar {t} {tool} onTool={setTool} horizontal />
+        <span class="ed-spacer"></span>
+        <button class="ed-railbtn" type="button" aria-pressed={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")}>
+          <Icon name="sliders" /><span>{t("panel.view")}</span>
+        </button>
+        <button class="ed-railbtn" type="button" aria-pressed={panel === "props"} data-testid="rail-props" onclick={() => (panel = panel === "props" ? null : "props")}>
+          <Icon name="panelB" /><span>{t("panel.properties")}</span>
+        </button>
+      </nav>
+    {/if}
+    {#if panel === "view"}
+      <div class="ed-pop" role="dialog" aria-label={t("panel.view")}>
+        <h4>{t("panel.view")}</h4>
+        <div class="field"><span class="label">{t("view.colorScale")}</span>
+          <button class="select" type="button" disabled><span>{t("view.inferno")}</span><Icon name="chevDown" /></button>
+        </div>
+        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true"><span class="knob"></span>{t("view.isotherms")}</span>
+        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true"><span class="knob"></span>{t("view.heatFlow")}</span>
+        <span class="switch is-disabled" role="switch" aria-checked="false" aria-disabled="true"><span class="knob"></span>{t("view.streamlines")}</span>
+        <div class="ed-zoom">
+          <button class="icon-btn" type="button" aria-label={t("view.zoomOut")} onclick={() => zoomBy(0.8)}><Icon name="minus" /></button>
+          <span class="num zoom-level">{zoomText}</span>
+          <button class="icon-btn" type="button" aria-label={t("view.zoomIn")} onclick={() => zoomBy(1.25)}><Icon name="plus" /></button>
+          <button class="icon-btn" type="button" aria-label={t("view.fit")} onclick={() => (custom = null)}><Icon name="fit" /></button>
+        </div>
+      </div>
+    {:else if panel === "props" || panel === "readings"}
+      <div
+        class="ed-sheet"
+        class:ed-sheet--right={layout === "tablet-l" && panel === "props"}
+        role="dialog"
+        aria-label={panel === "props" ? t("panel.properties") : t("panel.readings")}
+        data-testid="sheet"
+      >
+        {#if layout === "tablet-p"}<div class="ed-grip"></div>{/if}
+        <div class="tabs" role="tablist">
+          {#if layout === "tablet-p" || panel === "props"}
+            <button class="tab" role="tab" type="button" aria-selected={panel === "props" && sheetTab === "object"} onclick={() => ((panel = "props"), (sheetTab = "object"), (tab = "object"))}>{t("inspector.object")}</button>
+          {/if}
+          {#if layout === "tablet-p" || panel === "readings"}
+            <button class="tab" role="tab" type="button" aria-selected={panel === "readings"} onclick={() => (panel = "readings")}>{t("panel.readings")}</button>
+          {/if}
+          {#if layout === "tablet-p" || panel === "props"}
+            <button class="tab" role="tab" type="button" aria-selected={panel === "props" && sheetTab === "scene"} onclick={() => ((panel = "props"), (sheetTab = "scene"), (tab = "scene"))}>{t("inspector.scene")}</button>
+          {/if}
+          <span class="ed-spacer"></span>
+          <button class="icon-btn" type="button" aria-label={t("panel.close")} onclick={() => (panel = null)}><Icon name="close" /></button>
+        </div>
+        <div class="ed-sheet-body">
+          {#if panel === "props"}
+            <Inspector
+              {t}
+              {locale}
+              doc={shown}
+              {selected}
+              tab={sheetTab === "scene" ? "scene" : "object"}
+              gridSize={doc.grid.nx}
+              bind:stepsPerFrame
+              {gridOptions}
+              stepOptions={STEP_OPTIONS}
+              disabled={!ready}
+              variant="sheet"
+              hideTabs
+              onCommand={inspectorCommand}
+              onPreview={inspectorPreview}
+              onGridSize={setGridSize}
+              onDelete={deleteSelected}
+            />
+          {:else}
+            <BottomPanel {t} />
+          {/if}
+        </div>
+      </div>
+    {/if}
+  {/if}
 </div>
 
 <style>
-  .field-box {
-    height: calc(100% - 2 * var(--space-6));
-    aspect-ratio: 1;
-    max-width: calc(100% - 2 * var(--space-12));
-  }
-  .field-box canvas {
-    image-rendering: pixelated;
-  }
   .legend-box {
-    height: calc(0.9 * (100% - 2 * var(--space-6)));
+    flex: none;
+    margin-right: var(--space-8);
   }
   .file-toast {
     position: absolute;
@@ -350,5 +837,28 @@ function togglePlay() {
     height: var(--space-2);
     margin-right: var(--space-1-5);
     vertical-align: 1px;
+  }
+  .zoom-level {
+    min-width: var(--space-12);
+    text-align: center;
+  }
+  .kbd--on-accent {
+    background: transparent;
+    color: inherit;
+    border-color: currentColor;
+  }
+  .amb-chip {
+    background: color-mix(in srgb, var(--overlay-chip) 88%, transparent);
+    color: var(--overlay-chip-text);
+  }
+  .ed-sheet-body :global(.ed-insp) {
+    height: 100%;
+  }
+  .ed-sheet-body :global(.ed-bottom) {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .strip-right {
+    text-align: right;
   }
 </style>

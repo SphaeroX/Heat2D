@@ -34,6 +34,31 @@ const waitFor = async (cond: () => boolean, ms = 10_000) => {
   }
 };
 
+/**
+ * Wählt im Design-Dropdown (`.select` + `.menu`, Task_07 statt nativem <select>) den Eintrag `value`.
+ * (Bis Task_06 setzte der Test `select.value` und löste `change` aus.)
+ */
+function choose(el: HTMLElement, testid: string, value: string) {
+  const btn = el.querySelector<HTMLButtonElement>(`[data-testid=${testid}]`);
+  if (!btn) throw new Error(`Dropdown ${testid} fehlt`);
+  btn.click();
+  flushSync();
+  const opt = btn.parentElement?.querySelector<HTMLElement>(`[role=option][data-value="${value}"]`);
+  if (!opt) throw new Error(`Eintrag ${value} fehlt`);
+  opt.click();
+  flushSync();
+}
+const selectedValue = (el: HTMLElement, testid: string) => {
+  const btn = el.querySelector<HTMLButtonElement>(`[data-testid=${testid}]`);
+  btn?.click();
+  flushSync();
+  const v = btn?.parentElement?.querySelector<HTMLElement>("[role=option][aria-selected=true]")?.dataset
+    .value;
+  btn?.click();
+  flushSync();
+  return v;
+};
+
 const memoryStorage = () => {
   const m = new Map<string, string>();
   return {
@@ -119,12 +144,10 @@ describe("App mit WebGPU", () => {
   it("Auflösung im Inspector wechselt das Gitter (Canvas und Statusleiste)", async () => {
     const el = start({ nav: navigator, storage: memoryStorage(), initialLocale: "de", autoplay: true });
     await waitFor(() => el.querySelector("canvas")?.width === 256);
-    const sel = el.querySelector<HTMLSelectElement>("[data-testid=grid-size]");
+    const sel = el.querySelector<HTMLButtonElement>("[data-testid=grid-size]");
     await waitFor(() => sel?.disabled === false);
     if (!sel) throw new Error("Auswahl fehlt");
-    sel.value = "512";
-    sel.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
+    choose(el, "grid-size", "512");
     await waitFor(() => el.querySelector("canvas")?.width === 512);
     expect(el.textContent).toContain("512 × 512");
   });
@@ -149,19 +172,17 @@ describe("App mit Szenendokument (Task_06)", () => {
     const undo = el.querySelector<HTMLButtonElement>("[data-testid=undo]");
     const redo = el.querySelector<HTMLButtonElement>("[data-testid=redo]");
     expect(undo?.disabled).toBe(true);
-    const sel = el.querySelector<HTMLSelectElement>("[data-testid=grid-size]");
+    const sel = el.querySelector<HTMLButtonElement>("[data-testid=grid-size]");
     await waitFor(() => sel?.disabled === false);
     if (!sel || !undo || !redo) throw new Error("Bedienelement fehlt");
-    sel.value = "512";
-    sel.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
+    choose(el, "grid-size", "512");
     await waitFor(() => el.querySelector("canvas")?.width === 512);
     expect(undo.disabled).toBe(false);
     expect(el.querySelector("[data-testid=doc-name]")?.textContent).toContain(de["app.docModified"]);
     undo.click();
     flushSync();
     await waitFor(() => el.querySelector("canvas")?.width === 256);
-    expect(sel.value).toBe("256");
+    expect(selectedValue(el, "grid-size")).toBe("256");
     expect(redo.disabled).toBe(false);
     redo.click();
     flushSync();

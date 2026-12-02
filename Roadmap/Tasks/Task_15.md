@@ -13,6 +13,7 @@ Strömungen sind sichtbar und messbar: Tracer-Partikel, Stromlinien, Geschwindig
 
 - **Voraussetzung:** Task_14 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Zeitskalen (Betonwand ~16 h vs. Luft ~2 s), Ablauf pro Bild und drei Betriebsarten im Abschnitt „Physikalischer und numerischer Kern“. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+- **Aus dem Editor (Task_07):** Die Zeitanzeige (`TimeControls.svelte`) zeigt die simulierte Zeit hh:mm:ss,d und im Laufzustand den Echtzeitfaktor („läuft, × N erreicht“, aus `RuntimeStats.realtimeFactor`); die Zeitraffer-Auswahl „× 100“ des Entwurfs fehlt noch und gehört hierher (Design-Dropdown `Select.svelte`).
 
 ## Umfang
 

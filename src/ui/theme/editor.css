@@ -69,3 +69,23 @@
 .ed-sheet .ed-sheet-cols > div:last-child { border-right: 0; }
 .ed-legend-h { width: 380px; }
 
+
+/* === Editor-Erweiterungen (Task_07, per Delegation ergänzt; nur Tokens) === */
+.ed--compact { grid-template-columns: 48px minmax(0, 1fr) 280px; grid-template-rows: 44px minmax(0, 1fr) 212px 24px; grid-template-areas: "top top top" "tools canvas insp" "tools bottom insp" "status status status"; }
+.ed--compact.is-bottom-collapsed { grid-template-rows: 44px minmax(0, 1fr) 30px 24px; }
+.ed--tablet-p .ed-tools-dock { display: flex; }
+.ed-canvas { grid-template-columns: minmax(0, 1fr); }
+.ed-canvas > .ed-stage { min-width: 0; }
+.ed-viewport { position: relative; flex: 1; align-self: stretch; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; outline: none; }
+.ed-viewport .ed-field { position: absolute; }
+.ed-viewport canvas { image-rendering: pixelated; }
+.ed-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); overflow: visible; }
+.ed-overlay .ol-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 3; stroke-linejoin: round; }
+.ed-overlay .ol-ink { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.ed-overlay .ol-fixed { stroke-dasharray: 4 3; }
+.ed-overlay .ol-draft { stroke-dasharray: 3 3; }
+.ed-overlay .ol-vertex { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; }
+.ed-overlay .ol-vertex.is-first { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-dim { position: absolute; transform: translate(var(--space-3), var(--space-3)); z-index: var(--z-overlay); display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-1-5); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.ed-sheet--right { left: auto; right: 0; top: 0; bottom: 0; width: 320px; height: auto; border-top: 0; border-left: 1px solid var(--border-subtle); border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+.ed-sheet-body { flex: 1; overflow: auto; min-height: 0; }

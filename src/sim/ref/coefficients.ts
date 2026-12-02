@@ -130,3 +130,46 @@ export function buildCoefficients(pr: ConductionProblem): Coefficients {
     sides,
   };
 }
+
+/** Halboffener Zellbereich [i0, i1) × [j0, j1) (gleich `CellRegion` der Rasterung). */
+export interface CoefRegion {
+  i0: number;
+  j0: number;
+  i1: number;
+  j1: number;
+}
+
+/**
+ * Aktualisiert `c` an Ort und Stelle, nachdem sich `pr` nur in den Zellen von `r` geändert hat (gleiches
+ * Gitter, gleiche Randbedingungen): Kapazität, Quelle und feste Zellen in `r`, Flächenleitwerte aller
+ * Flächen mit einer Zelle in `r`, Randtripel vollständig (O(nx + ny)). Bitgleich zu `buildCoefficients`.
+ */
+export function updateCoefficientsRegion(c: Coefficients, pr: ConductionProblem, r: CoefRegion): void {
+  const { nx, ny, dx, dy } = pr.grid;
+  const V = c.V;
+  for (let j = r.j0; j < r.j1; j++) {
+    for (let i = r.i0; i < r.i1; i++) {
+      const p = j * nx + i;
+      c.cap[p] = (pr.rhoCp[p] ?? 0) * V;
+      c.source[p] = (pr.q[p] ?? 0) * V;
+      c.fixed[p] = pr.fixed[p] ?? 0;
+      c.fixedT[p] = pr.fixedT[p] ?? 0;
+    }
+  }
+  const kh = pr.kHalf ?? { west: pr.k, east: pr.k, south: pr.k, north: pr.k };
+  const rx = dy / dx;
+  const ry = dx / dy;
+  for (let j = r.j0; j < r.j1; j++) {
+    for (let i = Math.max(0, r.i0 - 1); i < Math.min(nx - 1, r.i1); i++) {
+      const p = j * nx + i;
+      c.gx[j * (nx - 1) + i] = harmonicConductance(kh.east[p] ?? 0, kh.west[p + 1] ?? 0, rx);
+    }
+  }
+  for (let j = Math.max(0, r.j0 - 1); j < Math.min(ny - 1, r.j1); j++) {
+    for (let i = r.i0; i < r.i1; i++) {
+      const p = j * nx + i;
+      c.gy[p] = harmonicConductance(kh.north[p] ?? 0, kh.south[p + nx] ?? 0, ry);
+    }
+  }
+  for (const side of SIDES) c.sides[side] = sideCoefficients(pr, side);
+}

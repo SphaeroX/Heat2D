@@ -13,6 +13,10 @@ let {
   gridNy = gridSize,
   stepsPerSecond,
   plan = null,
+  dx = Number.NaN,
+  realtimeFactor = Number.NaN,
+  stepCount = 0,
+  pointer = null,
 }: {
   t: Translate;
   locale: Locale;
@@ -22,6 +26,12 @@ let {
   gridNy?: number;
   stepsPerSecond: number;
   plan?: StepPlan | null;
+  /** Zellweite, m */
+  dx?: number;
+  realtimeFactor?: number;
+  stepCount?: number;
+  /** Weltposition des Zeigers, m (null = außerhalb des Felds) */
+  pointer?: [number, number] | null;
 } = $props();
 
 const summary = $derived<AdapterSummary | null>(gpu.kind === "ok" ? gpu.summary : null);
@@ -47,6 +57,7 @@ const scheme = $derived(
     : "",
 );
 const sps = $derived(Number.isFinite(stepsPerSecond) ? formatInteger(stepsPerSecond, locale) : "–");
+const rtf = $derived(Number.isFinite(realtimeFactor) ? `× ${formatInteger(realtimeFactor, locale)}` : "–");
 const adapterName = $derived(
   summary ? [summary.vendor, summary.architecture, summary.description].filter(Boolean).join(" · ") : "",
 );
@@ -57,11 +68,20 @@ const adapterName = $derived(
     <span class="badge status-badge {badge.cls}" data-testid="gpu-badge"><span class="dot"></span>{badge.text}</span>
   </span>
   <span class="item">{t("status.grid", { n: grid })}</span>
+  <span class="item">{t("status.dx", { v: formatQuantity(dx * 1000, "mm", locale, 2) })}</span>
   <span class="item" data-testid="time-step">{t("status.dt", { v: dt })}{#if scheme} · {scheme}{/if}</span>
   <span class="item" data-testid="steps-per-second">
     <span class="num">{t("status.stepsPerSecond", { v: sps })}</span>
   </span>
+  <span class="item">{t("status.realtime", { v: rtf })}</span>
+  <span class="item" data-testid="step-count">{t("status.steps", { v: formatInteger(stepCount, locale) })}</span>
   <span class="spacer"></span>
+  {#if pointer}
+    <span class="item" data-testid="pointer">{t("status.pointer")}
+      <span class="num">x {formatQuantity(pointer[0] * 1000, "mm", locale, 1)}</span>
+      <span class="num">y {formatQuantity(pointer[1] * 1000, "mm", locale, 1)}</span>
+    </span>
+  {/if}
   {#if adapterName}<span class="item" data-testid="adapter">{adapterName}</span>{/if}
   <span class="item">{t("status.precision")}</span>
 </footer>

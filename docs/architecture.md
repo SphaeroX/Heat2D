@@ -34,13 +34,13 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_06)
+## Code-Struktur (Stand Task_07)
 
 | Pfad | Inhalt |
 |---|---|
 | `index.html`, `src/main.ts` | Einstieg: lädt Token-/Komponenten-CSS und mountet `src/ui/App.svelte`. |
 | `src/core/scene/` | **Dokumentmodell** (Task_06, kein DOM/GPU): `types.ts` (Szene, Formen mit stabilen IDs, Transformation, Material, Rolle, Randbedingungen), `geometry.ts` (analytische Fläche, Hüllrechteck, Polygonprüfung), `validate.ts` (`decodeScene`: Prüfung mit Pfad im Fehler), `commands.ts` (`applyCommand` → neues Dokument + inverses Kommando; add/delete/update/transform/reorder/updateScene/setMaterial/batch), `history.ts` (`SceneHistory`: Undo/Redo), `serialize.ts` (JSON v1, Einheiten, Migrationen), `examples/kupferstab.json` (Beispielszene der App). |
-| `src/sim/raster/` | **Rasterung** (Task_06): `shapes.ts` (Formdatensätze für CPU/GPU), `coverage.ts`, `sdf.ts`, `raster-cpu.ts` (f64-Referenz), `raster.wgsl` + `raster-gpu.ts` (`GpuRasterizer`, Zeilenbänder, Readback je Änderung), `fields.ts` (13 Werte je Zelle), `assemble.ts` (→ `ConductionProblem` mit `kHalf`, `T₀`, Quellenbericht), `region.ts` (Änderungserkennung), `compiler.ts` (`SceneCompiler`: hält die Felder, rastert nur geänderte Bereiche, stabile Quellen-Slots). |
+| `src/sim/raster/` | **Rasterung** (Task_06): `shapes.ts` (Formdatensätze für CPU/GPU), `coverage.ts`, `sdf.ts`, `raster-cpu.ts` (f64-Referenz), `raster.wgsl` + `raster-gpu.ts` (`GpuRasterizer`, Zeilenbänder, Readback je Änderung), `fields.ts` (13 Werte je Zelle), `assemble.ts` (→ `ConductionProblem` mit `kHalf`, `T₀`, Quellenbericht), `region.ts` (Änderungserkennung), `compiler.ts` (`SceneCompiler`: hält die Felder, rastert nur geänderte Bereiche, stabile Quellen-Slots; seit Task_07 auch **Zusammenbau nur im Änderungsbereich** über `assembleRegion` – Ergebnis `update: {kind: "full"} | {kind: "region", region}`, im Bereichs-Pfad werden die Arrays des zuletzt gelieferten Problems an Ort und Stelle aktualisiert). |
 | `src/sim/initial.ts` | Anfangsbedingung heißer Fleck (rein; derzeit nur von Tests genutzt). |
 | `src/sim/solver.ts` | **Löserschnittstelle** `HeatSolver`, `planTimeStep` (explizit bis `Δt_pos`, darüber RKL2 mit kleinster stabiler Stufenzahl), `EnergyReport`. |
 | `src/sim/ref-solver.ts` | `RefHeatSolver`: f64-Implementierung der Schnittstelle (Orakel, Basis CPU-Modus Task_12). |
@@ -53,8 +53,9 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/sim/gpu/step-rate.ts` | Durchsatzmessung des Leitungslösers an der Testszene. |
 | `src/render/colormap.ts` | Farbskalen-Stützstellen (aus `docs/design.md`) und 256er-LUT. |
 | `src/render/field-renderer.ts` + `field.wgsl` | Render-Pass: liest den Feld-Storage-Buffer (`FieldSource`, Ping-Pong-Paar) direkt, LUT als 256×1-Textur. |
-| `src/ui/sim-runtime.ts` | rAF-Schleife: Superschritte je Bild + Rendern in einem Command-Buffer, neue Arbeit erst nach `onSubmittedWorkDone`; Frame-Budget (`frame-budget.ts`, 12 ms GPU-Zeit) regelt die Schritte je Bild; Energiediagnose asynchron je 0,5 s; Neuaufbau nach Geräteverlust. Szene als Dokument: `setScene(doc)` rastert asynchron auf der GPU (nur Änderungen) und ruft `setProblem` (Feld bleibt); RKL2 mit τ = 27·Δt_pos (s = 10); „Reset auf t = 0“ setzt das energietreue `T₀` der Szene. |
-| `src/ui/App.svelte`, `src/ui/components/` | Editor-Hülle (Desktop-Grid), Kopfleiste (Datei-Menü Öffnen/Speichern, Undo/Redo, Dokumentname + Speicherstatus), Werkzeuge, Inspector, unteres Panel, Statusleiste. `App.svelte` hält die `SceneHistory`; Auflösung ist ein Szenen-Kommando. |
+| `src/ui/sim-runtime.ts` | rAF-Schleife: Superschritte je Bild + Rendern in einem Command-Buffer, neue Arbeit erst nach `onSubmittedWorkDone`; Frame-Budget (`frame-budget.ts`, 12 ms GPU-Zeit) regelt die Schritte je Bild; Energiediagnose asynchron je 0,5 s; Neuaufbau nach Geräteverlust. Szene als Dokument: `setScene(doc)` rastert asynchron auf der GPU (nur Änderungen, immer nur der neueste Stand – Zwischenstände beim Ziehen entfallen, solange eine Rasterung läuft) und ruft bei gleichem Gitter `GpuHeatSolver.updateRegion` (nur geänderte Zeilenabschnitte hochladen, bitgleich zu `setProblem`), sonst `setProblem` (Feld bleibt); simulierte Zeit und Schrittzahl zählt die Laufzeit über Problemwechsel hinweg (`simTime`, `stepCount`, Echtzeitfaktor; Löserzeit beginnt je `setProblem` bei 0); `loadScene` setzt nach dem Laden auf t = 0; RKL2 mit τ = 27·Δt_pos (s = 10); „Reset auf t = 0“ setzt das energietreue `T₀` der Szene. |
+| `src/ui/editor/` | **Editor-Logik ohne DOM** (Task_07): `viewport.ts` (Welt m, y oben ↔ Bildschirm px; Einpassen, Zoom am Zeiger 5…6400 %), `controller.ts` (`EditorController`: Zeiger-Gesten Maus/Stift/Touch als Zustandsautomat – Zeichnen Rechteck/Ellipse/Polygon, Auswahl, Verschieben, Skalieren an 8 Griffen, Drehen außerhalb der Ecken, Hand, Zoom, Pinch/Zwei-Finger-Schwenk; Live-Vorschau über `host.preview(doc)`, genau ein Kommando beim Loslassen), `shape-ops.ts` (Treffer, Griffe, Skalieren/Drehen im lokalen System), `units.ts` (mm/°/°C/W/m ↔ SI, Eingaben mit Einheit, Fangraster 1-2-5), `shortcuts.ts` (Tastaturkürzel), `layout.ts` (Breakpoints). |
+| `src/ui/App.svelte`, `src/ui/components/` | Editor-Hülle in vier Breakpoints (desktop, compact, tablet-l mit Rail/Sheet, tablet-p mit Zeitleiste/Dock/Bottom-Sheet), Kopfleiste (Menüs Datei/Bearbeiten, Undo/Redo, Zeitsteuerung mit simulierter Zeit), `FieldView` (Feld mit Zoom/Schwenk, SVG-Overlay der Konturen, Auswahlrahmen, Polygon-Entwurf, Maß-Chip), Inspector (Objekt/Szene, `UnitInput`, `NumSlider`, Design-Dropdown `Select` statt nativer Selects), unteres Panel, Statusleiste. `App.svelte` hält `SceneHistory`, Auswahl, Ansicht, Zwischenablage und die Vorschau während Gesten (`preview ?? doc` geht live an die Laufzeit). |
 | `src/ui/scene-file.ts` | Laden/Speichern von Szenendateien (File System Access API, sonst Download/`<input type="file">`). |
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
@@ -67,6 +68,17 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Zustand als **Ping-Pong-Paar** mit zwei vorgefertigten Bind-Gruppen; ein Compute-Pass mit einem Dispatch je Teilschritt (Dispatches im selben Pass sind in WebGPU geordnet und sichtbar). Workgroup 16 × 16.
 - Der Render-Pass liest den aktuellen Buffer direkt (`var<storage, read>` im Fragment-Shader), ohne Kopie.
 - Rasterung (Task_06): Formen als `array<f32>` (20 Werte je Form) + Polygonpunkte `array<vec2f>`; Ausgabe 13 f32 je Zelle verschachtelt (`fields.ts`), in Zeilenbändern ≤ 32 MiB; ein Thread je Zelle (Workgroup 8 × 8), Teilzellen-Restpolygon in `var<private>`-Arrays. Gemessen (RTX 4080 Laptop, Beispielszene): vollständige Rasterung inkl. Readback und f64-Zusammenbau 512² ≈ 48 ms, 1024² ≈ 114 ms, 2048² ≈ 358 ms; Verschieben der Scheibe (Bereich ≈ 1/30 des Gitters) 20 / 72 / 217 ms – dominiert vom O(n)-Zusammenbau auf der CPU (Task_07 prüft, ob das für Live-Ziehen reicht).
+
+## Messwerte Szenenänderung beim Ziehen (Task_07)
+
+RTX 4080 Laptop GPU (Dawn/D3D12, Headless-Shell), Beispielszene, Aluminiumscheibe um 2 mm verschoben, Median über 15 Änderungen, gemessen von `compile` bis `onSubmittedWorkDone` (`tests/browser/sim/raster/edit-latency.bench.test.ts`):
+
+| Gitter | vorher (Task_06: `setProblem`, f64-Zusammenbau, feste Zellen einzeln) | nur feste Zellen als Läufe | Teilaktualisierung (`assembleRegion` + `updateRegion`) |
+|---|---|---|---|
+| 512² | 44,9 ms | 29,0 ms | **7,1 ms** (Rasterung + Zusammenbau 3,3 ms) |
+| 1024² | 160,6 ms | 92,5 ms | **9,5 ms** (Rasterung + Zusammenbau 4,1 ms) |
+
+In der App (E2E `tests/e2e/editor-live.spec.ts`, 1440 × 900, 512², Simulation läuft): Ziehen 60 fps, Drehen 60 fps, Übernahme einer Zwischenstellung max. 6–13 ms (Median < 1 ms, weil das Fangraster viele Zeigerbewegungen auf dieselbe Lage abbildet); Touch-Ziehen über CDP-Touch-Ereignisse (Tablet quer, 256²) 36–39 fps.
 
 ## Messwerte Durchsatz GPU-Leitungslöser (Task_05)
 

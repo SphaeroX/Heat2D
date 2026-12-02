@@ -1,17 +1,21 @@
 <script lang="ts">
-import { formatInteger } from "../i18n/format";
+import type { EditorLayout } from "../editor/layout";
 import type { Locale, Translate } from "../i18n/translate";
 import type { Theme } from "../theme/theme";
 import Icon from "./Icon.svelte";
 import Logo from "./Logo.svelte";
+import MenuButton, { type MenuEntry } from "./MenuButton.svelte";
+import TimeControls from "./TimeControls.svelte";
 
 let {
   t,
   locale,
   theme,
+  layout = "desktop",
   running,
   ready,
-  stepCount,
+  simTime = 0,
+  realtimeFactor = Number.NaN,
   onToggleTheme,
   onToggleLocale,
   onTogglePlay,
@@ -23,15 +27,17 @@ let {
   canRedo = false,
   onUndo = () => {},
   onRedo = () => {},
-  onOpen = () => {},
-  onSave = () => {},
+  fileEntries = [],
+  editEntries = [],
 }: {
   t: Translate;
   locale: Locale;
   theme: Theme;
+  layout?: EditorLayout;
   running: boolean;
   ready: boolean;
-  stepCount: number;
+  simTime?: number;
+  realtimeFactor?: number;
   onToggleTheme: () => void;
   onToggleLocale: () => void;
   onTogglePlay: () => void;
@@ -43,48 +49,39 @@ let {
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
-  onOpen?: () => void;
-  onSave?: () => void;
+  fileEntries?: readonly (MenuEntry | "sep")[];
+  editEntries?: readonly (MenuEntry | "sep")[];
 } = $props();
 
-let fileOpen = $state(false);
-function pick(action: () => void) {
-  fileOpen = false;
-  action();
-}
-function onMenuKey(e: KeyboardEvent) {
-  if (e.key === "Escape") fileOpen = false;
-}
+const tablet = $derived(layout === "tablet-l" || layout === "tablet-p");
+const moreEntries = $derived<MenuEntry[]>([
+  {
+    label: theme === "dark" ? t("theme.toggle.toLight") : t("theme.toggle.toDark"),
+    action: onToggleTheme,
+    testid: "theme-toggle",
+  },
+  {
+    label: `${t("lang.toggle")} (${locale === "de" ? "EN" : "DE"})`,
+    action: onToggleLocale,
+    testid: "locale-toggle",
+  },
+]);
 </script>
 
 <header class="ed-top">
-  <div class="ed-brand"><Logo />{t("app.title")}</div>
-  <nav class="menus">
-    <div class="menu-anchor">
-      <button
-        class="btn btn--ghost btn--sm"
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={fileOpen}
-        data-testid="file-menu"
-        onclick={() => (fileOpen = !fileOpen)}
-        onkeydown={onMenuKey}
-      >{t("menu.file")}</button>
-      {#if fileOpen}
-        <div class="menu file-menu" role="menu" tabindex="-1" onkeydown={onMenuKey}>
-          <button class="menu-item" type="button" role="menuitem" data-testid="file-open" onclick={() => pick(onOpen)}>
-            {t("file.open")}
-          </button>
-          <button class="menu-item" type="button" role="menuitem" data-testid="file-save" onclick={() => pick(onSave)}>
-            {t("file.save")}
-          </button>
-        </div>
-      {/if}
-    </div>
-    <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.edit")}</button>
-    <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.view")}</button>
-    <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.help")}</button>
-  </nav>
+  <div class="ed-brand"><Logo />{#if !tablet}{t("app.title")}{/if}</div>
+  {#if tablet}
+    <MenuButton entries={[...fileEntries, "sep", ...editEntries]} label={t("menu.main")} btnClass="icon-btn" testid="file-menu">
+      <Icon name="menu" />
+    </MenuButton>
+  {:else}
+    <nav class="menus">
+      <MenuButton entries={fileEntries} label={t("menu.file")} testid="file-menu">{t("menu.file")}</MenuButton>
+      <MenuButton entries={editEntries} label={t("menu.edit")} testid="edit-menu">{t("menu.edit")}</MenuButton>
+      <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.view")}</button>
+      <button class="btn btn--ghost btn--sm" type="button" disabled>{t("menu.help")}</button>
+    </nav>
+  {/if}
   <div class="sep-v"></div>
   <button
     class="icon-btn"
@@ -112,85 +109,51 @@ function onMenuKey(e: KeyboardEvent) {
     <b>{docName || t("app.docName")}</b><span>{docModified ? t("app.docModified") : t("app.docSaved")}</span>
   </div>
   <span class="ed-spacer"></span>
-  <div class="time">
-    <button class="icon-btn" type="button" aria-label={t("time.reset")} title={t("time.reset")} disabled={!ready} onclick={onReset}>
-      <Icon name="reset" />
-    </button>
-    <button class="icon-btn" type="button" aria-label={t("time.step")} title={t("time.step")} disabled={!ready || running} onclick={onStep}>
-      <Icon name="step" />
-    </button>
-    <button
-      class="icon-btn play"
-      type="button"
-      aria-pressed={running}
-      aria-label={running ? t("time.pause") : t("time.play")}
-      title={running ? t("time.pause") : t("time.play")}
-      disabled={!ready}
-      data-testid="play"
-      onclick={onTogglePlay}
-    >
-      <Icon name={running ? "pause" : "play"} />
-    </button>
-    <div class="time-readout">
-      <span class="t" data-testid="step-count">{formatInteger(stepCount, locale)}</span>
-      <span class="sub">{t("time.steps")} · {running ? t("time.running") : t("time.paused")}</span>
-    </div>
-  </div>
-  <button class="btn" type="button" disabled><Icon name="steady" />{t("time.steady")}</button>
-  <span class="ed-spacer"></span>
+  {#if layout !== "tablet-p"}
+    <TimeControls {t} {locale} {running} {ready} {simTime} {realtimeFactor} {onTogglePlay} {onReset} {onStep} />
+    <button class="btn" type="button" disabled><Icon name="steady" />{t("time.steady")}</button>
+    <span class="ed-spacer"></span>
+  {/if}
   <div class="segmented" role="group" aria-label={t("mode.label")}>
     <button type="button" aria-pressed="true" disabled>{t("mode.interactive")}</button>
     <button type="button" aria-pressed="false" disabled>{t("mode.accurate")}</button>
   </div>
   <span class="badge"><span class="dot"></span>{t("accuracy.label")} <span class="b-state">–</span></span>
   <div class="sep-v"></div>
-  <button
-    class="icon-btn"
-    type="button"
-    data-testid="theme-toggle"
-    aria-label={theme === "dark" ? t("theme.toggle.toLight") : t("theme.toggle.toDark")}
-    title={theme === "dark" ? t("theme.toggle.toLight") : t("theme.toggle.toDark")}
-    onclick={onToggleTheme}
-  >
-    <Icon name={theme === "dark" ? "moon" : "sun"} />
-  </button>
-  <button
-    class="btn btn--ghost btn--sm"
-    type="button"
-    data-testid="locale-toggle"
-    aria-label={t("lang.toggle")}
-    title={t("lang.toggle")}
-    onclick={onToggleLocale}
-  >
-    <Icon name="globe" />{locale.toUpperCase()}
-  </button>
-  <button class="icon-btn" type="button" aria-label={t("menu.settings")} title={t("menu.settings")} disabled>
-    <Icon name="gear" />
-  </button>
+  {#if tablet}
+    <MenuButton entries={moreEntries} label={t("menu.more")} btnClass="icon-btn" align="right" testid="more-menu">
+      <Icon name="more" />
+    </MenuButton>
+  {:else}
+    <button
+      class="icon-btn"
+      type="button"
+      data-testid="theme-toggle"
+      aria-label={theme === "dark" ? t("theme.toggle.toLight") : t("theme.toggle.toDark")}
+      title={theme === "dark" ? t("theme.toggle.toLight") : t("theme.toggle.toDark")}
+      onclick={onToggleTheme}
+    >
+      <Icon name={theme === "dark" ? "moon" : "sun"} />
+    </button>
+    <button
+      class="btn btn--ghost btn--sm"
+      type="button"
+      data-testid="locale-toggle"
+      aria-label={t("lang.toggle")}
+      title={t("lang.toggle")}
+      onclick={onToggleLocale}
+    >
+      <Icon name="globe" />{locale.toUpperCase()}
+    </button>
+    <button class="icon-btn" type="button" aria-label={t("menu.settings")} title={t("menu.settings")} disabled>
+      <Icon name="gear" />
+    </button>
+  {/if}
 </header>
 
 <style>
   .menus {
     display: flex;
     gap: var(--space-0-5);
-  }
-  .menu-anchor {
-    position: relative;
-  }
-  .file-menu {
-    position: absolute;
-    top: calc(100% + var(--space-1));
-    left: 0;
-  }
-  /* Menüeinträge als Buttons: Aussehen kommt aus .menu-item (Design-System) */
-  .file-menu .menu-item {
-    width: 100%;
-    border: 0;
-    background: none;
-    font: inherit;
-    text-align: left;
-  }
-  .file-menu .menu-item:hover {
-    background: var(--bg-hover);
   }
 </style>
