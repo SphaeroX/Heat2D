@@ -12,6 +12,8 @@ let {
   locale,
   label,
   testid = undefined,
+  unit = undefined,
+  depth = 1,
   onCommit,
   onScrub,
 }: {
@@ -22,6 +24,10 @@ let {
   locale: Locale;
   label: string;
   testid?: string | undefined;
+  /** Anzeigeeinheit des Eingabefelds (z. B. „W“ statt „W/m“) */
+  unit?: string | undefined;
+  /** Szenentiefe in m */
+  depth?: number;
   onCommit: (v: number) => void;
   onScrub: (v: number) => void;
 } = $props();
@@ -85,5 +91,5 @@ function key(e: KeyboardEvent) {
     <div class="track"><div class="fill" style:width="{pct}%"></div></div>
     <div class="thumb" style:left="{pct}%"></div>
   </div>
-  <UnitInput value={shown} {kind} {locale} {label} {testid} {onCommit} />
+  <UnitInput value={shown} {kind} {locale} {label} {testid} {unit} {depth} {onCommit} />
 </div>

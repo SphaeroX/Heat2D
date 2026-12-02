@@ -22,6 +22,9 @@ let {
   testid = undefined,
   disabled = false,
   min = Number.NEGATIVE_INFINITY,
+  unit = undefined,
+  depth = 1,
+  digits = undefined,
   onCommit,
   onScrub = undefined,
 }: {
@@ -34,6 +37,12 @@ let {
   disabled?: boolean;
   /** kleinster zulässiger SI-Wert (z. B. Größe > 0) */
   min?: number;
+  /** Anzeigeeinheit (Standard: DISPLAY_UNIT der Größe), z. B. „K“ oder „W“ */
+  unit?: string | undefined;
+  /** Szenentiefe in m (für Leistung in W) */
+  depth?: number;
+  /** feste Nachkommastellen; Standard: 1, ab 100 Anzeigeeinheiten 0 */
+  digits?: number | undefined;
   onCommit: (si: number) => void;
   /** Zwischenstand beim Scrubben (ohne Historie); fehlt er, wird erst beim Loslassen übernommen */
   onScrub?: ((si: number) => void) | undefined;
@@ -43,16 +52,34 @@ let draft = $state<string | null>(null);
 let error = $state(false);
 let scrub: { x: number; v0: number; cur: number } | null = null;
 // ab 100 Anzeigeeinheiten ohne Nachkommastelle (schmale Felder im Inspector)
+const opts = $derived({ unit: unit ?? DISPLAY_UNIT[kind], depth });
 const shown = $derived(
   draft ??
-    formatInput(value, kind, locale, Math.abs(Math.round(toDisplay(value, kind) * 10)) >= 1000 ? 0 : 1),
+    formatInput(
+      value,
+      kind,
+      locale,
+      digits ??
+        (kind !== "temperature" && Math.abs(Math.round(toDisplay(value, kind, opts) * 10)) >= 1000 ? 0 : 1),
+      opts,
+    ),
 );
 /** Display-Einheiten je Pixel beim Scrubben */
-const SCRUB_STEP: Record<QuantityKind, number> = { length: 0.1, angle: 1, temperature: 0.1, power: 0.1 };
+const SCRUB_STEP: Record<QuantityKind, number> = {
+  length: 0.1,
+  angle: 1,
+  temperature: 0.1,
+  power: 0.1,
+  conductivity: 0.01,
+  density: 1,
+  specificHeat: 1,
+  heatTransferCoefficient: 0.1,
+  heatFlux: 1,
+};
 
 function commit() {
   if (draft === null) return;
-  const v = parseQuantity(draft, kind, locale);
+  const v = parseQuantity(draft, kind, locale, opts);
   if (v === null || !(v >= min)) {
     error = true;
     return;
@@ -75,12 +102,12 @@ function onKey(e: KeyboardEvent) {
 function scrubDown(e: PointerEvent) {
   if (disabled) return;
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  scrub = { x: e.clientX, v0: toDisplay(value, kind), cur: value };
+  scrub = { x: e.clientX, v0: toDisplay(value, kind, opts), cur: value };
 }
 function scrubMove(e: PointerEvent) {
   if (!scrub) return;
   const d = Math.round(e.clientX - scrub.x) * SCRUB_STEP[kind];
-  const si = fromDisplay(Number((scrub.v0 + d).toFixed(6)), kind);
+  const si = fromDisplay(Number((scrub.v0 + d).toFixed(6)), kind, opts);
   if (!(si >= min) || si === scrub.cur) return;
   scrub.cur = si;
   onScrub?.(si);
@@ -116,5 +143,5 @@ function scrubUp() {
     onkeydown={onKey}
     onblur={commit}
   />
-  {#if !prefix}<span class="unit">{DISPLAY_UNIT[kind]}</span>{/if}
+  {#if !prefix}<span class="unit">{opts.unit}</span>{/if}
 </div>

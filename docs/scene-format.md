@@ -38,6 +38,7 @@
 | `name` | string | – | beliebig (Dokumentname in der Kopfleiste, Dateiname beim Speichern) |
 | `domain.width`, `domain.height` | Zahl | m | > 0; Rechengebiet `[0, width] × [0, height]`, Ursprung unten links, y nach oben |
 | `grid.nx`, `grid.ny` | ganze Zahl | – | 1 … 8192; Zellweite `dx = width/nx`, `dy = height/ny` |
+| `depth` | Zahl, optional | m | > 0; Tiefe des 2D-Schnitts (seit Task_08). Fehlt sie, gilt 1 m. Rechnung und Datei bleiben je Meter Tiefe; die Tiefe rechnet nur Anzeigen in W bzw. J um (`sceneDepth(doc)`). Optionales Feld ohne Versionssprung: Dateien ohne `depth` behalten ihre Bedeutung. |
 | `initialTemperature` | Zahl | K | > 0; Anfangstemperatur von Hintergrund und Formen ohne eigene; zugleich Bezugstemperatur `T_ref` der Differenzform |
 | `background.material` | string | – | Schlüssel in `materials`; füllt alles, was keine Form bedeckt |
 | `boundary.west/east/south/north` | Objekt | – | alle vier Seiten Pflicht, siehe Randbedingungen |
@@ -54,7 +55,7 @@
 | `cp` | J/(kg·K) | > 0 (die Rasterung nutzt `ρ·c_p`) |
 | `phase` | – | `"solid"` oder `"fluid"` (offene Flächen für die Strömung ab Task_13) |
 
-Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibliothek). Die Materialbibliothek (Task_08) füllt diese Einträge; sie ändert das Format nicht.
+Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibliothek). Die Materialbibliothek (Task_08, `src/core/materials/`, Liste mit Quellen: [`materials.md`](materials.md)) füllt diese Einträge unter ihrer Bibliotheks-ID als Schlüssel; Quellenangaben bleiben in der Bibliothek. Ein Szenenmaterial gilt als Bibliotheksmaterial, wenn Schlüssel = ID und k, ρ, c_p, Phase unverändert sind (`matchLibrary`); sonst ist es ein eigenes Material (Schlüssel `eigen-…`).
 
 ### Randbedingungen (je Seite)
 

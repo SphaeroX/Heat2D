@@ -19,6 +19,8 @@ export interface SceneChanges {
   domain?: SceneDocument["domain"];
   grid?: SceneDocument["grid"];
   initialTemperature?: number;
+  /** Tiefe des 2D-Schnitts, m; `null` entfernt sie (Standard 1 m) */
+  depth?: number | null;
   background?: SceneDocument["background"];
   boundary?: Partial<Record<Side, BoundarySpec>>;
 }
@@ -158,6 +160,11 @@ function applyRaw(doc: SceneDocument, cmd: Command): CommandResult {
       if (c.initialTemperature !== undefined) {
         back.initialTemperature = doc.initialTemperature;
         next.initialTemperature = c.initialTemperature;
+      }
+      if (c.depth !== undefined) {
+        back.depth = doc.depth ?? null;
+        if (c.depth === null) delete next.depth;
+        else next.depth = c.depth;
       }
       if (c.background !== undefined) {
         back.background = doc.background;

@@ -1,0 +1,230 @@
+// Materialbibliothek (Kern, ohne DOM): kuratierte Stoffwerte mit Quelle je Wert, versioniert in
+// `materials.json`. Die Bibliothek füllt nur `scene.materials` (Szenendateien bleiben selbstständig);
+// Quellen gehören in die Bibliothek, nicht ins Szenenformat. Liste mit Quellen: docs/materials.md.
+
+import type { Material } from "../scene/types";
+import libraryJson from "./materials.json";
+
+export const LIBRARY_FORMAT = "heat2d-material-library";
+export const LIBRARY_VERSION = 1;
+
+export const CATEGORIES = [
+  "metal",
+  "electronics",
+  "glass-ceramic",
+  "building",
+  "insulation",
+  "wood",
+  "natural",
+  "plastic",
+  "fluid",
+] as const;
+export type MaterialCategory = (typeof CATEGORIES)[number];
+
+export type LibraryLocale = "de" | "en";
+
+/** Fundstelle eines Werts: Quellen-ID, Stelle in der Quelle, Originalangabe (Wert und Einheit). */
+export interface ValueRef {
+  source: string;
+  locator: string;
+  original: string;
+}
+
+export interface MaterialSource {
+  title: string;
+  publisher: string;
+  url: string;
+  /** Abrufdatum (ISO) */
+  accessed: string;
+}
+
+export interface LibraryMaterial {
+  id: string;
+  name: Record<LibraryLocale, string>;
+  category: MaterialCategory;
+  phase: "solid" | "fluid";
+  /** W/(m·K) */
+  k: number;
+  /** kg/m³ */
+  rho: number;
+  /** J/(kg·K) */
+  cp: number;
+  /** Gesamt-Emissionsgrad (für die Strahlung ab Task_16), null = unbekannt */
+  emissivity: number | null;
+  /** Kennfarbe für die Liste (Datenwert, keine UI-Farbe) */
+  color: string;
+  /** Gültigkeitsbereich (Temperatur, Zustand, Feuchte) */
+  validity: string;
+  note: string;
+  refs: { k: ValueRef; rho: ValueRef; cp: ValueRef; emissivity?: ValueRef };
+}
+
+export interface MaterialLibrary {
+  version: number;
+  categories: readonly MaterialCategory[];
+  sources: Record<string, MaterialSource>;
+  materials: LibraryMaterial[];
+}
+
+export class LibraryError extends Error {
+  constructor(
+    readonly path: string,
+    readonly reason: string,
+  ) {
+    super(`Materialbibliothek ${path}: ${reason}`);
+    this.name = "LibraryError";
+  }
+}
+
+type Obj = Record<string, unknown>;
+const fail = (path: string, reason: string): never => {
+  throw new LibraryError(path, reason);
+};
+function obj(v: unknown, path: string): Obj {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) fail(path, "muss ein Objekt sein");
+  return v as Obj;
+}
+function str(o: Obj, key: string, path: string, nonEmpty = true): string {
+  const v = o[key];
+  if (typeof v !== "string") return fail(`${path}.${key}`, "fehlt oder ist keine Zeichenkette");
+  if (nonEmpty && v.length === 0) fail(`${path}.${key}`, "darf nicht leer sein");
+  return v as string;
+}
+function pos(o: Obj, key: string, path: string): number {
+  const v = o[key];
+  if (typeof v !== "number" || !Number.isFinite(v) || !(v > 0))
+    fail(`${path}.${key}`, "muss eine Zahl > 0 sein");
+  return v as number;
+}
+
+/**
+ * Prüft die Bibliotheksdatei streng (jeder Wert > 0, Quelle je Wert vorhanden, IDs eindeutig).
+ * @throws LibraryError mit Pfad
+ */
+export function decodeLibrary(raw: unknown): MaterialLibrary {
+  const o = obj(raw, "");
+  if (o.format !== LIBRARY_FORMAT) fail("format", `muss "${LIBRARY_FORMAT}" sein`);
+  if (o.version !== LIBRARY_VERSION) fail("version", `Version ${String(o.version)} wird nicht unterstützt`);
+  const so = obj(o.sources, "sources");
+  const sources: Record<string, MaterialSource> = {};
+  for (const [id, s] of Object.entries(so)) {
+    const p = `sources.${id}`;
+    const x = obj(s, p);
+    const url = str(x, "url", p);
+    if (!/^https?:\/\/\S+$/.test(url)) fail(`${p}.url`, "muss eine http(s)-Adresse sein");
+    sources[id] = {
+      title: str(x, "title", p),
+      publisher: str(x, "publisher", p, false),
+      url,
+      accessed: str(x, "accessed", p),
+    };
+  }
+  if (!Array.isArray(o.materials)) return fail("materials", "muss eine Liste sein");
+  const ids = new Set<string>();
+  const materials = (o.materials as unknown[]).map((m, i): LibraryMaterial => {
+    const p = `materials[${i}]`;
+    const x = obj(m, p);
+    const id = str(x, "id", p);
+    if (ids.has(id)) fail(`${p}.id`, `ID „${id}“ ist doppelt`);
+    ids.add(id);
+    const name = obj(x.name, `${p}.name`);
+    const category = str(x, "category", p) as MaterialCategory;
+    if (!CATEGORIES.includes(category)) fail(`${p}.category`, `unbekannte Kategorie „${category}“`);
+    const phase = str(x, "phase", p) as LibraryMaterial["phase"];
+    if (phase !== "solid" && phase !== "fluid") fail(`${p}.phase`, 'muss "solid" oder "fluid" sein');
+    const color = str(x, "color", p);
+    if (!/^#[0-9A-F]{6}$/.test(color)) fail(`${p}.color`, "muss #RRGGBB sein");
+    let emissivity: number | null = null;
+    if (x.emissivity !== null) {
+      emissivity = pos(x, "emissivity", p);
+      if (emissivity > 1) fail(`${p}.emissivity`, "muss ≤ 1 sein");
+    }
+    const ro = obj(x.refs, `${p}.refs`);
+    const ref = (key: string): ValueRef => {
+      const rp = `${p}.refs.${key}`;
+      const r = obj(ro[key], rp);
+      const source = str(r, "source", rp);
+      if (!Object.hasOwn(sources, source)) fail(`${rp}.source`, `Quelle „${source}“ ist nicht definiert`);
+      return { source, locator: str(r, "locator", rp), original: str(r, "original", rp, false) };
+    };
+    const refs: LibraryMaterial["refs"] = { k: ref("k"), rho: ref("rho"), cp: ref("cp") };
+    if (emissivity !== null) refs.emissivity = ref("emissivity");
+    return {
+      id,
+      name: { de: str(name, "de", `${p}.name`), en: str(name, "en", `${p}.name`) },
+      category,
+      phase,
+      k: pos(x, "k", p),
+      rho: pos(x, "rho", p),
+      cp: pos(x, "cp", p),
+      emissivity,
+      color,
+      validity: str(x, "validity", p),
+      note: typeof x.note === "string" ? x.note : "",
+      refs,
+    };
+  });
+  return { version: LIBRARY_VERSION, categories: CATEGORIES, sources, materials };
+}
+
+/** Die mitgelieferte Bibliothek (beim Laden geprüft). */
+export const LIBRARY: MaterialLibrary = decodeLibrary(libraryJson);
+
+const BY_ID = new Map(LIBRARY.materials.map((m) => [m.id, m]));
+
+export function libraryMaterial(id: string): LibraryMaterial | undefined {
+  return BY_ID.get(id);
+}
+
+/** Bibliothekseintrag → Szenenmaterial (Name in der gewählten Sprache). */
+export function toSceneMaterial(m: LibraryMaterial, locale: LibraryLocale): Material {
+  return { name: m.name[locale], k: m.k, rho: m.rho, cp: m.cp, phase: m.phase };
+}
+
+/**
+ * Bibliothekseintrag zu einem Szenenmaterial: gleicher Schlüssel wie die Bibliotheks-ID und unveränderte
+ * Stoffwerte. Geänderte Werte gelten als eigenes Material.
+ */
+export function matchLibrary(key: string, m: Material, lib = LIBRARY): LibraryMaterial | undefined {
+  const e = lib === LIBRARY ? BY_ID.get(key) : lib.materials.find((x) => x.id === key);
+  if (!e) return undefined;
+  return e.k === m.k && e.rho === m.rho && e.cp === m.cp && e.phase === m.phase ? e : undefined;
+}
+
+/** Für die Suche: Kleinbuchstaben, Umlaute ausgeschrieben, Akzente entfernt. */
+export function foldText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+}
+
+/** Freier Szenen-Schlüssel für ein eigenes Material („eigen-…“). */
+export function uniqueMaterialKey(existing: Record<string, unknown>, name: string): string {
+  const slug =
+    foldText(name)
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "material";
+  const base = `eigen-${slug}`;
+  if (!Object.hasOwn(existing, base)) return base;
+  for (let i = 2; ; i++) if (!Object.hasOwn(existing, `${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** Suche über Namen (DE und EN) und ID, optional auf eine Kategorie beschränkt; sortiert nach Name. */
+export function searchMaterials(
+  lib: MaterialLibrary,
+  opts: { query: string; category?: MaterialCategory | undefined; locale: LibraryLocale },
+): LibraryMaterial[] {
+  const terms = foldText(opts.query).split(/\s+/).filter(Boolean);
+  return lib.materials
+    .filter((m) => !opts.category || m.category === opts.category)
+    .filter((m) => {
+      const hay = foldText(`${m.name.de} ${m.name.en} ${m.id}`);
+      return terms.every((t) => hay.includes(t));
+    })
+    .sort((a, b) => a.name[opts.locale].localeCompare(b.name[opts.locale], opts.locale));
+}

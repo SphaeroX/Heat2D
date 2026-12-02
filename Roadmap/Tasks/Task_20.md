@@ -15,6 +15,8 @@ Szenen lassen sich ohne Server per Link teilen (komprimiert im URL-Fragment) und
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Teilen über das URL-Fragment (geht nicht an einen Server), WebCodecs-Verbreitung, Einbettung für Schulen wichtiger als zusätzliche Physik. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
 
 - **Aus dem Szenenmodell (Task_06):** `serializeScene`/`parseScene` (`src/core/scene/serialize.ts`, Format `docs/scene-format.md`) sind die Grundlage für Teilen per Link (z. B. komprimiertes JSON im URL-Fragment); `parseScene` prüft streng und migriert ältere Versionen. Laden/Speichern als Datei ist fertig (`src/ui/scene-file.ts`).
+- **Aus Task_08:** Szenen enthalten optional `scene.depth` (m, Standard 1 m, Format v1 ohne Versionssprung); CSV/Export-Köpfe mit Einheiten über `src/core/units/units.ts`; Anzeigeeinheiten (°C/K, W/m vs. W) sind eine lokale Einstellung, nicht Teil des Links.
+
 ## Umfang
 
 **Gehört dazu:**

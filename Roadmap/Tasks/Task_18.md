@@ -16,6 +16,7 @@ Alle Editor- und Simulationsaktionen sind als dokumentierte, typisierte Kommando
 
 - **Aus dem Szenenmodell (Task_06):** Kommandos sind reine, serialisierbare Daten (`Command` in `src/core/scene/commands.ts`); `applyCommand(doc, cmd)` liefert neues Dokument + inverses Kommando und prüft das Ergebnis vollständig (`CommandError` mit verständlicher Meldung). Die Kommando-API kann diese Typen direkt als Protokoll übernehmen und um Laufzeit-Aktionen (Start/Pause, Reset, Sensoren lesen) ergänzen, die **nicht** in die Undo-Historie gehören.
 - **Aus dem Editor (Task_07):** Alle Bearbeitungen der Oberfläche laufen über `SceneHistory.execute` mit den Task_06-Kommandos; Gesten erzeugen genau ein Kommando beim Loslassen (Zwischenstände nur als Vorschau an `SimRuntime.setScene`). Laufzeit-Aktionen (Start/Pause, Einzelschritt, Reset, `loadScene`) und Ansicht (Zoom) liegen außerhalb der Historie – dieselbe Trennung für die Kommando-API übernehmen. Tastaturkürzel: `src/ui/editor/shortcuts.ts`.
+- **Aus Task_08:** Material zuweisen ist ein Kommando (`assignLibraryMaterial` in `src/ui/editor/materials.ts` erzeugt `batch[setMaterial, updateShape|updateScene]`); Szenentiefe `updateScene.changes.depth` (optional, `null` entfernt). Für Parameter mit Einheiten den Parser `src/core/units/units.ts` verwenden (DE/EN-Schreibweise, z. B. „0,04 W/(m·K)“, „20 °C“).
 
 ## Umfang
 

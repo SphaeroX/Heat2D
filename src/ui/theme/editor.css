@@ -89,3 +89,28 @@
 .ed-dim { position: absolute; transform: translate(var(--space-3), var(--space-3)); z-index: var(--z-overlay); display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-1-5); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
 .ed-sheet--right { left: auto; right: 0; top: 0; bottom: 0; width: 320px; height: auto; border-top: 0; border-left: 1px solid var(--border-subtle); border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
 .ed-sheet-body { flex: 1; overflow: auto; min-height: 0; }
+/* === Materialbibliothek und Ränder (Task_08, per Delegation ergänzt; nur Tokens) === */
+.ed-scrim { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: var(--space-4); background: var(--scrim); z-index: var(--z-dialog); }
+.dialog--wide { width: 760px; height: min(600px, 100%); display: flex; flex-direction: column; }
+.dialog--wide .dialog-body { flex: 1; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.lib-tools { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: var(--space-2); }
+.lib-tools .input-wrap > svg { flex: none; margin-left: var(--space-2); color: var(--text-muted); width: var(--icon-size); height: var(--icon-size); }
+.lib-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--space-4); min-height: 0; }
+.lib-list { overflow: auto; align-content: start; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-sunken); }
+.lib-list .list-item { font-size: var(--fs-sm); }
+.lib-list .list-item span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-group { padding: var(--space-2) var(--space-2) var(--space-0-5); color: var(--text-muted); font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: var(--fw-medium); }
+.lib-detail { overflow: auto; display: grid; align-content: start; gap: var(--space-2); color: var(--text-primary); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.lib-detail h4 { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-semibold); }
+.lib-detail .field-row { grid-template-columns: 112px 1fr; }
+.lib-src { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; color: var(--text-muted); font-size: var(--fs-xs); line-height: var(--lh-xs); }
+.lib-src a { color: var(--accent-text); text-decoration: none; }
+.lib-src a:hover { text-decoration: underline; }
+.lib-src b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+.dialog-foot .ed-spacer { flex: 1; }
+.bnd-params { display: grid; gap: var(--space-1); padding-left: calc(96px + var(--space-2)); }
+.bnd-params .field-row { grid-template-columns: 28px 1fr; }
+.ed-units { justify-self: start; }
+[data-density="touch"] .lib-tools { grid-template-columns: minmax(0, 1fr); }
+[data-density="touch"] .lib-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+[data-density="touch"] .dialog--wide { height: 100%; }

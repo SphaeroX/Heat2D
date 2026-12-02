@@ -12,13 +12,16 @@ import BottomPanel from "./components/BottomPanel.svelte";
 import FieldView from "./components/FieldView.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
+import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
 import StatusBar from "./components/StatusBar.svelte";
 import TimeControls from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
+import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
 import { EditorController, type EditorHost, type Tool } from "./editor/controller";
 import { type EditorLayout, layoutFor } from "./editor/layout";
+import type { MaterialTarget } from "./editor/materials";
 import { nextShapeId, type ShapeKind } from "./editor/shape-ops";
 import { shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
@@ -90,6 +93,14 @@ let locale = $state<Locale>(
   untrack(() => initialLocale) ?? parseLocale(read(LOCALE_STORAGE_KEY) ?? globalThis.navigator?.language),
 );
 const t = $derived(createTranslator(locale));
+/** Anzeigeeinheiten (°C/K, W/m oder W) – Einstellung, nicht Teil der Szene */
+let units = $state<DisplayUnits>(parseDisplayUnits(read(DISPLAY_UNITS_STORAGE_KEY)));
+function setUnits(u: DisplayUnits) {
+  units = u;
+  write(DISPLAY_UNITS_STORAGE_KEY, JSON.stringify(u));
+}
+/** offener Materialbibliothek-Dialog und sein Ziel (Teil oder Hintergrund) */
+let libraryTarget = $state<MaterialTarget | null>(null);
 
 const GRID_OPTIONS = [256, 512, 1024, 2048] as const;
 const STEP_OPTIONS = [1, 10, 100, 1000, 2000, 5000] as const;
@@ -343,6 +354,7 @@ function toggleLocale() {
 }
 function loadDoc(d: SceneDocument) {
   controller.cancel();
+  libraryTarget = null;
   preview = null;
   selectedId = null;
   tab = "scene";
@@ -423,6 +435,11 @@ function zoomBy(f: number) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  // modaler Dialog: Editor-Kürzel ruhen
+  if (libraryTarget) {
+    if (e.key === "Escape") libraryTarget = null;
+    return;
+  }
   const el = e.target instanceof Element ? e.target : null;
   if (el?.closest("input, textarea, select, [contenteditable=true], [role=menu], [role=listbox]")) return;
   const sc = shortcutFor(e);
@@ -682,7 +699,7 @@ function openProps(id: string | null) {
             </div>
           </div>
           <div class="ed-amb">
-            <span class="badge amb-chip">{t("empty.ambient", { v: formatQuantity(shown.initialTemperature - 273.15, "°C", locale, 1) })}</span>
+            <span class="badge amb-chip">{t("empty.ambient", { v: units.temperature === "K" ? formatQuantity(shown.initialTemperature, "K", locale, 1) : formatQuantity(shown.initialTemperature - 273.15, "°C", locale, 1) })}</span>
           </div>
         {/if}
       {/if}
@@ -705,6 +722,9 @@ function openProps(id: string | null) {
       onPreview={inspectorPreview}
       onGridSize={setGridSize}
       onDelete={deleteSelected}
+      {units}
+      onUnits={setUnits}
+      onOpenLibrary={(target) => (libraryTarget = target)}
     />
     <BottomPanel {t} collapsible={layout === "compact"} bind:collapsed={bottomCollapsed} />
     <StatusBar
@@ -810,6 +830,9 @@ function openProps(id: string | null) {
               onPreview={inspectorPreview}
               onGridSize={setGridSize}
               onDelete={deleteSelected}
+              {units}
+              onUnits={setUnits}
+              onOpenLibrary={(target) => (libraryTarget = target)}
             />
           {:else}
             <BottomPanel {t} />
@@ -817,6 +840,16 @@ function openProps(id: string | null) {
         </div>
       </div>
     {/if}
+  {/if}
+  {#if libraryTarget}
+    <MaterialLibrary
+      {t}
+      {locale}
+      doc={shown}
+      target={libraryTarget}
+      onCommand={inspectorCommand}
+      onClose={() => (libraryTarget = null)}
+    />
   {/if}
 </div>
 

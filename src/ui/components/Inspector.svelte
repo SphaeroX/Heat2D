@@ -3,7 +3,16 @@
 // thermische Rolle) und Tab Szene (Feldgröße, Auflösung, Schritte je Bild). Jede Änderung ist ein
 // Kommando (onCommand); Scrubben/Slider zeigen Zwischenstände (onPreview) ohne Historie.
 import type { Command } from "../../core/scene/commands";
-import type { SceneDocument, Shape } from "../../core/scene/types";
+import {
+  type BoundarySpec,
+  type SceneDocument,
+  type Shape,
+  type Side,
+  sceneDepth,
+} from "../../core/scene/types";
+import type { DisplayUnits } from "../display-units";
+import { ambientChanges, BOUNDARY_TYPES, type BoundaryType, boundaryWithType } from "../editor/boundary";
+import type { MaterialTarget } from "../editor/materials";
 import { localBox } from "../editor/shape-ops";
 import type { MessageKey } from "../i18n/de";
 import { formatInteger, formatQuantity } from "../i18n/format";
@@ -31,6 +40,9 @@ let {
   onPreview,
   onGridSize,
   onDelete,
+  units,
+  onUnits,
+  onOpenLibrary,
 }: {
   t: Translate;
   locale: Locale;
@@ -50,7 +62,41 @@ let {
   onPreview: (cmd: Command | null) => void;
   onGridSize: (n: number) => void;
   onDelete: () => void;
+  /** Anzeigeeinheiten (Einstellung) */
+  units: DisplayUnits;
+  onUnits: (u: DisplayUnits) => void;
+  onOpenLibrary: (target: MaterialTarget) => void;
 } = $props();
+
+const depth = $derived(sceneDepth(doc));
+const SIDE_ORDER: readonly Side[] = ["north", "south", "west", "east"];
+const SIDE_KEY: Record<Side, MessageKey> = {
+  north: "inspector.side.north",
+  south: "inspector.side.south",
+  west: "inspector.side.west",
+  east: "inspector.side.east",
+};
+const BOUNDARY_KEY: Record<BoundaryType, MessageKey> = {
+  adiabatic: "boundary.adiabatic",
+  dirichlet: "boundary.dirichlet",
+  neumann: "boundary.neumann",
+  robin: "boundary.robin",
+};
+const boundaryOptions = $derived(BOUNDARY_TYPES.map((b) => ({ value: b, label: t(BOUNDARY_KEY[b]) })));
+function formatTemp(T: number): string {
+  return units.temperature === "K"
+    ? formatQuantity(T, "K", locale, 1)
+    : formatQuantity(T - 273.15, "°C", locale, 1);
+}
+function boundaryTrail(b: BoundarySpec): string {
+  if (b.type === "dirichlet") return formatTemp(b.T);
+  if (b.type === "neumann") return formatQuantity(b.qIn, "W/m²", locale, 0);
+  if (b.type === "robin") return formatQuantity(b.h, "W/(m²·K)", locale, b.h < 10 ? 1 : 0);
+  return "";
+}
+function setBoundary(side: Side, b: BoundarySpec) {
+  onCommand({ type: "updateScene", changes: { boundary: { [side]: b } } });
+}
 
 const KIND: Record<Shape["geometry"]["kind"], { icon: IconName; key: MessageKey }> = {
   rect: { icon: "rect", key: "shape.rect" },
@@ -62,7 +108,9 @@ let nameDraft = $state<string | null>(null);
 const box = $derived(selected ? localBox(selected) : null);
 const material = $derived(selected ? doc.materials[selected.material] : undefined);
 const materialOptions = $derived(
-  Object.entries(doc.materials).map(([id, m]) => ({ value: id, label: m.name })),
+  Object.entries(doc.materials)
+    .map(([id, m]) => ({ value: id, label: m.name }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale)),
 );
 const gridLabel = (n: number) => {
   const ny = Math.max(1, Math.round((n * doc.domain.height) / doc.domain.width));
@@ -179,7 +227,94 @@ function domain(axis: "width" | "height", v: number) {
             <span class="label">{t("inspector.substeps")}</span>
             <Select bind:value={stepsPerFrame} options={stepSelectOptions} {disabled} label={t("inspector.substeps")} testid="steps-per-frame" />
           </div>
+          <div class="field-row">
+            <span class="label">{t("inspector.depth")}</span>
+            <UnitInput value={depth} kind="length" unit="m" digits={2} {locale} label={t("inspector.depth")} min={1e-6} testid="depth" onCommit={(v) => onCommand({ type: "updateScene", changes: { depth: v } })} />
+          </div>
+          <p class="help">{t("inspector.depthHint")}</p>
+          <div class="field-row">
+            <span class="label">{t("inspector.background")}</span>
+            <div class="bg-row">
+              <Select
+                value={doc.background.material}
+                options={materialOptions}
+                label={t("inspector.background")}
+                testid="background-material"
+                onchange={(m) => onCommand({ type: "updateScene", changes: { background: { material: m } } })}
+              />
+              <button class="icon-btn" type="button" aria-label={t("inspector.openLibrary")} title={t("inspector.openLibrary")} data-testid="background-library" onclick={() => onOpenLibrary({ kind: "background" })}>
+                <Icon name="library" />
+              </button>
+            </div>
+          </div>
           <p class="help">{t("inspector.sceneInfo")}</p>
+        </div>
+      </div>
+      <div class="section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.boundaries")}
+        </button>
+        <div class="section-body">
+          <div class="field-row">
+            <span class="label">{t("inspector.ambient")}</span>
+            <UnitInput value={doc.initialTemperature} kind="temperature" unit={units.temperature} {locale} label={t("inspector.ambient")} testid="ambient" onCommit={(v) => onCommand({ type: "updateScene", changes: ambientChanges(doc, v) })} />
+          </div>
+          {#each SIDE_ORDER as side (side)}
+            {@const b = doc.boundary[side]}
+            {@const sideName = t(SIDE_KEY[side])}
+            <div class="field-row">
+              <span class="label">{sideName}</span>
+              <Select
+                value={b.type}
+                options={boundaryOptions.map((o) => (o.value === b.type ? { ...o, trail: boundaryTrail(b) } : o))}
+                label={sideName}
+                testid={`boundary-${side}`}
+                onchange={(type) => setBoundary(side, boundaryWithType(b, type, doc.initialTemperature))}
+              />
+            </div>
+            {#if b.type !== "adiabatic"}
+              <div class="bnd-params">
+                {#if b.type === "dirichlet"}
+                  <div class="field-row"><span class="label">{t("boundary.T")}</span>
+                    <UnitInput value={b.T} kind="temperature" unit={units.temperature} {locale} label={`${sideName} ${t("boundary.T")}`} testid={`boundary-${side}-T`} onCommit={(v) => setBoundary(side, { type: "dirichlet", T: v })} />
+                  </div>
+                {:else if b.type === "neumann"}
+                  <div class="field-row"><span class="label">{t("boundary.q")}</span>
+                    <UnitInput value={b.qIn} kind="heatFlux" {locale} digits={0} label={`${sideName} ${t("boundary.q")}`} testid={`boundary-${side}-q`} onCommit={(v) => setBoundary(side, { type: "neumann", qIn: v })} />
+                  </div>
+                  <span class="help">{t("boundary.qHint")}</span>
+                {:else}
+                  <div class="field-row"><span class="label">{t("boundary.h")}</span>
+                    <UnitInput value={b.h} kind="heatTransferCoefficient" {locale} min={0} label={`${sideName} ${t("boundary.h")}`} testid={`boundary-${side}-h`} onCommit={(v) => setBoundary(side, { ...b, h: v })} />
+                  </div>
+                  <div class="field-row"><span class="label">{t("boundary.Tinf")}</span>
+                    <UnitInput value={b.Tinf} kind="temperature" unit={units.temperature} {locale} label={`${sideName} ${t("boundary.Tinf")}`} testid={`boundary-${side}-Tinf`} onCommit={(v) => setBoundary(side, { ...b, Tinf: v })} />
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          {/each}
+        </div>
+      </div>
+      <div class="section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.units")}
+        </button>
+        <div class="section-body">
+          <div class="field-row">
+            <span class="label">{t("inspector.unitTemp")}</span>
+            <div class="segmented ed-units" role="group" aria-label={t("inspector.unitTemp")}>
+              <button type="button" aria-pressed={units.temperature === "°C"} data-testid="unit-celsius" onclick={() => onUnits({ ...units, temperature: "°C" })}>°C</button>
+              <button type="button" aria-pressed={units.temperature === "K"} data-testid="unit-kelvin" onclick={() => onUnits({ ...units, temperature: "K" })}>K</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <span class="label">{t("inspector.unitPower")}</span>
+            <div class="segmented ed-units" role="group" aria-label={t("inspector.unitPower")}>
+              <button type="button" aria-pressed={units.power === "W/m"} data-testid="unit-wpm" onclick={() => onUnits({ ...units, power: "W/m" })}>W/m</button>
+              <button type="button" aria-pressed={units.power === "W"} data-testid="unit-w" onclick={() => onUnits({ ...units, power: "W" })}>W</button>
+            </div>
+          </div>
         </div>
       </div>
     {:else if selected && box}
@@ -245,6 +380,9 @@ function domain(axis: "width" | "height", v: number) {
             <div class="ed-prop"><span>ρ</span><b>{formatQuantity(material.rho, "kg/m³", locale, 0)}</b></div>
             <div class="ed-prop"><span>c<sub>p</sub></span><b>{formatQuantity(material.cp, "J/(kg·K)", locale, 0)}</b></div>
           {/if}
+          <button class="btn btn--ghost btn--sm lib-link" type="button" data-testid="open-library" onclick={() => selected && onOpenLibrary({ kind: "shape", id: selected.id })}>
+            <Icon name="library" />{t("inspector.openLibrary")}
+          </button>
         </div>
       </div>
       <div class="section">
@@ -260,13 +398,17 @@ function domain(axis: "width" | "height", v: number) {
           {#if selected.role.kind === "heater"}
             <div class="field-row">
               <span class="label">{t("inspector.power")}</span>
-              <NumSlider value={selected.role.power} max={powerMax} kind="power" {locale} label={t("inspector.power")} testid="power" onCommit={(v) => roleValue(v)} onScrub={(v) => roleValue(v, true)} />
+              <NumSlider value={selected.role.power} max={powerMax} kind="power" unit={units.power} {depth} {locale} label={t("inspector.power")} testid="power" onCommit={(v) => roleValue(v)} onScrub={(v) => roleValue(v, true)} />
             </div>
-            <div class="help per-depth">{t("inspector.perDepth")}</div>
+            <div class="help per-depth">
+              {units.power === "W"
+                ? t("inspector.perDepthTotal", { d: formatQuantity(depth, "m", locale, 2) })
+                : t("inspector.perDepth")}
+            </div>
           {:else if selected.role.kind === "fixed"}
             <div class="field-row">
               <span class="label">{t("inspector.temperature")}</span>
-              <UnitInput value={selected.role.temperature} kind="temperature" {locale} label={t("inspector.temperature")} testid="fixed-temp" onCommit={(v) => roleValue(v)} />
+              <UnitInput value={selected.role.temperature} kind="temperature" unit={units.temperature} {locale} label={t("inspector.temperature")} testid="fixed-temp" onCommit={(v) => roleValue(v)} />
             </div>
           {/if}
           <div class="field-row">
@@ -274,6 +416,7 @@ function domain(axis: "width" | "height", v: number) {
             <UnitInput
               value={selected.initialTemperature ?? doc.initialTemperature}
               kind="temperature"
+              unit={units.temperature}
               {locale}
               label={t("inspector.initialTemp")}
               testid="initial-temp"
@@ -316,6 +459,15 @@ function domain(axis: "width" | "height", v: number) {
   }
   .role-seg button {
     justify-content: center;
+  }
+  .lib-link {
+    justify-self: start;
+    color: var(--accent-text);
+  }
+  .bg-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1);
   }
   .per-depth {
     padding-left: calc(96px + var(--space-2));

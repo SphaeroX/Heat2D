@@ -500,6 +500,32 @@
 .ed-sheet--right { left: auto; right: 0; top: 0; bottom: 0; width: 320px; height: auto; border-top: 0; border-left: 1px solid var(--border-subtle); border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
 .ed-sheet-body { flex: 1; overflow: auto; min-height: 0; }
 
+/* === Materialbibliothek und Ränder (Task_08, per Delegation ergänzt; nur Tokens) === */
+.ed-scrim { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: var(--space-4); background: var(--scrim); z-index: var(--z-dialog); }
+.dialog--wide { width: 760px; height: min(600px, 100%); display: flex; flex-direction: column; }
+.dialog--wide .dialog-body { flex: 1; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.lib-tools { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: var(--space-2); }
+.lib-tools .input-wrap > svg { flex: none; margin-left: var(--space-2); color: var(--text-muted); width: var(--icon-size); height: var(--icon-size); }
+.lib-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--space-4); min-height: 0; }
+.lib-list { overflow: auto; align-content: start; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-sunken); }
+.lib-list .list-item { font-size: var(--fs-sm); }
+.lib-list .list-item span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-group { padding: var(--space-2) var(--space-2) var(--space-0-5); color: var(--text-muted); font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: var(--fw-medium); }
+.lib-detail { overflow: auto; display: grid; align-content: start; gap: var(--space-2); color: var(--text-primary); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.lib-detail h4 { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-md); line-height: var(--lh-md); font-weight: var(--fw-semibold); }
+.lib-detail .field-row { grid-template-columns: 112px 1fr; }
+.lib-src { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; color: var(--text-muted); font-size: var(--fs-xs); line-height: var(--lh-xs); }
+.lib-src a { color: var(--accent-text); text-decoration: none; }
+.lib-src a:hover { text-decoration: underline; }
+.lib-src b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+.dialog-foot .ed-spacer { flex: 1; }
+.bnd-params { display: grid; gap: var(--space-1); padding-left: calc(96px + var(--space-2)); }
+.bnd-params .field-row { grid-template-columns: 28px 1fr; }
+.ed-units { justify-self: start; }
+[data-density="touch"] .lib-tools { grid-template-columns: minmax(0, 1fr); }
+[data-density="touch"] .lib-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+[data-density="touch"] .dialog--wide { height: 100%; }
+
 /* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
 html, body { margin: 0; }
 body.h2d { font-size: var(--fs-md); line-height: var(--lh-md); }
@@ -993,6 +1019,102 @@ function tabletP(f) {
   </div>`;
 }
 
+/* === Task_08: Materialbibliothek-Dialog und Szenen-Tab mit Rändern/Tiefe (per Delegation ergänzt) === */
+const L8 = {
+  de: { lib: 'Materialbibliothek', search: 'Suchen (Name, DE/EN)', all: 'Alle Kategorien', metal: 'Metalle', insulation: 'Dämmstoffe', own: 'Eigene Materialien',
+    k: 'Wärmeleitfähigkeit λ', rho: 'Dichte ρ', cp: 'Wärmekapazität c<sub>p</sub>', eps: 'Emissionsgrad ε', validity: 'Gültig für', sources: 'Quellen', newOwn: 'Eigenes Material', copy: 'Als eigenes Material bearbeiten',
+    cancel: 'Abbrechen', assign: 'Zuweisen', name: 'Name', phase: 'Phase', solid: 'Fest', fluid: 'Fluid', save: 'Übernehmen', unknown: 'unbekannt',
+    depth: 'Tiefe', depthHint: '2D-Schnitt: Rechnung je Meter Tiefe; die Tiefe rechnet Leistungen in W um.', units: 'Einheiten', temp: 'Temperatur', power: 'Leistung', bg: 'Hintergrund',
+    adia: 'Adiabat', fixed: 'Feste Temp.', flux: 'Wärmestrom', conv: 'Wärmeübergang', bounds: 'Ränder', ambient: 'Umgebungstemp.', top: 'Oben', bottom: 'Unten', left: 'Links', right: 'Rechts' },
+  en: { lib: 'Material library', search: 'Search (name, DE/EN)', all: 'All categories', metal: 'Metals', insulation: 'Insulation', own: 'Own materials',
+    k: 'Thermal conductivity λ', rho: 'Density ρ', cp: 'Heat capacity c<sub>p</sub>', eps: 'Emissivity ε', validity: 'Valid for', sources: 'Sources', newOwn: 'Own material', copy: 'Edit as own material',
+    cancel: 'Cancel', assign: 'Assign', name: 'Name', phase: 'Phase', solid: 'Solid', fluid: 'Fluid', save: 'Apply', unknown: 'unknown',
+    depth: 'Depth', depthHint: '2D section: computed per metre depth; depth converts power to W.', units: 'Units', temp: 'Temperature', power: 'Power', bg: 'Background',
+    adia: 'Adiabatic', fixed: 'Fixed temp.', flux: 'Heat flux', conv: 'Heat transfer', bounds: 'Boundaries', ambient: 'Ambient temp.', top: 'Top', bottom: 'Bottom', left: 'Left', right: 'Right' },
+};
+function libDialog(f, own) {
+  const t = L8[f.lang], lg = f.lang;
+  const row = (c, name, k, sel) => `<div class="list-item" aria-selected="${!!sel}"><span class="swatch" style="background:${c}"></span><span>${name}</span><span class="meta">${k}</span></div>`;
+  const list = `<div class="list lib-list">
+    <div class="lib-group">${t.metal}</div>
+    ${row('#6A635B', lg === 'de' ? 'Aluminium (rein)' : 'Aluminium (pure)', n(lg, 237, 0))}
+    ${row('#7C746C', 'Al 6061-T6', n(lg, 167, 0))}
+    ${row('#8F877F', lg === 'de' ? 'Kupfer (rein, Cu-OFE)' : 'Copper (pure, Cu-OFE)', n(lg, 394, 0), !own)}
+    ${row('#A29B94', lg === 'de' ? 'Edelstahl AISI 304' : 'Stainless steel AISI 304', n(lg, 16.2))}
+    <div class="lib-group">${t.insulation}</div>
+    ${row('#8A8233', 'EPS', n(lg, 0.037, 3))}
+    ${row('#A59D3F', lg === 'de' ? 'Steinwolle' : 'Stone wool', n(lg, 0.034, 3))}
+    <div class="lib-group">${t.own}</div>
+    ${row('var(--text-muted)', lg === 'de' ? 'Kupfer, legiert (eigen)' : 'Copper, alloyed (own)', n(lg, 320, 0), own)}
+  </div>`;
+  const detail = own ? `<div class="lib-detail">
+      <h4><span class="swatch" style="background:var(--text-muted)"></span>${lg === 'de' ? 'Kupfer, legiert (eigen)' : 'Copper, alloyed (own)'}</h4>
+      <div class="field-row"><span class="label">${t.name}</span><div class="input-wrap"><input class="input" value="${lg === 'de' ? 'Kupfer, legiert' : 'Copper, alloyed'}"></div></div>
+      <div class="field-row"><span class="label">λ</span><div class="input-wrap"><input class="input input--num" value="${n(lg, 320, 0)}"><span class="unit">W/(m·K)</span></div></div>
+      <div class="field-row"><span class="label">ρ</span><div class="input-wrap"><input class="input input--num" value="${n(lg, 8900, 0)}"><span class="unit">kg/m³</span></div></div>
+      <div class="field-row"><span class="label">c<sub>p</sub></span><div class="input-wrap"><input class="input input--num" value="${n(lg, 385, 0)}"><span class="unit">J/(kg·K)</span></div></div>
+      <div class="field-row"><span class="label">${t.phase}</span><div class="segmented"><button type="button" aria-pressed="true">${t.solid}</button><button type="button" aria-pressed="false">${t.fluid}</button></div></div>
+      <div class="ds-row" style="display:flex;gap:var(--space-2)"><button class="btn btn--sm" type="button">${ic('check')}${t.save}</button><button class="btn btn--danger btn--sm" type="button">${ic('trash')}${lg === 'de' ? 'Löschen' : 'Delete'}</button></div>
+      <p class="help">${lg === 'de' ? 'Eigene Materialien werden in der Szene gespeichert. Änderungen gelten für alle Teile mit diesem Material.' : 'Own materials are stored in the scene. Changes apply to all parts using this material.'}</p>
+    </div>` : `<div class="lib-detail">
+      <h4><span class="swatch" style="background:#8F877F"></span>${lg === 'de' ? 'Kupfer (rein, Cu-OFE)' : 'Copper (pure, Cu-OFE)'}<span class="badge badge--outline">${t.metal}</span></h4>
+      <div class="ed-prop"><span>${t.k}</span><b>${n(lg, 394, 0)} W/(m·K)</b></div>
+      <div class="ed-prop"><span>${t.rho}</span><b>${n(lg, 8940, 0)} kg/m³</b></div>
+      <div class="ed-prop"><span>${t.cp}</span><b>${n(lg, 394, 0)} J/(kg·K)</b></div>
+      <div class="ed-prop"><span>${t.eps}</span><b>${t.unknown}</b></div>
+      <div class="ed-prop"><span>${t.validity}</span><b>20 °C, Cu ≥ 99,99 %</b></div>
+      <ul class="lib-src"><li><b>${t.sources}</b></li><li>λ, ρ, c<sub>p</sub>: <a href="#">Aurubis AG – Material Datasheet Cu-OFE (PNA 203)</a>, ${lg === 'de' ? 'Tabelle Physikalische Eigenschaften' : 'table Physical properties'}</li></ul>
+      <button class="btn btn--ghost btn--sm" type="button" style="justify-self:start;color:var(--accent-text)">${ic('material')}${t.copy}</button>
+    </div>`;
+  return `<div class="ed-scrim"><div class="dialog dialog--wide" role="dialog" aria-label="${t.lib}">
+    <div class="dialog-head">${t.lib}<button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div>
+    <div class="dialog-body">
+      <div class="lib-tools"><div class="input-wrap">${ic('zoom')}<input class="input" placeholder="${t.search}" value=""></div><button class="select" type="button"><span>${t.all}</span>${ic('chevDown')}</button></div>
+      <div class="lib-cols">${list}${detail}</div>
+    </div>
+    <div class="dialog-foot"><button class="btn" type="button">${ic('plus')}${t.newOwn}</button><span class="ed-spacer"></span><button class="btn" type="button">${t.cancel}</button><button class="btn btn--primary" type="button">${t.assign}</button></div>
+  </div></div>`;
+}
+function inspScene8(f) {
+  const t = { ...L[f.lang], ...L8[f.lang] }, lg = f.lang;
+  const sel = (lab, val) => `<div class="field-row"><span class="label">${lab}</span><button class="select" type="button"><span>${val}</span>${ic('chevDown')}</button></div>`;
+  const inp = (lab, v, u) => `<div class="field-row"><span class="label">${lab}</span><div class="input-wrap"><input class="input input--num" value="${v}"><span class="unit">${u}</span></div></div>`;
+  return `<div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.field}<span class="trail">mm</span></button>
+    <div class="section-body">
+      <div class="field-row"><span class="label">${t.size}</span><div class="ed-pair"><div class="input-wrap"><span class="prefix">B</span><input class="input input--num" value="${n(lg, 500, 0)}"></div><div class="input-wrap"><span class="prefix">H</span><input class="input input--num" value="${n(lg, 500, 0)}"></div></div></div>
+      ${sel(t.gridRes, `256 × 256 <span style="color:var(--text-muted)">(Δx ${n(lg, 1.95, 2)} mm)</span>`)}
+      ${inp(t.depth, n(lg, 1, 2), 'm')}
+      <p class="help" style="margin:0">${t.depthHint}</p>
+      ${sel(t.bg, 'PVC-U')}
+    </div></div>
+  <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.bounds}</button>
+    <div class="section-body">
+      ${inp(t.ambient, n(lg, 20), '°C')}
+      ${sel(t.top, `${t.conv} <span style="color:var(--text-muted)">${n(lg, 10, 0)} W/(m²·K)</span>`)}
+      <div class="bnd-params">${inp('h', n(lg, 10, 0), 'W/(m²·K)')}${inp('T<sub>∞</sub>', n(lg, 20), '°C')}</div>
+      ${sel(t.bottom, `${t.fixed} <span style="color:var(--text-muted)">${n(lg, 20)} °C</span>`)}
+      <div class="bnd-params">${inp('T', n(lg, 20), '°C')}</div>
+      ${sel(t.left, t.adia)}
+      ${sel(t.right, `${t.flux} <span style="color:var(--text-muted)">${n(lg, 100, 0)} W/m²</span>`)}
+      <div class="bnd-params">${inp('q', n(lg, 100, 0), 'W/m²')}</div>
+    </div></div>
+  <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.units}</button>
+    <div class="section-body">
+      <div class="field-row"><span class="label">${t.temp}</span><div class="segmented ed-units"><button type="button" aria-pressed="true">°C</button><button type="button" aria-pressed="false">K</button></div></div>
+      <div class="field-row"><span class="label">${t.power}</span><div class="segmented ed-units"><button type="button" aria-pressed="true">W/m</button><button type="button" aria-pressed="false">W</button></div></div>
+    </div></div>`;
+}
+function desktop8(f) {
+  let html = desktop({ ...f, empty: false, selected: !f.scene });
+  if (f.scene) {
+    const t = L[f.lang];
+    html = html.replace(/<div class="ed-insp-body">[\s\S]*?<\/div>\s*<div class="ed-insp-foot">[\s\S]*?<\/div>\s*<\/aside>/, `<div class="ed-insp-body">${inspScene8(f)}</div></aside>`)
+      .replace(`aria-selected="true">${t.obj}`, `aria-selected="false">${t.obj}`).replace(`aria-selected="false">${t.scene}`, `aria-selected="true">${t.scene}`);
+  }
+  if (f.dialog) html = html.replace(/<\/div>\s*$/, `${libDialog(f, f.dialog === 'own')}</div>`);
+  return html;
+}
+
 const FRAMES = [
   { id: 'desktop-befuellt', nav: 'Desktop befüllt', title: 'Desktop 1440 × 900, dunkel: Szene mit Inhalt, Teil ausgewählt, Simulation läuft', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive',
     notes: ['Der Chip (Wärmequelle 8 W/m) ist ausgewählt: doppelte Kontur mit acht Griffen, Inspector zeigt Geometrie, Material und Thermisch.', 'Simulation läuft während des Bearbeitens weiter; Play wird zu einem neutralen Pause-Knopf, die Ampel steht auf „gut“.', 'Sensoren T1 bis T3 und Q1 im Feld (Chip dunkel, Kennfarbe im Chip) entsprechen den Zeilen und Linien im unteren Bereich.', 'Isothermen alle 5 K und Wärmestrompfeile sind eingeschaltet, Stromlinien aus (erst mit Konvektion sinnvoll).'] },
@@ -1006,11 +1128,17 @@ const FRAMES = [
     notes: ['Touch-Dichte: alle Ziele mindestens 44 px, Werkzeuge 48 px, Zeitanzeige größer.', 'Inspector, Messwerte und Ansicht sind Knöpfe in der rechten Rail; der Inspector öffnet als Sheet (320 px) von rechts, die Messwerte als Bottom-Sheet.', 'Untere Leiste: Sparkline, aktuelle Sensorwerte, Bilanzfehler, GPU und Schritte/s.', 'Gesten: ein Finger zeichnet bzw. verschiebt mit dem aktiven Werkzeug, zwei Finger schwenken, Pinch zoomt, langes Drücken öffnet das Kontextmenü, Doppeltipp auf ein Teil öffnet den Inspector. Der Stift verhält sich wie die Maus.'] },
   { id: 'tablet-hoch', nav: 'Tablet hoch', title: 'Tablet hoch 820 × 1180, dunkel, Touch: Bottom-Sheet mit Inspector', w: 820, h: 1180, theme: 'dark', lang: 'de', device: 'tablet-p', running: true, selected: true, mode: 'interactive',
     notes: ['Zeitsteuerung in eigener Leiste unter dem Kopf, Werkzeuge als Dock unten (Daumenzone).', 'Legende horizontal unter dem Feld. Das Bottom-Sheet überdeckt nur den freien Bereich unter dem Feld; hochziehen vergrößert es, herunterziehen schließt es.', 'Tabs im Sheet: Objekt, Messwerte (Graph, Bilanz, Sensorliste), Szene.'] },
+  { id: 'materialbibliothek', nav: 'Materialbibliothek', title: 'Task_08 – Desktop 1440 × 900, dunkel: Materialbibliothek (Dialog), Bibliotheksmaterial ausgewählt', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop8', running: true, dialog: 'lib', mode: 'interactive',
+    notes: ['Öffnet über „Materialbibliothek öffnen“ im Inspector (Objekt) bzw. am Hintergrund-Material (Szene). Modaler Dialog 760 px über `--scrim`, Fokus bleibt im Dialog, Esc schließt.', 'Suche über deutsche und englische Namen, Kategorie-Dropdown; Liste mit Kennfarbe (Datenwert der Bibliothek, keine UI-Farbe), Name und λ, gruppiert nach Kategorie; eigene Materialien der Szene als eigene Gruppe.', 'Rechts: Stoffwerte mit Einheit, Gültigkeitsbereich und Quelle je Wert (Link). „Zuweisen“ übernimmt das Material in die Szene und weist es dem Teil zu (ein Rückgängig-Schritt); die Simulation läuft weiter.'] },
+  { id: 'eigenes-material', nav: 'Eigenes Material', title: 'Task_08 – Desktop 1440 × 900, hell, Englisch: eigenes Material bearbeiten', w: 1440, h: 900, theme: 'light', lang: 'en', device: 'desktop8', running: true, dialog: 'own', mode: 'interactive',
+    notes: ['Eigene Materialien (Name, λ, ρ, c_p, Phase) werden in der Szene gespeichert; „Als eigenes Material bearbeiten“ kopiert einen Bibliothekseintrag als Vorlage.', 'Eingaben mit Einheit (auch „0,04 W/(m·K)“, „2,7 g/cm³“); ungültige Werte zeigen den Fehlerzustand des Eingabefelds. Löschen nur, wenn kein Teil das Material nutzt.'] },
+  { id: 'szene-raender', nav: 'Szene: Ränder', title: 'Task_08 – Desktop 1440 × 900, dunkel: Inspector-Tab Szene mit Tiefe, Rändern und Einheiten', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop8', running: true, scene: true, mode: 'interactive',
+    notes: ['Feld: Tiefe des 2D-Schnitts (Standard 1 m) mit Erklärung; Hintergrundmaterial als Dropdown.', 'Ränder: je Seite ein Dropdown (Adiabat, Feste Temp., Wärmestrom, Wärmeübergang) mit Wert als Trail; darunter eingerückt die Parameter (T bzw. q bzw. h und T∞).', 'Einheiten (Anzeige, nicht in der Datei): Temperatur °C/K, Leistung W/m oder W (= W/m × Tiefe).'] },
 ];
 const box = document.getElementById('frames');
 document.getElementById('pg-nav').innerHTML = FRAMES.map((f) => `<a href="#${f.id}">${f.nav}</a>`).join('');
 for (const f of FRAMES) {
-  const html = f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
+  const html = f.device === 'desktop8' ? desktop8(f) : f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
   box.insertAdjacentHTML('beforeend', `<section class="pg-frame" id="${f.id}"><h2>${f.title}</h2><ul class="notes">${f.notes.map((x) => `<li>${x}</li>`).join('')}</ul><div class="pg-scaler" data-w="${f.w}" data-h="${f.h}"><div class="pg-device" style="width:${f.w}px;height:${f.h}px">${html}</div></div></section>`);
 }
 document.querySelectorAll('.ed canvas').forEach((c) => {

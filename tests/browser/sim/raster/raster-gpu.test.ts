@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { libraryMaterial } from "../../../../src/core/materials/library";
 import { applyCommand } from "../../../../src/core/scene/commands";
 import exampleText from "../../../../src/core/scene/examples/kupferstab.json?raw";
 import { parseScene } from "../../../../src/core/scene/serialize";
@@ -214,8 +215,8 @@ describe("GPU-Rasterung", () => {
       if (compiled.problem.fixed[p] === 1) expect(Math.abs((T[p] as number) - 343.15)).toBeLessThan(1e-4);
     }
     solver.destroy();
-    // Materialien der Beispielszene sind die Testmaterialien
-    expect(doc.materials.copper?.k).toBe(401);
+    // Materialien der Beispielszene stammen seit Task_08 aus der Bibliothek (vorher Testmaterial 401 W/(m·K))
+    expect(doc.materials.copper?.k).toBe(libraryMaterial("copper")?.k);
     expect(MAT.copper.k).toBe(401);
   });
 });

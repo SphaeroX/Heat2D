@@ -488,7 +488,17 @@ Im Entwurf nicht gezeichnete, für das Bearbeiten nötige Teile; ergänzt im Blo
 - **Eingabefelder mit Kürzel-Präfix** (X, Y, B/W, H) zeigen die Einheit wie im Entwurf im Abschnittskopf („mm“), Felder ohne Präfix im Feld; ab 100 Anzeigeeinheiten ohne Nachkommastelle. Präfix scrubbar.
 - **Statusleiste** zusätzlich „Schritte N“ (Schrittzahl, früher in der Kopfleiste); Zeiger x/y in mm (T unter dem Zeiger folgt mit Task_09/10).
 - **Menü „Bearbeiten“** (Rückgängig, Wiederholen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Löschen mit Kürzeln) und Datei-Menü mit „Neue Szene“, „Beispiel öffnen“.
-- Nicht umgesetzt (offen): Abschnitt „Anzeige“ im Inspector (Inhalt nicht entworfen), Link „Materialbibliothek öffnen“ (Task_08), Ränder/Physik im Szenen-Tab, Kontextmenü bei langem Drücken, Zeitraffer-Auswahl (Task_15).
+- Nicht umgesetzt (offen): Abschnitt „Anzeige“ im Inspector (Inhalt nicht entworfen), Physik-Schalter im Szenen-Tab, Kontextmenü bei langem Drücken, Zeitraffer-Auswahl (Task_15). (Link „Materialbibliothek öffnen“ und Ränder: seit Task_08.)
+
+### Materialbibliothek und Ränder (Task_08, per Delegation)
+
+Ergänzt im Block `Materialbibliothek und Ränder` von [`docs/design/haupt-editor.html`](design/haupt-editor.html) (wörtlich in `src/ui/theme/editor.css`, per Test geprüft), nur aus Tokens; Ansichten „Materialbibliothek“, „Eigenes Material“ (hell, Englisch) und „Szene: Ränder“. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Dialog** `.ed-scrim` (über dem ganzen Editor, `--scrim`, `--z-dialog`) + `.dialog.dialog--wide` (760 × max. 600 px): Kopf mit Titel und Schließen; Werkzeugzeile `.lib-tools` (Suchfeld mit Lupe, Kategorie-Dropdown „Alle Kategorien“ + 9 Kategorien + „Eigene Materialien“); zwei Spalten `.lib-cols`: links `.list.lib-list` mit Gruppenköpfen `.lib-group`, Zeile = Kennfarbe (`.swatch`, Datenwert der Bibliothek), Name, λ als `.meta`; rechts `.lib-detail` mit Name + Kategorie-Badge, λ/ρ/c_p/ε als `.ed-prop`, Gültigkeitsbereich, Quellen je Wert als Links (`.lib-src`), Ghost-Knopf „Als eigenes Material bearbeiten“. Fuß: „Eigenes Material“ links, „Abbrechen“, „Zuweisen“ (primär).
+- **Eigenes Material:** rechte Spalte wird zum Formular (Name, λ, ρ, c_p als Eingabefelder mit Einheit, Phase Fest/Fluid als Segmented, „Übernehmen“, „Löschen“ nur wenn unbenutzt, Hinweis „wird in der Szene gespeichert“).
+- **Bedienung:** Esc schließt (auch ohne Fokus im Dialog), Klick auf den Scrim schließt, Doppelklick bzw. Enter in Suche/Liste weist zu, Pfeiltasten wechseln die Auswahl. Editor-Kürzel ruhen, solange der Dialog offen ist. Touch-Dichte: Werkzeugzeile und Spalten untereinander, Dialog volle Höhe.
+- **Inspector Objekt:** unter λ/ρ/c_p der Ghost-Knopf „Materialbibliothek öffnen“ wie im Entwurf. Leistung zeigt bei Einheit W den Hinweis „gesamt bei d Tiefe (2D-Schnitt)“.
+- **Inspector Szene:** Feld zusätzlich „Tiefe“ (m, Standard 1 m) mit Hilfetext zur 2D-Annahme und „Hintergrund“ (Dropdown + Bibliotheks-Icon-Knopf); Abschnitt „Ränder“: Umgebungstemp. (setzt die Anfangstemperatur der Szene und zieht Ränder mit, die auf der alten Umgebung standen) und je Seite (Oben, Unten, Links, Rechts) ein Dropdown Adiabat / Feste Temp. / Wärmestrom / Wärmeübergang mit Wert als Trail, darunter eingerückt `.bnd-params` (T bzw. q bzw. h und T∞); Abschnitt „Einheiten“: Segmented Temperatur °C/K und Leistung W/m oder W (Einstellung im Browser, nicht in der Szene). Der Physik-Abschnitt des Entwurfs bleibt bis Task_14/16 weg.
 
 ### Touch-Gesten (Tablet)
 

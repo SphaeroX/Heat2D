@@ -202,16 +202,12 @@ function shape(v: unknown, path: string, materials: Record<string, Material>, id
  * @throws SceneValidationError mit Pfad (Präfix `path`) und Grund
  */
 export function decodeScene(v: unknown, path = "scene"): SceneDocument {
-  const o = obj(v, path, [
-    "name",
-    "domain",
-    "grid",
-    "initialTemperature",
-    "background",
-    "boundary",
-    "materials",
-    "shapes",
-  ]);
+  const o = obj(
+    v,
+    path,
+    ["name", "domain", "grid", "initialTemperature", "background", "boundary", "materials", "shapes"],
+    ["depth"],
+  );
   const dp = join(path, "domain");
   const d = obj(field(o, "domain", path), dp, ["width", "height"]);
   const gp = join(path, "grid");
@@ -237,7 +233,7 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
   if (!Array.isArray(rawShapes)) fail(sp, "muss eine Liste sein");
   const ids = new Set<string>();
   const shapes = (rawShapes as unknown[]).map((s, i) => shape(s, `${sp}[${i}]`, materials, ids));
-  return {
+  const doc: SceneDocument = {
     name: str(o, "name", path),
     domain: { width: num(d, "width", dp, "positive"), height: num(d, "height", dp, "positive") },
     grid: { nx: intIn(g, "nx", gp, 1, MAX_CELLS_PER_AXIS), ny: intIn(g, "ny", gp, 1, MAX_CELLS_PER_AXIS) },
@@ -247,4 +243,6 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     materials,
     shapes,
   };
+  if (o.depth !== undefined) doc.depth = num(o, "depth", path, "positive");
+  return doc;
 }

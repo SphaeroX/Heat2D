@@ -17,7 +17,7 @@
     "domain": { "width": 0.5, "height": 0.5 },
     "grid": { "nx": 256, "ny": 256 },
     "initialTemperature": 293.15,
-    "background": { "material": "pvc" },
+    "background": { "material": "pvc-u" },
     "boundary": {
       "west": { "type": "robin", "h": 10, "Tinf": 293.15 },
       "east": { "type": "robin", "h": 10, "Tinf": 293.15 },
@@ -25,10 +25,16 @@
       "north": { "type": "robin", "h": 10, "Tinf": 293.15 }
     },
     "materials": {
-      "pvc": { "name": "PVC", "k": 0.17, "rho": 1380, "cp": 900, "phase": "solid" },
-      "copper": { "name": "Kupfer", "k": 401, "rho": 8960, "cp": 385, "phase": "solid" },
-      "aluminium": { "name": "Aluminium", "k": 237, "rho": 2702, "cp": 903, "phase": "solid" },
-      "steel": { "name": "Edelstahl (AISI 304)", "k": 14.9, "rho": 7900, "cp": 477, "phase": "solid" }
+      "pvc-u": { "name": "PVC-U (hart)", "k": 0.2, "rho": 1450, "cp": 1098, "phase": "solid" },
+      "copper": { "name": "Kupfer (rein, Cu-OFE)", "k": 394, "rho": 8940, "cp": 394, "phase": "solid" },
+      "aluminium": { "name": "Aluminium (rein)", "k": 237, "rho": 2700, "cp": 897, "phase": "solid" },
+      "stainless-304": {
+        "name": "Edelstahl AISI 304 (1.4301)",
+        "k": 16.2,
+        "rho": 8000,
+        "cp": 500,
+        "phase": "solid"
+      }
     },
     "shapes": [
       {
@@ -60,7 +66,7 @@
         "name": "Stahlkeil",
         "geometry": { "kind": "polygon", "points": [[-0.05, -0.04], [0.05, -0.04], [0, 0.05]] },
         "transform": { "x": 0.35, "y": 0.38, "rotation": 0.2 },
-        "material": "steel",
+        "material": "stainless-304",
         "role": { "kind": "none" }
       }
     ]

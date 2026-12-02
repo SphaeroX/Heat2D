@@ -19,8 +19,8 @@
 ## Best Practices (projektspezifisch)
 
 - Kein Energy2D-Quelltext und keine Energy2D-Beispieldateien übernehmen (Lizenz ungeklärt).
-- Stoffwerte nur mit Quellenangabe in die Materialbibliothek.
-- Dateiformat-Änderungen erhöhen die Formatversion und bekommen eine Migration plus Test.
+- Stoffwerte nur mit Quellenangabe in die Materialbibliothek (`src/core/materials/materials.json`, je Wert `refs.<größe>` mit Quelle, Fundstelle, Originalangabe); danach `docs/materials.md` neu erzeugen (`HEAT2D_WRITE_DOCS=1 npx vitest run tests/unit/core/materials/materials-doc.test.ts`). Keine Normtabellen kopieren.
+- Dateiformat-Änderungen, die alte Dateien ungültig machen oder Bedeutungen ändern, erhöhen die Formatversion und bekommen eine Migration plus Test. Ein rein optionales neues Feld mit Standardwert (z. B. `scene.depth`, Task_08) bleibt in derselben Version (alte Dateien behalten ihre Bedeutung).
 
 ## Git
 

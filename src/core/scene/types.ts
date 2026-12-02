@@ -68,6 +68,11 @@ export interface SceneDocument {
   domain: { width: number; height: number };
   /** Zellen in x und y */
   grid: { nx: number; ny: number };
+  /**
+   * Tiefe des 2D-Schnitts senkrecht zur Ebene, m (> 0, optional; fehlt sie, gilt 1 m). Rechnung und
+   * Datei bleiben je Meter Tiefe (W/m); die Tiefe rechnet nur Anzeigen in W bzw. J um.
+   */
+  depth?: number;
   /** Anfangstemperatur der Szene (Hintergrund und Formen ohne eigene), zugleich Bezugstemperatur, K */
   initialTemperature: number;
   /** Material, das alle nicht von Formen bedeckten Teile füllt */
@@ -76,4 +81,12 @@ export interface SceneDocument {
   materials: Record<string, Material>;
   /** Zeichenreihenfolge: spätere Formen liegen oben und verdecken frühere */
   shapes: Shape[];
+}
+
+/** Standardtiefe des 2D-Schnitts, m. */
+export const DEFAULT_DEPTH = 1;
+
+/** Tiefe der Szene in m (Standard 1 m). */
+export function sceneDepth(doc: Pick<SceneDocument, "depth">): number {
+  return doc.depth ?? DEFAULT_DEPTH;
 }
