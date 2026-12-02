@@ -13,6 +13,7 @@ Nutzer zeichnen Rechtecke, Ellipsen und Polygone direkt im Simulationsfeld, wäh
 
 - **Voraussetzung:** Task_06 archiviert.
 - **Relevantes Vorwissen:** Dokumentmodell und Kommandos aus Task_06; Haupt-Editor-Entwurf aus Task_02 (`docs/design/haupt-editor.html`; Werkzeugleiste mit Kürzeln, Auswahl-Box mit acht Griffen, Inspector-Inhalte Objekt/Szene und Touch-Gesten stehen in `docs/design.md`, Abschnitt "Haupt-Editor"). Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+- **Aus dem Durchstich (Task_03):** Die Editor-Hülle steht (`src/ui/App.svelte`, `src/ui/components/`), aber nur im Desktop-Grid; die Breakpoints `compact`, `tablet-landscape`, `tablet-portrait` (Klassen `.ed--tablet-l`/`.ed--tablet-p` liegen schon in `src/ui/theme/editor.css`) sind hier umzusetzen. Werkzeuge, Menüs, Rückgängig, Modus und Ansicht-Schalter sind als `disabled` vorhanden. Die Kopfleiste zeigt bis jetzt die Zahl der Teilschritte statt der simulierten Zeit; Auflösung und „Teilschritte je Bild“ im Inspector-Tab „Szene“ sind native `<select class="select">` – auf die Design-Komponente (`.select` + `.menu`) umstellen. Texte nur über `src/ui/i18n/` (Schlüssel in `de.ts`), Zahlen über `src/ui/i18n/format.ts`. Komponenten im Browser-Test mit `mount` aus `svelte` testen (Beispiel `tests/browser/ui/app.test.ts`).
 
 ## Umfang
 

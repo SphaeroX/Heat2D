@@ -14,13 +14,13 @@ Heat2D ist ein interaktiver 2D-Sandkasten für Wärmeleitung, Konvektion und Wä
 
 ## Aktueller Status
 
-Stand: 2026-12-02 – Design-Tasks Task_01 und Task_02 erledigt (Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus). Nächster Task: Task_03.
+Stand: 2026-12-02 – Task_01 bis Task_03 erledigt (Design-Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus). Durchstich steht: App startet, WebGPU-Kernel und Render-Pass laufen, GPU-Tests auf echter GPU und SwiftShader. Nächster Task: Task_04.
 
 | Task | Titel | Status |
 |---|---|---|
 | 01 | Design-System festlegen (Abnahme) | erledigt |
 | 02 | Haupt-Editor entwerfen (Abnahme) | erledigt |
-| 03 | Durchstich: WebGPU-Gerüst | offen |
+| 03 | Durchstich: WebGPU-Gerüst | erledigt |
 | 04 | f64-Referenzlöser Wärmeleitung (Research) | offen |
 | 05 | GPU-Wärmeleitung mit RKL2 (Research) | offen |
 | 06 | Szenenmodell und Rasterung | offen |
@@ -65,11 +65,21 @@ Globale Informationen, Architekturentscheidungen und Wissen, das für das gesamt
 - **[Task_01] Design-Dateien statt Claude-Artefakt:** Design liegt als eigenständige HTML-Dateien unter `docs/design/` im Repo (versioniert, offline). Erweiterungen des Designs (neue Ansichten vor Task_08/18/21 usw.) dort ergänzen und `docs/design.md` synchron halten.
 - **[Task_02] Editor-Aufteilung:** Kopfleiste (Zeit, Stationär lösen, Modus, Ampel) immer sichtbar; Werkzeuge links, Inspector rechts (Tabs Objekt/Szene), Sensoren + Graph + Energiebilanz unten, Statusleiste mit Gitter, Δt, Schritte/s, GPU/CPU. Tablet: Rail bzw. Bottom-Sheet und Dock. Neue Ansichten (Materialbibliothek, Konsole, Export, Galerie) vor ihrem Task in `docs/design/` ergänzen.
 
+- **[Task_03] Code-Struktur und Einstieg:** `src/main.ts` → `src/ui/App.svelte`; Schichten `src/sim/` (GPU-Kontext, Felder, WGSL), `src/render/` (Farbskalen, Render-Pass), `src/ui/` (Svelte, i18n, Theme, rAF-Laufzeit). Übersicht in `docs/architecture.md`, „Code-Struktur“.
+- **[Task_03] Buffer-Layout (Entscheidung):** Felder als f32-**Storage-Buffer**, nicht Texturen; zeilenweise `j·nx + i`, ohne Halo, `j = 0` unten; Ping-Pong-Paar mit zwei festen Bind-Gruppen; ein Compute-Pass mit einem Dispatch je Teilschritt; Render-Pass liest den Storage-Buffer direkt. Grund: freie Indizierung, Reduktionen und weitere Felder im selben Schema; Texturfilter braucht der Löser nicht.
+- **[Task_03] Geräteverlust:** `createGpuContext` (`src/sim/gpu/gpu-context.ts`) fragt nach `device.lost` neu Adapter + Device an und ruft `onRestored(device)`; jede GPU-Komponente baut ihre Ressourcen dort neu (Muster: `src/ui/sim-runtime.ts`). Der Simulationszustand geht dabei verloren.
+- **[Task_03] Zentrale Tokens und i18n:** `src/ui/theme/tokens.css` ist die einzige Datei mit UI-Gestaltungswerten (wörtlich aus `docs/design.md`, per Test geprüft); `components.css`/`editor.css` sind wörtliche Design-Kopien; Feldfarbskalen in `src/render/colormap.ts`. Texte über `src/ui/i18n/` (Schlüssel in `de.ts`, Test erzwingt gleiche Schlüssel in `en.ts`), Zahlen über `format.ts` (DE `71,4 °C`, `2 380` mit U+202F).
+- **[Task_03] Teilschrittraten (Platzhalter-Kernel, naiv explizit):** RTX 4080 Laptop GPU (`nvidia / lovelace`, Dawn/D3D12), 1000 Teilschritte je Übermittlung: **256² ≈ 446 000/s, 512² ≈ 279 000/s, 1024² ≈ 106 000/s**; bei 100 je Übermittlung 114 000 / 113 000 / 84 000/s (dispatch-gebunden, ~2 µs je Dispatch). In der App gilt Schritte/s ≤ Teilschritte je Bild × 60. SwiftShader (Software): 3 900 / 1 070 / 290/s. Tabelle und Messmethode: `docs/architecture.md`, „Messwerte Teilschrittrate“. Die Werte sind eine Obergrenze (zwei 4-MB-Buffer im L2-Cache); echte Löser liegen darunter.
+
 ## Auffälligkeiten & Details
 
 Dinge, die global noch zu beachten sind: Besonderheiten, bekannte Einschränkungen, kleinere Details. Wird laufend ergänzt.
 
 - **[Roadmap] GPU-Tests:** Headless Chrome deaktiviert die GPU standardmäßig und fällt auf Software-Renderer zurück; GPU-Tests müssen das berücksichtigen (Software-Adapter in CI, gelegentliche Läufe auf echter Hardware).
+- **[Task_03] GPU-Test-Setup (funktionierende Konfiguration):** Playwright-Headless-Shell (Chromium 159). Windows-Standard = **echte GPU** mit `--enable-unsafe-webgpu --ignore-gpu-blocklist --use-angle=d3d11 --disable-dawn-features=use_dxc` (ohne `use_dxc`-Abschaltung scheitert `requestDevice`, weil der Shell `dxcompiler.dll` fehlt). `HEAT2D_WEBGPU=swiftshader` (und Nicht-Windows) = **Software-Adapter** mit `--use-webgpu-adapter=swiftshader --use-angle=swiftshader` (ohne das zweite Flag Geräteverlust beim Canvas). Beide Modi sind grün. Im Hardware-Testmodus fehlt `shader-f16` (FXC). Details: `docs/testing.md`.
+- **[Task_03] Biome + Svelte:** Biome 2 sieht Nutzung im Svelte-Markup nicht → Override in `biome.json` (unused-Regeln für `*.svelte` aus); `npm run check` prüft dort. Die Design-CSS-Dateien in `src/ui/theme/` sind vom Formatter ausgenommen.
+- **[Task_03] Node-Skripte unter Git-Bash:** Pfade nie als `/c/Users/...` an Node übergeben (wird zu `C:\c\Users\...`); Windows-Pfade `C:/Users/...` nutzen.
+- **[Task_03] Offene Punkte zur Durchsicht durch den Nutzer:** Editor-Hülle nur im Desktop-Layout (Tablet folgt in Task_07); Zeitanzeige zeigt vorläufig Teilschritte statt simulierter Zeit; Inspector-Auswahlfelder sind native Selects. Alle Entscheidungen dieses Tasks per Delegation getroffen.
 - **[Roadmap] Readback ist asynchron** (`mapAsync`); Sensorwerte laufen ein bis drei Bilder nach. Nie pro Teilschritt zurücklesen.
 - **[Roadmap] Geräteverlust** (device lost) muss überall behandelt werden: Ressourcen neu erzeugen.
 - **[Roadmap] Ungeprüfte Sollwerte:** Geometrie und Materialdaten der ISO-10211-Fälle, de-Vahl-Davis-Geschwindigkeitsmaxima und Gray/Giorgini-Grenzen stammen nur aus dem Gedächtnis der Rechercheure und sind in den Research-Schritten an Primärquellen zu prüfen.

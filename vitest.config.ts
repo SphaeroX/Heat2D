@@ -2,6 +2,19 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+// WebGPU-Adapter für den Browser-Test (Details: docs/testing.md, Abschnitt "GPU-Tests").
+// - Standard unter Windows: echte GPU (Dawn/D3D12) über `--use-angle=d3d11`. Ohne diesen Schalter
+//   liefert die Playwright-Headless-Shell nur den Software-Adapter SwiftShader. Die Headless-Shell
+//   bringt kein dxcompiler.dll mit; `--disable-dawn-features=use_dxc` lässt Dawn den FXC-Compiler
+//   (d3dcompiler_47.dll aus Windows) nutzen, sonst scheitert requestDevice.
+// - HEAT2D_WEBGPU=swiftshader erzwingt den Software-Adapter (wie in CI ohne GPU). ANGLE muss dann
+//   ebenfalls SwiftShader nutzen, sonst geht das Device beim ersten Canvas-Frame verloren.
+// - Andere Plattformen: vorerst Software-Adapter (Hardware-Konfiguration dort noch nicht erprobt).
+const SOFTWARE_ARGS = ["--use-webgpu-adapter=swiftshader", "--use-angle=swiftshader"];
+const HARDWARE_WIN_ARGS = ["--use-angle=d3d11", "--disable-dawn-features=use_dxc"];
+const forceSoftware = process.env.HEAT2D_WEBGPU === "swiftshader";
+const adapterArgs = !forceSoftware && process.platform === "win32" ? HARDWARE_WIN_ARGS : SOFTWARE_ARGS;
+
 // Zwei Projekte:
 // - unit:    Node, für Kern, Referenzlöser und alles ohne DOM/GPU (tests/unit)
 // - browser: echtes Chromium über Playwright mit WebGPU, für GPU- und Komponententests (tests/browser)
@@ -27,7 +40,7 @@ export default defineConfig({
             headless: true,
             provider: playwright({
               launchOptions: {
-                args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--ignore-gpu-blocklist"],
+                args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", ...adapterArgs],
               },
             }),
             instances: [{ browser: "chromium" }],

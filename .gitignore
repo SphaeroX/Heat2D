@@ -13,6 +13,7 @@ blob-report/
 tests/**/__screenshots__/*-actual.png
 tests/**/__screenshots__/*-diff.png
 .vitest-attachments/
+.vitest/
 
 # Tauri / Rust (ab Task_22)
 src-tauri/target/

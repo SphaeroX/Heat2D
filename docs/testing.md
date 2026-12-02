@@ -37,6 +37,34 @@ npm run test:e2e                           # Playwright-E2E
 2. `npm run lint` und `npm run check` ohne Fehler.
 3. Kein bestehender Test wurde geändert, gelöscht oder abgeschwächt (außer ausdrücklich beauftragt).
 
+## GPU-Tests: Browser-Konfiguration (Stand Task_03)
+
+Der Browser-Test läuft in der **Playwright-Headless-Shell** (`chromium_headless_shell`, Chromium 159, installiert mit `npx playwright install chromium`). Die Flags stehen in `vitest.config.ts`:
+
+| Modus | Auswahl | Chromium-Flags | Adapter |
+|---|---|---|---|
+| Hardware (Standard unter Windows) | – | `--enable-unsafe-webgpu --ignore-gpu-blocklist --use-angle=d3d11 --disable-dawn-features=use_dxc` | echte GPU über Dawn/D3D12 (Entwicklungsrechner: `nvidia / lovelace`) |
+| Software | `HEAT2D_WEBGPU=swiftshader` (und Standard auf Nicht-Windows) | `--enable-unsafe-webgpu --ignore-gpu-blocklist --use-webgpu-adapter=swiftshader --use-angle=swiftshader` | SwiftShader (`google / swiftshader`, `isFallbackAdapter = true`) |
+
+Stolpersteine (erprobt am 2026-12-02):
+
+- `navigator.gpu` gibt es nur im sicheren Kontext; auf `about:blank` fehlt es. Vitest liefert über `http://localhost` aus, das passt.
+- Ohne `--use-angle=d3d11` liefert die Headless-Shell nur SwiftShader, auch mit `--enable-features=Vulkan`.
+- Die Headless-Shell bringt **kein `dxcompiler.dll`** mit; `requestDevice` scheitert dann mit „DynamicLib.Open: dxcompiler.dll Windows Error: 87“. `--disable-dawn-features=use_dxc` schaltet Dawn auf den FXC-Compiler (`d3dcompiler_47.dll` aus Windows). Folge: **`shader-f16` ist in diesem Testmodus nicht verfügbar** (braucht DXC); in einem normalen Chrome/Edge meldet derselbe Adapter `shader-f16`.
+- Im Software-Modus muss ANGLE ebenfalls SwiftShader nutzen (`--use-angle=swiftshader`), sonst geht das Device beim ersten Canvas-Frame verloren („A valid external Instance reference no longer exists“). Reine Compute-Tests laufen auch ohne.
+- Der volle Chromium-Kanal (`channel: "chromium"`) ließ sich in der Agenten-Umgebung nicht starten (`spawn UNKNOWN`); die Headless-Shell genügt.
+- Konsolenausgaben (z. B. Messwerte) zeigt Vitest nur mit `--silent=false`.
+
+Befehle:
+
+```bash
+npm run test:browser                                     # Hardware-Adapter (Windows)
+HEAT2D_WEBGPU=swiftshader npm run test:browser           # Software-Adapter (wie CI ohne GPU)
+npx vitest run --project browser tests/browser/sim/gpu/step-rate.bench.test.ts --silent=false   # Teilschrittraten ausgeben
+```
+
+Beide Modi müssen grün sein. Ein fehlender Adapter ist ein Fehler, kein Skip.
+
 ## Harte Regeln
 
 - Bei fehlschlagendem Test wird die Implementierung korrigiert, nicht der Test.
@@ -49,6 +77,7 @@ npm run test:e2e                           # Playwright-E2E
 - Namensschema: `<modul>.test.ts`, gespiegelt zur Struktur unter `src/`.
 - Langsame Benchmark-Tests (Konvektion, Zylinder) tragen `bench` im Dateinamen (`*.bench.test.ts`) und laufen in `npm test` mit.
 - GPU-Tests: Headless-Chromium kann auf einen Software-Adapter fallen. Tests prüfen `navigator.gpu` und melden einen fehlenden Adapter als Fehler, nicht als Skip – ausgenommen ausdrücklich gekennzeichnete Fallback-Tests.
+- Gemeinsame Helfer für GPU-Tests: `tests/browser/helpers/gpu.ts` (`requireDevice()` wirft ohne Adapter; `referenceSteps()` ist die f64-Referenz des Platzhalter-Kernels aus Task_03; `sum64()` paarweise Summe).
 - Toleranzen für f32-GPU vs. f64-Referenz stehen im jeweiligen Test mit Begründung.
 
 ---

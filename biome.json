@@ -2,7 +2,18 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!reports", "!research_notes", "!Roadmap", "!docs", "!dist", "!src-tauri/target"]
+    "includes": [
+      "**",
+      "!reports",
+      "!research_notes",
+      "!Roadmap",
+      "!docs",
+      "!dist",
+      "!src-tauri/target",
+      "!src/ui/theme/tokens.css",
+      "!src/ui/theme/components.css",
+      "!src/ui/theme/editor.css"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -17,5 +28,16 @@
     "enabled": true,
     "rules": { "preset": "recommended" }
   },
+  "overrides": [
+    {
+      "includes": ["**/*.svelte"],
+      "linter": {
+        "rules": {
+          "style": { "useConst": "off", "useImportType": "off" },
+          "correctness": { "noUnusedVariables": "off", "noUnusedImports": "off" }
+        }
+      }
+    }
+  ],
   "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
 }

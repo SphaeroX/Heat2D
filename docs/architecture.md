@@ -27,6 +27,45 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
+## Code-Struktur (Stand Task_03)
+
+| Pfad | Inhalt |
+|---|---|
+| `index.html`, `src/main.ts` | Einstieg: lädt Token-/Komponenten-CSS und mountet `src/ui/App.svelte`. |
+| `src/sim/initial.ts` | Anfangsbedingungen (heißer Fleck), rein. |
+| `src/sim/gpu/detect.ts` | WebGPU-Erkennung → `unsupported` / `no-adapter` / `error` / `ok` + `AdapterSummary` (Features `shader-f16`, `timestamp-query`, Limits). Navigator wird übergeben (testbar ohne DOM). |
+| `src/sim/gpu/gpu-context.ts` | Adapter + Device, Geräteverlust: `onLost`/`onRestored`, Neuaufbau mit Wiederholversuchen; `dispose()` ohne Neuaufbau. |
+| `src/sim/gpu/diffusion-field.ts` + `diffusion.wgsl` | **Platzhalter** (bis Task_05): Ping-Pong-Feld + expliziter 5-Punkt-Kernel. |
+| `src/sim/gpu/step-rate.ts` | Messung der Teilschrittrate. |
+| `src/render/colormap.ts` | Farbskalen-Stützstellen (aus `docs/design.md`) und 256er-LUT. |
+| `src/render/field-renderer.ts` + `field.wgsl` | Render-Pass: liest den Feld-Storage-Buffer direkt, LUT als 256×1-Textur. |
+| `src/ui/sim-runtime.ts` | rAF-Schleife: Teilschritte je Bild + Rendern in einem Command-Buffer, neue Arbeit erst nach `onSubmittedWorkDone`; Schritte/s-Messung; Neuaufbau nach Geräteverlust. |
+| `src/ui/App.svelte`, `src/ui/components/` | Editor-Hülle (Desktop-Grid), Kopfleiste, Werkzeuge, Inspector, unteres Panel, Statusleiste. |
+| `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
+| `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
+
+## GPU-Datenlayout (Entscheidung Task_03)
+
+- Felder liegen in **Storage-Buffern** (`array<f32>`), nicht in Texturen: beliebige Indizierung, `read_write` ohne Format-Einschränkungen, später Reduktionen und weitere Felder (Flächenanteile, Koeffizienten) im selben Schema; Texturen brächten nur Filter-Hardware, die der Löser nicht braucht.
+- Layout zeilenweise, Index `j·nx + i`, **ohne Halo-Zellen**; `j = 0` ist die untere Zeile (y nach oben). Randbedingungen im Kernel (Platzhalter: Index klemmen = Nullfluss).
+- Zustand als **Ping-Pong-Paar** mit zwei vorgefertigten Bind-Gruppen; ein Compute-Pass mit einem Dispatch je Teilschritt (Dispatches im selben Pass sind in WebGPU geordnet und sichtbar). Workgroup 16 × 16.
+- Der Render-Pass liest den aktuellen Buffer direkt (`var<storage, read>` im Fragment-Shader), ohne Kopie.
+
+## Messwerte Teilschrittrate (Task_03, Platzhalter-Kernel)
+
+Entwicklungsrechner: Intel Core i9-13900HX, **NVIDIA GeForce RTX 4080 Laptop GPU** (Treiber 32.0.16.2140), Windows 11, Chromium 159 Headless-Shell, Adapter `nvidia / lovelace` über Dawn/D3D12 (FXC). Gemessen mit `tests/browser/sim/gpu/step-rate.bench.test.ts` (Wanduhr bis `onSubmittedWorkDone`, je 1,5 s), Stand 2026-12-02:
+
+| Gitter | 100 Teilschritte/Übermittlung | 1000 Teilschritte/Übermittlung | Zell-Updates/s (1000) |
+|---|---|---|---|
+| 256² | 114 000 /s | 446 000 /s | 29 G |
+| 512² | 113 000 /s | 279 000 /s | 73 G |
+| 1024² | 84 000 /s | 106 000 /s | 111 G |
+
+- Bei 100 Teilschritten je Übermittlung sind 256² und 512² **übermittlungs- bzw. dispatch-gebunden**; ab 1000 skaliert es mit der Zellzahl. Die Zellraten bei 1024² liegen über der DRAM-Bandbreite, weil zwei 4-MB-Buffer in den L2-Cache der GPU passen – echte Löser (mehr Felder, mehr Arbeit je Zelle) werden deutlich niedriger liegen.
+- In der App (rAF, 60 Bilder/s) gilt: Schritte/s ≤ Teilschritte je Bild × 60. Gemessen in der App mit 5000 Teilschritten je Bild: 256² ≈ 150 000 /s, 512² ≈ 150 000 /s, 1024² ≈ 84 000 /s.
+- Software-Adapter SwiftShader (gleicher Rechner, `HEAT2D_WEBGPU=swiftshader`): 256² ≈ 3 900 /s, 512² ≈ 1 070 /s, 1024² ≈ 290 /s (≈ 0,3 G Zell-Updates/s).
+- Schwankung zwischen Läufen ca. ±10 %; die Zahlen sind Größenordnungen, keine Sollwerte.
+
 ## Umgebung
 
 - Node ≥ 24 (entwickelt mit Node 26), Paketmanager ausschließlich npm (`package-lock.json` wird versioniert).

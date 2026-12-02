@@ -1,0 +1,162 @@
+/*
+ * Zentrale Design-Token-Datei (Task_03). Quelle: docs/design.md, Abschnitt "CSS-Block" (wörtlich übernommen).
+ * Einzige Stelle im Code mit UI-Gestaltungswerten. Änderungen zuerst im Design (docs/design/) und docs/design.md.
+ * Von Biome ausgenommen (biome.json), damit die Datei mit dem Design-Block identisch bleibt.
+ */
+/* === HEAT2D TOKENS (generiert, identisch in beiden Design-Dateien und docs/design.md) === */
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+  --lh-xs: 16px;
+  --lh-sm: 16px;
+  --lh-md: 18px;
+  --lh-lg: 20px;
+  --lh-xl: 24px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 999px;
+  --control-h: 28px;
+  --control-h-sm: 24px;
+  --touch-target: 44px;
+  --touch-gap: 8px;
+  --hit-min: 24px;
+  --tool-size: 36px;
+  --icon-size: 16px;
+  --icon-stroke: 1.5;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --dur-fast: 80ms;
+  --dur-base: 160ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --z-overlay: 10;
+  --z-panel: 20;
+  --z-popover: 40;
+  --z-toast: 50;
+  --z-dialog: 60;
+  --z-tooltip: 70;
+}
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0F1115;
+  --bg-canvas: #0A0C0F;
+  --bg-panel: #181B20;
+  --bg-raised: #20242B;
+  --bg-sunken: #121418;
+  --bg-hover: #272C34;
+  --bg-active: #303641;
+  --bg-selected: #1C2D48;
+  --border-subtle: #2A2F37;
+  --border-control: #6C7481;
+  --text-primary: #E7E9EC;
+  --text-secondary: #AAB1BC;
+  --text-muted: #9AA2AE;
+  --text-disabled: #5B626C;
+  --text-on-accent: #FFFFFF;
+  --accent: #2F6FE0;
+  --accent-hover: #2B66D2;
+  --accent-active: #2559B8;
+  --accent-text: #7DB0FF;
+  --focus-ring: #8AB8FF;
+  --ok: #4CC38A;
+  --ok-subtle: #15301F;
+  --warn: #E8B043;
+  --warn-subtle: #33280F;
+  --error: #FF6B63;
+  --error-subtle: #3A1A19;
+  --series-1: #6CB6FF;
+  --series-2: #F5A35C;
+  --series-3: #C69CF5;
+  --series-4: #4FD1B5;
+  --series-5: #F07FA9;
+  --series-6: #D8D26A;
+  --overlay-ink: #FFFFFF;
+  --overlay-halo: #000000;
+  --overlay-chip: #0F1115;
+  --overlay-chip-text: #E7E9EC;
+  --scrim: rgba(5, 7, 10, 0.62);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 6px 16px rgba(0, 0, 0, 0.50);
+  --shadow-3: 0 18px 48px rgba(0, 0, 0, 0.60);
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #E6E8EC;
+  --bg-canvas: #D3D7DD;
+  --bg-panel: #F5F6F8;
+  --bg-raised: #FFFFFF;
+  --bg-sunken: #FFFFFF;
+  --bg-hover: #EBEDF1;
+  --bg-active: #DFE3E9;
+  --bg-selected: #DCE8FD;
+  --border-subtle: #D9DCE2;
+  --border-control: #848C98;
+  --text-primary: #1A1E24;
+  --text-secondary: #48505B;
+  --text-muted: #59616D;
+  --text-disabled: #A2A8B1;
+  --text-on-accent: #FFFFFF;
+  --accent: #2160D4;
+  --accent-hover: #1B55C0;
+  --accent-active: #174AA8;
+  --accent-text: #1D56C0;
+  --focus-ring: #2160D4;
+  --ok: #17744A;
+  --ok-subtle: #DDF3E6;
+  --warn: #895808;
+  --warn-subtle: #FBEFD6;
+  --error: #B82A24;
+  --error-subtle: #FBE1DF;
+  --series-1: #1F6FD1;
+  --series-2: #B0560D;
+  --series-3: #7D4BC4;
+  --series-4: #0B7A66;
+  --series-5: #C23A72;
+  --series-6: #7A7414;
+  --overlay-ink: #FFFFFF;
+  --overlay-halo: #000000;
+  --overlay-chip: #0F1115;
+  --overlay-chip-text: #E7E9EC;
+  --scrim: rgba(20, 24, 30, 0.38);
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.10);
+  --shadow-2: 0 6px 16px rgba(16, 24, 40, 0.14);
+  --shadow-3: 0 18px 48px rgba(16, 24, 40, 0.22);
+}
+[data-density="touch"] {
+  --control-h: 44px;
+  --control-h-sm: 36px;
+  --tool-size: 48px;
+  --icon-size: 20px;
+  --fs-sm: 13px;
+  --lh-sm: 18px;
+}
+@media (pointer: coarse) {
+  :root:not([data-density="mouse"]) {
+    --control-h: 44px;
+    --control-h-sm: 36px;
+    --tool-size: 48px;
+    --icon-size: 20px;
+    --fs-sm: 13px;
+    --lh-sm: 18px;
+  }
+}
+/* === ENDE TOKENS === */

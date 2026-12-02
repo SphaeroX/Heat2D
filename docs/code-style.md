@@ -11,8 +11,10 @@
 
 - Physikalische Größen intern immer in SI-Basiseinheiten (m, s, K, W, kg, J). Umrechnung nur an der UI-Grenze über das Einheitenmodul.
 - Variablen mit physikalischer Bedeutung tragen die Einheit im Doc-Kommentar, wenn sie nicht offensichtlich ist (`/** W/(m·K) */ k`).
-- Keine Gestaltungswerte (Farben, Abstände, Schriftgrößen) im Code außerhalb der zentralen Token-Datei.
-- Alle sichtbaren Texte über i18n-Schlüssel, nie fest im Markup.
+- Keine Gestaltungswerte (Farben, Abstände, Schriftgrößen) im Code außerhalb der zentralen Token-Datei `src/ui/theme/tokens.css`. Feldfarbskalen (Stützstellen) liegen in `src/render/colormap.ts` – sie sind Feld-, keine UI-Farben. `components.css` und `editor.css` sind wörtliche Kopien der Design-Blöcke und referenzieren nur Tokens; Komponenten-`<style>`-Blöcke nutzen nur `var(--…)`.
+- Die drei Design-CSS-Dateien in `src/ui/theme/` sind von Biome ausgenommen (`biome.json`), damit sie mit dem Design identisch bleiben. Für `*.svelte` sind `noUnusedVariables`, `noUnusedImports`, `useConst` und `useImportType` abgeschaltet (Biome sieht die Nutzung im Markup nicht); `npm run check` (svelte-check) prüft dort.
+- Svelte 5: In `$effect` Werte vor optionalen Aufrufen lesen (`const n = x; obj?.f(n)`), sonst wird die Abhängigkeit bei `obj == null` nicht verfolgt.
+- Alle sichtbaren Texte über i18n-Schlüssel, nie fest im Markup (`src/ui/i18n/de.ts` ist die Schlüsselreferenz, `en.ts` muss alle Schlüssel enthalten). Zahlen nur über `formatNumber`/`formatInteger`/`formatQuantity` (`src/ui/i18n/format.ts`): DE Dezimalkomma und U+202F als Tausendertrenner, EN Punkt/Komma, U+00A0 zwischen Zahl und Einheit, echtes Minuszeichen.
 - WGSL: ein Kernel pro Datei oder klar getrennte Entry-Points; Workgroup-Größe als Konstante oben in der Datei.
 
 ## Empfehlung
