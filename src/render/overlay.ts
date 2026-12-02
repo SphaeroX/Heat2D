@@ -7,7 +7,7 @@ import faceFlux from "../sim/gpu/face-flux.wgsl?raw";
 import type { SensorSource } from "../sim/gpu/sensor-probe";
 import renderCode from "./overlay.wgsl?raw";
 import computeCode from "./overlay-compute.wgsl?raw";
-import { ARROW_DECADES, ARROW_TARGET_PX, type ArrowMode, arrowSpacingCells } from "./scale";
+import { ARROW_DECADES, type ArrowMode, type ArrowWindow, arrowMaxCssPx, arrowWindow } from "./scale";
 
 /** Eingänge aus dem Leitungslöser (gleich der Sensorquelle). */
 export type OverlaySource = SensorSource;
@@ -79,7 +79,7 @@ export class FieldOverlay {
   private groups = new Map<GPUBuffer, { c: GPUBindGroup; r: GPUBindGroup }>();
   private groupKey: readonly GPUBuffer[] = [];
   /** aktueller Pfeilausschnitt */
-  private grid = { s: 1, a0: 0, b0: 0, na: 0, nb: 0 };
+  private grid: ArrowWindow = { s: 1, a0: 0, b0: 0, na: 0, nb: 0 };
   private destroyed = false;
 
   constructor(device: GPUDevice, format: GPUTextureFormat) {
@@ -207,34 +207,14 @@ export class FieldOverlay {
     const v = this.view;
     const src = this.src;
     if (!v || !src) return 0;
-    const cellCss = v.field.w / v.dpr / src.nx;
-    return Math.min(0.9 * this.grid.s * cellCss, 2 * ARROW_TARGET_PX);
+    return arrowMaxCssPx(v, src.nx, this.grid.s);
   }
 
   /** sichtbaren Pfeilausschnitt aus Ansicht und Gitter bestimmen */
   private updateGrid(): void {
     const v = this.view;
     const src = this.src;
-    if (!v || !src || !(v.field.w > 0) || !(v.field.h > 0)) {
-      this.grid = { s: 1, a0: 0, b0: 0, na: 0, nb: 0 };
-      return;
-    }
-    const { nx, ny } = src;
-    const cellX = v.field.w / nx;
-    const cellY = v.field.h / ny;
-    const s = arrowSpacingCells(cellX / v.dpr);
-    // sichtbare Zellbereiche (x nach rechts, y nach oben)
-    const x0 = Math.max(0, -v.field.x / cellX);
-    const x1 = Math.min(nx, (v.width - v.field.x) / cellX);
-    const y0 = Math.max(0, ny - (v.height - v.field.y) / cellY);
-    const y1 = Math.min(ny, ny + v.field.y / cellY);
-    const lastA = Math.ceil(nx / s);
-    const lastB = Math.ceil(ny / s);
-    const a0 = Math.max(0, Math.floor(x0 / s - 0.5));
-    const b0 = Math.max(0, Math.floor(y0 / s - 0.5));
-    const a1 = Math.min(lastA, Math.ceil(x1 / s + 0.5));
-    const b1 = Math.min(lastB, Math.ceil(y1 / s + 0.5));
-    this.grid = { s, a0, b0, na: Math.max(0, a1 - a0), nb: Math.max(0, b1 - b0) };
+    this.grid = v && src ? arrowWindow(v, src.nx, src.ny) : { s: 1, a0: 0, b0: 0, na: 0, nb: 0 };
   }
 
   private bindGroups(src: OverlaySource): { c: GPUBindGroup; r: GPUBindGroup } {

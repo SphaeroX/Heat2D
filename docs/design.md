@@ -461,7 +461,7 @@ Smartphones sind kein Ziel für v1.0; unter 700 px Breite greift `tablet-portrai
 | Legende | vertikal rechts neben dem Feld, Höhe ≈ 0,9 × Feldhöhe | vertikal rechts | horizontal unter dem Feld, 420 px |
 | Inspector | 300 px rechts, volle Höhe zwischen Kopf- und Statusleiste; Tabs Objekt / Szene; Fuß mit „Löschen“ | Rail 72 px (Eigenschaften, Messwerte, Ansicht); Eigenschaften öffnen als Sheet 320 px von rechts | Bottom-Sheet 470 px über dem Dock, Griff oben, Tabs Objekt / Messwerte / Szene, zweispaltig |
 | Sensoren, Graph, Energiebilanz | unteres Panel 212 px unter dem Feld, Spalten 248 px / 1fr / 288 px | Leiste 76 px: Sparkline 260 px, aktuelle Werte, Bilanzfehler, Aufklappen; rechts GPU + Schritte/s | im Sheet-Tab „Messwerte“ |
-| Statusleiste | 24 px: GPU/CPU-Badge, Gitter, Δx, Δt, Schritte/s, Echtzeitfaktor; rechts Zeigerposition + T unter dem Zeiger, Genauigkeit (f32) | in der unteren Leiste rechts (GPU, Schritte/s, Gitter) | im Menü „Mehr“ → Info |
+| Statusleiste | 24 px: GPU/CPU-Badge (CPU-Modus: `badge--warn` mit Tooltip, Task_12), Gitter, Δx, Δt, Schritte/s, Echtzeitfaktor; rechts Zeigerposition + T unter dem Zeiger, Genauigkeit (f32, im CPU-Modus f64) | in der unteren Leiste rechts (GPU, Schritte/s, Gitter) | im Menü „Mehr“ → Info |
 
 ### Inspector-Inhalte
 
@@ -543,6 +543,16 @@ Ergänzt im Block `Stationär lösen und Modi` von [`docs/design/haupt-editor.ht
 - **Stationär lösen** (Knopf in der Zeitsteuerung, Tablet hoch in der Zeitleiste; Kürzel Strg+Enter): Während des Lösens wird der Knopf zu `.btn.steady-run` „Abbrechen“ mit Fortschritt in Prozent (Tabellenziffern, aus der logarithmischen Abnahme des Fehlermaßes bis zur Toleranz) und einem 2-px-Balken `.steady-bar` in `--accent` an der Unterkante; die Simulation pausiert solange, Szenenänderungen werden danach übernommen. Abbrechen lässt das Feld unverändert. Bei 1024² dauert das Lösen typischerweise < 0,1 s, der Laufzustand ist dann nur kurz sichtbar.
 - **Ergebnis:** Toast `.toast--ok` „Stationärer Zustand erreicht“ mit „Residuum 8,2 · 10⁻⁶ nach 14 Zyklen (31 ms)“ (verschwindet nach 6 s), bei Nicht-Konvergenz oder unlösbarem Problem (adiabat ohne feste Temperatur) `.toast--error` mit Grund. Die simulierte Zeit läuft weiter, die Energiebilanz beginnt neu (die Anzeige hält bis zur nächsten Diagnose den letzten Wert).
 - **Ampel-Toast:** im Modus Interaktiv mit Aktion „Zu „Genau“ wechseln“ (`.btn.btn--sm` in `.t-action`), wie im Entwurf „Englisch, Warnung“.
+
+### CPU-Modus (Task_12, per Delegation)
+
+Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (Desktop dunkel, laufende Simulation); **keine neue Komponente und kein neues CSS** – nur vorhandene Bausteine und Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Hinweis statt Meldungskarte:** Ohne nutzbares WebGPU (oder mit `?backend=cpu`) entfällt die Karte `.ed-hint` in der Feldmitte; stattdessen erscheint beim Start ein Toast `.toast` (Standard-Akzent-Rand, Icon `cpu`) unten rechts im Canvas-Bereich (`.ed-toasts`, gemeinsam mit Ampel-, Ergebnis- und Fehler-Toasts übereinander): Titel = Grund („WebGPU ist nicht verfügbar“, „Keine passende Grafikkarte gefunden“, „Die GPU konnte nicht gestartet werden“ bzw. „CPU-Modus“ bei manueller Wahl), Text = Erklärung, Gittergrenze („höchstens 256 Zellen je Seite“) und – falls nötig – „Die Szene wurde von 256 × 256 auf 128 × 128 Zellen heruntergerechnet.“; schließbar.
+- **Statusleiste:** Badge `badge--warn` „CPU-Modus (kein WebGPU)“ bzw. „CPU-Modus“ (manuell) mit Erklärung als Tooltip (`title`), rechts „Genauigkeit f64“ statt „f32“. Tablet quer: Badge „CPU“ (`badge--warn`) in der unteren Leiste.
+- **Feld und Overlays:** gleiche Farbskalen, Legende, Isothermen und Pfeile (Canvas 2D, Kern `--overlay-ink` 0,85 über Halo `--overlay-halo` 0,55 wie im WebGPU-Pfad); Isothermen enden am äußersten Zellmittelpunkt (halbe Zelle Rand).
+- **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
+- **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
 ### Touch-Gesten (Tablet)
 

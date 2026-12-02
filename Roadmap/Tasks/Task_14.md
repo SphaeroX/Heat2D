@@ -18,6 +18,8 @@ Temperatur- und Strömungsfeld sind über Boussinesq-Auftrieb gekoppelt; die Wä
 - **Aus dem Szenenmodell (Task_06):** Leitung in Teilzellen nutzt Halbzellen-Leitfähigkeiten (`ConductionProblem.kHalf`, Laminat-Regel; `docs/research/Task_06-szenenmodell-rasterung.md`); für die konjugierte Kopplung Fest/Fluid an schrägen Wänden dieselbe Regel verwenden, damit der Wandwiderstand konsistent bleibt. Fluid-Volumen- und Flächenanteile kommen aus derselben Rasterung (`F.SOLID`, `F.OPEN_W`, `F.OPEN_S`).
 - **Aus Task_11:** Leitung kann implizit (Rückwärts-Euler + MGPCG, `setTimeStep(dt, "implicit")`, `encodeSteps` kodiert alles ohne Readback, festes Iterationsbudget je Schritt `implicitIterations` mit Einfrieren nach Konvergenz) – im Operator-Splitting für den Diffusionsschritt über das ganze Bildintervall nutzbar. Modus „Genau“ (`src/sim/modes.ts`) bedeutet bisher: Teilschritt 4·Δt_pos, Löser-Toleranz 1e-6, strengere Ampel; für Konvektion die CFL-Grenze je Modus dort ergänzen.
 
+- **Aus Task_12 (CPU-Modus):** Der CPU-Modus (`CpuEngine` im Worker, nur Leitung) muss mit eingeschalteter Konvektion entweder mitrechnen (f64-Referenz, Gitter ≤ 256) oder Konvektion sichtbar deaktivieren (Hinweis wie im CPU-Toast). `Runtime`-Schnittstelle (`src/ui/runtime.ts`) für beide Laufzeiten erweitern; `RuntimeStats.backend` zeigt das Rechenwerk.
+
 ## Umfang
 
 **Gehört dazu:**

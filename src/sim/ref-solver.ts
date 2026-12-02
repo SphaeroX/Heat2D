@@ -62,6 +62,14 @@ export class RefHeatSolver implements HeatSolver {
   get stepCount(): number {
     return this._steps;
   }
+  /** Koeffizienten des aktuellen Problems (CPU-Modus: Sensoren, Pfeile; nicht verändern). */
+  get coefficients(): Coefficients {
+    return this.c;
+  }
+  /** Aktuelles Temperaturfeld in K ohne Kopie (CPU-Modus; nicht verändern). */
+  get field(): Float64Array {
+    return this.T;
+  }
 
   private applyFixed(): void {
     const { fixed, fixedT } = this.c;
@@ -144,13 +152,20 @@ export class RefHeatSolver implements HeatSolver {
     const tol = opts.tol ?? this.tol;
     const ms = () => performance.now() - t0;
     if (opts.signal?.aborted) return { converged: false, cancelled: true, iterations: 0, eta: 1, ms: ms() };
+    let r0: number | undefined;
     try {
       const r = solveSteady(this.c, {
         tol,
         multigrid: {},
         initial: this.T,
         maxIterations: opts.maxIterations ?? 200,
-        onIteration: () => undefined,
+        // Fortschritt je Iteration aus der Abnahme des rekursiven Residuums (Start = 1)
+        onIteration: (_it, rn) => {
+          if (!opts.onProgress) return;
+          r0 ??= rn;
+          const eta = r0 > 0 ? rn / r0 : 0;
+          opts.onProgress(Math.min(0.99, steadyProgress(eta, tol)), eta);
+        },
       });
       this.T = r.T;
       this.applyFixed();

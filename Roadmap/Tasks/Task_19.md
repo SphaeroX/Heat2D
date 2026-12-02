@@ -16,6 +16,8 @@ Heat2D stellt seine Kommando-API als MCP-Server bereit, sodass KI-Modelle (z. B.
 
 - **Aus Task_11:** „Auf den stationären Zustand warten“ = `SimRuntime.solveSteady()` (liefert `SteadyResult` mit `converged`, `iterations`, `eta`, `ms`; `SingularProblemError` bei adiabaten Szenen ohne feste Temperatur) – kein Warten auf Gleichgewicht durch Zeitschritte nötig.
 
+- **Aus Task_12 (CPU-Modus):** Der MCP-Server soll auch im CPU-Modus funktionieren (z. B. Linux ohne WebGPU): Laufzeit nur über `Runtime`, Gittergrenze 256 (geladene Szenen werden auf 128 heruntergerechnet) in der Werkzeugbeschreibung nennen; `solveSteady` gibt es in beiden Laufzeiten.
+
 ## Umfang
 
 **Gehört dazu:**

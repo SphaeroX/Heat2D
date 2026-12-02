@@ -811,6 +811,7 @@ const L = {
     s1: 'T1 Chip-Oberseite', s2: 'T2 Rippenspitze', s3: 'T3 Luft oben', s4: 'Q1 Wand rechts',
     noSensors: 'Noch keine Sensoren', noSensorsHint: 'Mit S einen Sensor ins Feld setzen.', noGraph: 'Hier erscheint der Verlauf, sobald ein Sensor misst.', noBalance: 'Startet mit der Simulation.',
     grid: 'Gitter', dt: 'Δt', sps: 'Schritte/s', rt: 'Echtzeit', gpu: 'GPU (WebGPU)', cursor: 'Zeiger',
+    cpuBadge: 'CPU-Modus (kein WebGPU)', cpuTitle: 'WebGPU ist nicht verfügbar', cpuText: 'Dieser Browser unterstützt WebGPU nicht oder es ist abgeschaltet. Heat2D rechnet deshalb im CPU-Modus (f64-Referenzlöser in einem Web Worker). Im CPU-Modus hat das Gitter höchstens 256 Zellen je Seite. Die Szene wurde von 256 × 256 auf 128 × 128 Zellen heruntergerechnet.',
     emptyTitle: 'Zeichne den ersten Körper', emptyText: 'Das Feld steht auf Umgebungstemperatur. Wähle Rechteck, Ellipse oder Polygon und ziehe im Feld. Die Simulation startet, sobald du auf Start tippst.',
     emptyDraw: 'Rechteck zeichnen', emptyExample: 'Beispiel öffnen', amb: 'Umgebung 20,0 °C',
     field: 'Feld', width: 'Breite', height: 'Höhe', gridRes: 'Auflösung', ambient: 'Umgebungstemp.', bounds: 'Ränder', top: 'Oben', bottom: 'Unten', left: 'Links', right: 'Rechts',
@@ -831,6 +832,7 @@ const L = {
     s1: 'T1 Chip top', s2: 'T2 Fin tip', s3: 'T3 Air above', s4: 'Q1 Right wall',
     noSensors: 'No sensors yet', noSensorsHint: 'Press S to place a sensor.', noGraph: 'The history appears once a sensor measures.', noBalance: 'Starts with the simulation.',
     grid: 'Grid', dt: 'Δt', sps: 'steps/s', rt: 'Real time', gpu: 'GPU (WebGPU)', cursor: 'Pointer',
+    cpuBadge: 'CPU mode (no WebGPU)', cpuTitle: 'WebGPU is not available', cpuText: 'This browser does not support WebGPU or it is disabled. Heat2D therefore runs in CPU mode (f64 reference solver in a web worker). In CPU mode the grid has at most 256 cells per side. The scene was reduced from 256 × 256 to 128 × 128 cells.',
     emptyTitle: 'Draw the first body', emptyText: 'The field is at ambient temperature. Pick rectangle, ellipse or polygon and drag in the field. The simulation starts when you press Run.',
     emptyDraw: 'Draw rectangle', emptyExample: 'Open example', amb: 'Ambient 20.0 °C',
     field: 'Field', width: 'Width', height: 'Height', gridRes: 'Resolution', ambient: 'Ambient temp.', bounds: 'Boundaries', top: 'Top', bottom: 'Bottom', left: 'Left', right: 'Right',
@@ -972,15 +974,15 @@ function balance(t, f) {
 function statusbar(t, f) {
   const lg = f.lang;
   return `<footer class="statusbar" style="grid-area:status">
-    <span class="item"><span class="badge badge--ok" style="height:18px"><span class="dot"></span>${t.gpu}</span></span>
-    <span class="item">${t.grid} <span class="num">512 × 256</span></span>
+    <span class="item"><span class="badge ${f.cpu ? 'badge--warn' : 'badge--ok'}" style="height:18px"${f.cpu ? ` title="${t.cpuText}"` : ''}><span class="dot"></span>${f.cpu ? t.cpuBadge : t.gpu}</span></span>
+    <span class="item">${t.grid} <span class="num">${f.cpu ? '128 × 128' : '512 × 256'}</span></span>
     <span class="item">Δx <span class="num">${n(lg, 0.47, 2)} mm</span></span>
     <span class="item">${t.dt} <span class="num">${f.empty ? '–' : n(lg, 4, 1) + ' ms'}</span></span>
     <span class="item"><span class="num">${f.running ? n(lg, 2380, 0) : '–'}</span> ${t.sps}</span>
     <span class="item">${t.rt} <span class="num">${f.running ? '× 96' : '–'}</span></span>
     <span class="spacer"></span>
     <span class="item">${t.cursor} <span class="num">x ${n(lg, 112.4)} mm</span> <span class="num">y ${n(lg, 41)} mm</span> <span class="num">T ${f.empty ? n(lg, 20) : n(lg, 58.3)} °C</span></span>
-    <span class="item">f32</span>
+    <span class="item">${f.cpu ? 'f64' : 'f32'}</span>
   </footer>`;
 }
 // Task_11: „Stationär lösen“ – läuft: Abbrechen-Knopf mit Fortschritt (Prozent + 2-px-Balken in --accent)
@@ -1014,6 +1016,7 @@ function desktop(f) {
         ${f.empty ? `<div class="ed-hint" style="left:calc(50% - 36px)"><h3>${t.emptyTitle}</h3><p>${t.emptyText}</p><div class="ds-row"><button class="btn btn--primary" type="button">${ic('rect')}${t.emptyDraw}<span class="kbd" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.5)">R</span></button><button class="btn" type="button">${t.emptyExample}</button></div></div>` : ''}
         ${f.warn ? `<div class="ed-toasts"><div class="toast toast--warn" role="status"><span>${ic('warn')}</span><div class="t-body"><span class="t-title">${t.warnTitle}</span><span class="t-text">${t.warnText}</span><span style="margin-top:4px"><button class="btn btn--sm" type="button">${t.warnBtn}</button></span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
         ${f.steadyToast ? `<div class="ed-toasts"><div class="toast toast--ok" role="status"><span>${ic('check')}</span><div class="t-body"><span class="t-title">${t.steadyDone}</span><span class="t-text">${t.steadyText}</span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
+        ${f.cpu ? `<div class="ed-toasts"><div class="toast" role="status"><span>${ic('cpu')}</span><div class="t-body"><span class="t-title">${t.cpuTitle}</span><span class="t-text">${t.cpuText}</span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
       </div>
     </section>
     <aside class="ed-insp panel">
@@ -1344,6 +1347,8 @@ const FRAMES = [
     notes: ['Farbskalen: Inferno (Standard), Viridis, Cividis (farbfehlsichtig), Wärmebild (Iron); kein Jet/Turbo. Der Mini-Verlauf zeigt die Skala.', 'Bereich fest (Schloss in der Legende): Werte außerhalb werden auf die Endfarben geklemmt. Pfeile linear: Länge proportional zum Betrag, Referenzpfeil = volle Länge.'] },
   { id: 'stationaer', nav: 'Stationär lösen', title: 'Task_11 – Desktop 1440 × 900, dunkel: Modus Genau, „Stationär lösen“ läuft (Fortschritt, Abbrechen), Ergebnis-Toast', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: false, selected: true, mode: 'accurate', steadyRun: true, steadyToast: true,
     notes: ['„Stationär lösen“ (Strg+Enter): während des Lösens wird der Knopf zu „Abbrechen“ mit Fortschritt in Prozent (Tabellenziffern) und einem 2-px-Balken in `--accent` an der Unterkante (`.btn.steady-run`, `.steady-bar`); die Simulation pausiert solange. Abbrechen lässt das Feld unverändert.', 'Fertig: Toast „Stationärer Zustand erreicht“ (`.toast--ok`) mit Rückwärtsfehler, Iterationen und Dauer; nicht konvergiert oder unlösbar (adiabat ohne feste Temperatur): `.toast--error` mit Grund. Hier sind Laufzustand und Ergebnis-Toast gleichzeitig gezeigt (nur Entwurf).', 'Modus Interaktiv/Genau (Segmented in der Kopfleiste): Genau = kleinerer Zeitschritt (4·Δt_pos statt 27·Δt_pos), Löser-Toleranz 10⁻⁵ statt 10⁻⁴, strengere Ampelschwellen (Tabelle in docs/design.md). Der Warn-Toast der Ampel bietet im Modus Interaktiv „Zu „Genau“ wechseln“ (Aktion in `.t-action`).'] },
+  { id: 'cpu-modus', nav: 'CPU-Modus', title: 'Task_12 – Desktop 1440 × 900, dunkel: CPU-Modus ohne WebGPU, Hinweis-Toast, Statusleiste', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive', cpu: true,
+    notes: ['Ohne WebGPU (oder mit dem Adresszusatz `?backend=cpu`) rechnet Heat2D mit dem f64-Referenzlöser einsträngig in einem Web Worker; Feld und Overlays werden mit Canvas 2D gezeichnet (gleiche Farbskalen, Isothermen, Pfeile). Keine Meldungskarte mehr in der Feldmitte.', 'Beim Start erscheint ein Hinweis-Toast (`.toast`, Akzent-Rand, Icon `cpu`) mit dem Grund (kein WebGPU, kein Adapter, Fehler, manuell gewählt), der Gittergrenze (höchstens 256 Zellen je Seite) und – falls nötig – der Herunterrechnung der Szene (geladene Szenen höchstens 128 Zellen je Seite). Er lässt sich schließen.', 'Statusleiste: Badge `badge--warn` „CPU-Modus (kein WebGPU)“ (bei manueller Wahl „CPU-Modus“) mit Erklärung als Tooltip, Gitter und Schritte/s wie gewohnt, rechts „Genauigkeit f64“. Auflösung im Inspector nur 32…256.'] },
 ];
 const box = document.getElementById('frames');
 document.getElementById('pg-nav').innerHTML = FRAMES.map((f) => `<a href="#${f.id}">${f.nav}</a>`).join('');

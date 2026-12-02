@@ -19,6 +19,8 @@ Szenen lassen sich ohne Server per Link teilen (komprimiert im URL-Fragment) und
 - **Aus Task_09 (CSV):** Der CSV-Export der Sensoren existiert (`src/sim/sensors/csv.ts`, Download `src/ui/download.ts`: Komma, Punkt, Kopf „ID Name (Einheit)“, Anzeigeeinheiten). Sensoren stehen in der Szene (`sensors`, optional) und kommen damit automatisch in Links/Einbettungen; der Verlauf nicht.
 - **Aus Task_10 (Visualisierung):** Isothermen und Pfeile liegen auf einem eigenen Canvas `.ed-overlay-gl` (Viewport-Größe, Bildschirmauflösung, vormultipliziertes Alpha) über dem Feld-Canvas (Gittergröße, per CSS skaliert); ein PNG-Export muss beide zusammensetzen oder – sauberer – offscreen rendern: `FieldRenderer.encode` in eine Textur, dann `FieldOverlay.encode(enc, view, { load: true })` in dieselbe Textur (so arbeitet der Golden-Image-Test `tests/browser/render/overlay-golden.test.ts`; Hilfen zum PNG-Kodieren in `tests/browser/helpers/pixels.ts`). Die Legende ist `src/ui/components/Legend.svelte` (`legendModel` in `src/render/scale.ts` liefert Ticks/Marken/Beschriftung ohne DOM) – für den Export als Canvas-2D-Zeichnung aus demselben Modell nachbauen. Ansichtseinstellungen (Farbskala, Overlays, Bereich) sind lokale Einstellungen, nicht Teil des Links.
 
+- **Aus Task_12 (CPU-Modus):** Im CPU-Modus sind Feld-Canvas (2D, `putImageData` in Gittergröße) und Overlay-Canvas (2D) normale Canvas – PNG-Export dort über `drawImage` beider Canvas statt über eine GPU-Textur. Geteilte Links mit großen Gittern werden im CPU-Modus heruntergerechnet geladen (Hinweis-Toast vorhanden).
+
 ## Umfang
 
 **Gehört dazu:**

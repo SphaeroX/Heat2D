@@ -85,7 +85,7 @@ export const de = {
   "inspector.resolution": "Auflösung",
   "inspector.substeps": "Schritte je Bild (max.)",
   "inspector.sceneInfo":
-    "Szene aus einer JSON-Datei (Format v1). Formen werden auf der GPU mit Teilzellen-Anteilen gerastert; Wärmeleitung mit RKL2-Superschritten.",
+    "Szene aus einer JSON-Datei (Format v1). Formen werden mit Teilzellen-Anteilen gerastert (GPU bzw. CPU-Modus); Wärmeleitung mit RKL2-Superschritten.",
   "inspector.objectEmpty": "Kein Teil ausgewählt",
   "inspector.objectEmptyHint": "Ein Teil im Feld anklicken oder mit R, E, P zeichnen.",
 
@@ -98,7 +98,11 @@ export const de = {
 
   "status.gpu": "GPU (WebGPU)",
   "status.gpuSoftware": "GPU (Software)",
-  "status.noGpu": "Kein WebGPU",
+  "status.noGpu": "CPU-Modus (kein WebGPU)",
+  "status.cpuForced": "CPU-Modus",
+  "status.cpuTitle":
+    "Ohne WebGPU rechnet Heat2D mit dem f64-Referenzlöser einsträngig in einem Web Worker – gleiche Physik wie auf der GPU, aber langsamer.",
+  "status.precisionCpu": "Genauigkeit f64",
   "status.gpuPending": "GPU wird gestartet …",
   "status.grid": "Gitter {n}",
   "status.dt": "Δt {v}",
@@ -109,12 +113,18 @@ export const de = {
 
   "gpu.unsupported.title": "WebGPU ist nicht verfügbar",
   "gpu.unsupported.body":
-    "Dieser Browser unterstützt WebGPU nicht oder es ist abgeschaltet. Bitte eine aktuelle Version von Chrome, Edge oder Firefox verwenden. Ein CPU-Modus folgt in einer späteren Version.",
+    "Dieser Browser unterstützt WebGPU nicht oder es ist abgeschaltet. Heat2D rechnet deshalb im CPU-Modus (f64-Referenzlöser in einem Web Worker). Für große Gitter eine aktuelle Version von Chrome, Edge oder Firefox mit WebGPU verwenden.",
   "gpu.noAdapter.title": "Keine passende Grafikkarte gefunden",
   "gpu.noAdapter.body":
-    "WebGPU ist vorhanden, aber es wurde kein Grafikadapter bereitgestellt. Grafiktreiber aktualisieren oder die Hardwarebeschleunigung im Browser einschalten.",
+    "WebGPU ist vorhanden, aber es wurde kein Grafikadapter bereitgestellt. Heat2D rechnet deshalb im CPU-Modus. Für große Gitter Grafiktreiber aktualisieren oder die Hardwarebeschleunigung im Browser einschalten.",
   "gpu.error.title": "Die GPU konnte nicht gestartet werden",
-  "gpu.error.body": "Fehler beim Einrichten von WebGPU: {message}",
+  "gpu.error.body": "Fehler beim Einrichten von WebGPU: {message}. Heat2D rechnet deshalb im CPU-Modus.",
+  "cpu.forced.title": "CPU-Modus",
+  "cpu.forced.body":
+    "Der CPU-Modus ist über den Adresszusatz ?backend=cpu gewählt: f64-Referenzlöser in einem Web Worker.",
+  "cpu.limit": "Im CPU-Modus hat das Gitter höchstens {max} Zellen je Seite.",
+  "cpu.reduced": "Die Szene wurde von {from} auf {to} Zellen heruntergerechnet.",
+  "sim.errorTitle": "Fehler in der Simulation",
   "gpu.lost.title": "Verbindung zur GPU verloren",
   "gpu.lost.body": "Die GPU-Ressourcen werden neu erzeugt …",
 

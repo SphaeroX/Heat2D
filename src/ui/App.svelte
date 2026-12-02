@@ -15,6 +15,13 @@ import {
   minCellsAcrossBodies,
   summarizeBalance,
 } from "../sim/balance";
+import {
+  CPU_GRID_OPTIONS,
+  CPU_MAX_GRID,
+  cpuGridAllowed,
+  fitGridForCpu,
+  type GridSize,
+} from "../sim/cpu/limits";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
 import { type AccuracyMode, MODES } from "../sim/modes";
@@ -37,6 +44,7 @@ import TimeControls from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
+import { CpuRuntime } from "./cpu-runtime";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
 import { downloadText } from "./download";
 import {
@@ -58,6 +66,7 @@ import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "
 import { formatPercent, formatSensorValue, type MeasureUnits } from "./measure/format";
 import { seriesColor } from "./measure/graph";
 import { loadMode, saveMode } from "./mode-setting";
+import type { Runtime } from "./runtime";
 import { openSceneFile, saveSceneFile, sceneFileName } from "./scene-file";
 import { type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
@@ -80,6 +89,15 @@ interface StorageLike {
   setItem(k: string, v: string): void;
 }
 
+/** Manuelle Umschaltung (Tests, Vergleich): `?backend=cpu` erzwingt den CPU-Modus. */
+function backendFromUrl(): "auto" | "cpu" {
+  try {
+    return new URLSearchParams(globalThis.location?.search ?? "").get("backend") === "cpu" ? "cpu" : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
 function defaultStorage(): StorageLike | null {
   try {
     return globalThis.localStorage ?? null;
@@ -97,6 +115,10 @@ let {
   forceLayout = undefined,
   /** Testhaken: Zugriff auf die Laufzeit (z. B. künstlicher Bilanzfehler) */
   onRuntime = undefined,
+  /** Testhaken: Zugriff auf die Laufzeit des CPU-Modus (Task_12) */
+  onCpuRuntime = undefined,
+  /** Rechenwerk: "auto" = WebGPU, sonst CPU-Modus; "cpu" erzwingt den CPU-Modus (Adresszusatz ?backend=cpu) */
+  backend = backendFromUrl(),
 }: {
   nav?: NavigatorLike | undefined;
   storage?: StorageLike | null;
@@ -104,6 +126,8 @@ let {
   autoplay?: boolean;
   forceLayout?: EditorLayout | undefined;
   onRuntime?: ((rt: SimRuntime | null) => void) | undefined;
+  onCpuRuntime?: ((rt: CpuRuntime | null) => void) | undefined;
+  backend?: "auto" | "cpu";
 } = $props();
 
 const read = (k: string) => {
@@ -184,6 +208,15 @@ history.subscribe((d) => {
 
 let gpu = $state<GpuState>({ kind: "pending" });
 let lost = $state(false);
+/**
+ * CPU-Modus (Task_12): Grund (kein WebGPU, kein Adapter, Fehler, manuell) oder null = WebGPU. Der
+ * Hinweis-Toast erklärt ihn; heruntergerechnete Szenen nennen altes und neues Gitter.
+ */
+let cpu = $state<{ reason: "unsupported" | "no-adapter" | "error" | "forced"; message: string } | null>(null);
+let cpuToastOpen = $state(false);
+let gridNotice = $state<{ from: GridSize; to: GridSize } | null>(null);
+/** Fehler aus der Simulation (CPU-Worker), als Toast */
+let simError = $state<string | null>(null);
 let running = $state(untrack(() => autoplay));
 let stepsPerFrame = $state(10);
 let stats = $state<RuntimeStats>({
@@ -207,10 +240,12 @@ let stats = $state<RuntimeStats>({
   mode: "interactive",
   solver: null,
   steady: null,
+  framesPerSecond: Number.NaN,
+  backend: "gpu",
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let overlayCanvas = $state<HTMLCanvasElement | null>(null);
-let runtime = $state.raw<SimRuntime | null>(null);
+let runtime = $state.raw<Runtime | null>(null);
 let edRoot = $state<HTMLElement | null>(null);
 let rootSize = $state({ w: 1440, h: 900 });
 const layout = $derived<EditorLayout>(forceLayout ?? layoutFor(rootSize.w, rootSize.h, coarse));
@@ -235,15 +270,51 @@ let panel = $state<"props" | "readings" | "view" | null>(null);
 let sheetTab = $state<"object" | "readings" | "scene">("object");
 
 const maxGrid = $derived(
-  gpu.kind === "ok" ? Math.floor(Math.sqrt(gpu.device.limits.maxStorageBufferBindingSize / 16)) : 2048,
+  cpu
+    ? CPU_MAX_GRID
+    : gpu.kind === "ok"
+      ? Math.floor(Math.sqrt(gpu.device.limits.maxStorageBufferBindingSize / 16))
+      : 2048,
 );
 const gridOptions = $derived.by(() => {
-  const base = (GRID_OPTIONS as readonly number[]).filter((n) => n <= maxGrid);
+  const base = cpu
+    ? CPU_GRID_OPTIONS.filter((n) =>
+        cpuGridAllowed({ nx: n, ny: Math.round((n * doc.domain.height) / doc.domain.width) }),
+      )
+    : (GRID_OPTIONS as readonly number[]).filter((n) => n <= maxGrid);
   return base.includes(doc.grid.nx) ? base : [...base, doc.grid.nx].sort((a, b) => a - b);
 });
 
-const message = $derived(gpuMessage(gpu, lost));
-const ready = $derived(gpu.kind === "ok" && !lost);
+// im CPU-Modus ersetzt der Hinweis-Toast die Meldungskarte
+const message = $derived(cpu ? null : gpuMessage(gpu, lost));
+const ready = $derived((gpu.kind === "ok" && !lost) || cpu !== null);
+/** Titel und Text des CPU-Hinweises je Grund */
+const cpuNotice = $derived.by(() => {
+  if (!cpu) return null;
+  const keys =
+    cpu.reason === "forced"
+      ? (["cpu.forced.title", "cpu.forced.body"] as const)
+      : (gpuMessage({ kind: cpu.reason, message: cpu.message } as GpuState, false) ?? [
+          "gpu.unsupported.title",
+          "gpu.unsupported.body",
+        ]);
+  const g = (x: GridSize) => `${formatInteger(x.nx, locale)} × ${formatInteger(x.ny, locale)}`;
+  const parts = [
+    t(keys[1], { message: cpu.message }),
+    t("cpu.limit", { max: formatInteger(CPU_MAX_GRID, locale) }),
+    gridNotice ? t("cpu.reduced", { from: g(gridNotice.from), to: g(gridNotice.to) }) : "",
+  ];
+  return { title: t(keys[0]), text: parts.filter(Boolean).join(" ") };
+});
+/** Szene für das Rechenwerk: im CPU-Modus auf `CPU_LOAD_GRID` heruntergerechnet (mit Hinweis). */
+function fitForBackend(d: SceneDocument): SceneDocument {
+  if (!cpu) return d;
+  const g = fitGridForCpu(d.grid);
+  if (!g) return d;
+  gridNotice = { from: { nx: d.grid.nx, ny: d.grid.ny }, to: g };
+  cpuToastOpen = true;
+  return { ...d, grid: g };
+}
 // Feldvisualisierung: Bereich, Isothermen und Pfeilreferenz aus Einstellung + Feldstatistik
 const colormapOptions = $derived(
   COLORMAP_NAMES.map((c) => ({
@@ -385,6 +456,24 @@ onMount(() => {
   coarseQuery?.addEventListener("change", onCoarse);
   let ctx: GpuContext | null = null;
   let disposed = false;
+  /** CPU-Modus einschalten; die aktuelle Szene wird bei Bedarf heruntergerechnet. */
+  const useCpu = (reason: "unsupported" | "no-adapter" | "error" | "forced", message = "") => {
+    cpu = { reason, message };
+    cpuToastOpen = true;
+    const fitted = fitForBackend(history.doc);
+    if (fitted !== history.doc) {
+      history.reset(fitted);
+      savedDoc = fitted;
+    }
+  };
+  if (untrack(() => backend) === "cpu") {
+    useCpu("forced");
+    return () => {
+      disposed = true;
+      darkQuery?.removeEventListener("change", onScheme);
+      coarseQuery?.removeEventListener("change", onCoarse);
+    };
+  }
   createGpuContext(nav).then((r) => {
     if (disposed) {
       if (r.kind === "ok") r.dispose();
@@ -398,6 +487,9 @@ onMount(() => {
       r.onRestored(() => {
         lost = false;
       });
+    } else {
+      // kein nutzbares WebGPU: CPU-Modus statt Meldungskarte (Task_12)
+      useCpu(r.kind, r.kind === "error" ? r.message : "");
     }
     gpu = r;
   });
@@ -447,6 +539,30 @@ $effect(() => {
   };
   runtime?.setOverlayLayout(l);
 });
+// CPU-Modus: Laufzeit mit Web Worker und Canvas 2D, sobald das Canvas bereit ist (Task_12)
+$effect(() => {
+  const cv = canvas;
+  if (!cpu || !cv) return;
+  const oc = overlayCanvas;
+  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running, overlayCanvas: oc, visual, mode }));
+  const rt = new CpuRuntime(
+    cv,
+    opts,
+    (s) => {
+      stats = s;
+    },
+    (e) => {
+      simError = e.message;
+    },
+  );
+  runtime = rt;
+  untrack(() => onCpuRuntime?.(rt));
+  return () => {
+    rt.destroy();
+    if (runtime === rt) runtime = null;
+    untrack(() => onCpuRuntime?.(null));
+  };
+});
 // Wichtig: Werte vor dem optionalen Aufruf lesen, sonst verfolgt Svelte die Abhängigkeit nicht.
 $effect(() => {
   const d = shown;
@@ -487,7 +603,8 @@ function toggleLocale() {
   locale = locale === "de" ? "en" : "de";
   write(LOCALE_STORAGE_KEY, locale);
 }
-function loadDoc(d: SceneDocument) {
+function loadDoc(loaded: SceneDocument) {
+  const d = fitForBackend(loaded);
   controller.cancel();
   libraryTarget = null;
   preview = null;
@@ -870,6 +987,8 @@ function openProps(id: string | null) {
   data-edit-ms={Number.isFinite(stats.editLatencyMs) ? stats.editLatencyMs.toFixed(1) : undefined}
   data-sensor-lag={Number.isFinite(stats.sensorLagFrames) ? stats.sensorLagFrames : undefined}
   data-sps={Number.isFinite(stats.stepsPerSecond) ? Math.round(stats.stepsPerSecond) : undefined}
+  data-fps={Number.isFinite(stats.framesPerSecond) ? stats.framesPerSecond.toFixed(1) : undefined}
+  data-backend={cpu ? "cpu" : gpu.kind === "ok" ? "gpu" : undefined}
   lang={locale}
   bind:this={edRoot}
 >
@@ -989,8 +1108,33 @@ function openProps(id: string | null) {
           </button>
         </div>
       {/if}
-      {#if accuracyToast && !fileError}
+      {#if !fileError && ((cpuNotice && cpuToastOpen) || simError || accuracyToast || steadyToast)}
         <div class="ed-toasts">
+          {#if cpuNotice && cpuToastOpen}
+            <div class="toast" role="status" data-testid="cpu-toast">
+              <span><Icon name="cpu" /></span>
+              <div class="t-body">
+                <span class="t-title">{cpuNotice.title}</span>
+                <span class="t-text">{cpuNotice.text}</span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} data-testid="cpu-toast-close" onclick={() => (cpuToastOpen = false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
+          {#if simError}
+            <div class="toast toast--error" role="alert" data-testid="sim-error">
+              <span><Icon name="error" /></span>
+              <div class="t-body">
+                <span class="t-title">{t("sim.errorTitle")}</span>
+                <span class="t-text">{simError}</span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (simError = null)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
+          {#if accuracyToast}
           <div class="toast {accuracyToast.level === 'error' ? 'toast--error' : 'toast--warn'}" role="status" data-testid="accuracy-toast">
             <span><Icon name={accuracyToast.level === "error" ? "error" : "warn"} /></span>
             <div class="t-body">
@@ -1008,10 +1152,8 @@ function openProps(id: string | null) {
               <Icon name="close" />
             </button>
           </div>
-        </div>
-      {/if}
-      {#if steadyToast && !fileError}
-        <div class="ed-toasts">
+          {/if}
+          {#if steadyToast}
           <div
             class="toast {steadyToast.level === 'ok' ? 'toast--ok' : 'toast--error'}"
             role={steadyToast.level === "ok" ? "status" : "alert"}
@@ -1027,6 +1169,7 @@ function openProps(id: string | null) {
               <Icon name="close" />
             </button>
           </div>
+          {/if}
         </div>
       {/if}
       {#if message}
@@ -1035,7 +1178,7 @@ function openProps(id: string | null) {
           <p>{t(message[1], { message: gpu.kind === "error" ? gpu.message : "" })}</p>
         </div>
       {/if}
-      {#if gpu.kind === "ok" || gpu.kind === "pending"}
+      {#if gpu.kind === "ok" || gpu.kind === "pending" || cpu}
         <FieldView
           {t}
           {locale}
@@ -1135,6 +1278,8 @@ function openProps(id: string | null) {
       stepCount={stats.stepCount}
       {pointer}
       pointerT={stats.pointerT !== null ? formatSensorValue("thermometer", stats.pointerT, measureUnits, locale) : ""}
+      cpu={cpu ? (cpu.reason === "forced" ? "forced" : "fallback") : null}
+      cpuMaxGrid={CPU_MAX_GRID}
     />
   {:else}
     {#if layout === "tablet-l"}
@@ -1175,7 +1320,7 @@ function openProps(id: string | null) {
         </button>
         <span class="ed-spacer"></span>
         <div class="meta strip-right">
-          <span><span class="badge status-badge {gpu.kind === 'ok' ? (gpu.summary.isFallback ? 'badge--warn' : 'badge--ok') : ''}"><span class="dot"></span>GPU</span></span>
+          <span><span class="badge status-badge {cpu ? 'badge--warn' : gpu.kind === 'ok' ? (gpu.summary.isFallback ? 'badge--warn' : 'badge--ok') : ''}" data-testid="strip-backend" title={cpu ? t("status.cpuTitle") : undefined}><span class="dot"></span>{cpu ? "CPU" : "GPU"}</span></span>
           <span data-testid="step-count"><b>{Number.isFinite(stats.stepsPerSecond) ? formatInteger(stats.stepsPerSecond, locale) : "–"}</b> {t("status.stepsPerSecond", { v: "" }).trim()}, {formatInteger(doc.grid.nx, locale)} × {formatInteger(doc.grid.ny, locale)}</span>
         </div>
       </footer>

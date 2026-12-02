@@ -20,6 +20,8 @@ Eine Galerie mit eigenen Beispielszenen (keine Energy2D-Dateien) zeigt, was Heat
 
 - **Aus Task_11:** ISO 10211 Fall 1 und 2 liegen als Szenen vor (`src/core/scene/examples/iso10211-fall1.json`, `iso10211-fall2.json`, mit Thermometern an den Normpunkten; ISO-Materialien sind normdefiniert, keine Bibliotheksmaterialien – Ausnahme von der Task_08-Regel bewusst). Auswertung (Punkte auf Zellecken/Oberflächen, Wärmestrom) und Sollwerte: `tests/helpers/iso10211.ts`, Definition: Aufarbeitung Task_11, Abschnitt 6. „Stationär lösen“ liefert die Galerieergebnisse in < 0,1 s.
 
+- **Aus Task_12 (CPU-Modus):** Galerieszenen werden im CPU-Modus auf 128 Zellen je Seite heruntergerechnet (ISO 10211 Fall 2 hat 1000²) – Validierungseinträge, die eine Auflösung brauchen, das in der Galerie kennzeichnen bzw. im CPU-Modus als „nicht im CPU-Modus prüfbar“ markieren.
+
 ## Umfang
 
 **Gehört dazu:**

@@ -87,7 +87,7 @@ export const en: Record<MessageKey, string> = {
   "inspector.resolution": "Resolution",
   "inspector.substeps": "Steps per frame (max)",
   "inspector.sceneInfo":
-    "Scene from a JSON file (format v1). Shapes are rasterized on the GPU with sub-cell fractions; conduction with RKL2 super-steps.",
+    "Scene from a JSON file (format v1). Shapes are rasterized with sub-cell fractions (GPU or CPU mode); conduction with RKL2 super-steps.",
   "inspector.objectEmpty": "No part selected",
   "inspector.objectEmptyHint": "Click a part in the field or draw one with R, E, P.",
 
@@ -100,7 +100,11 @@ export const en: Record<MessageKey, string> = {
 
   "status.gpu": "GPU (WebGPU)",
   "status.gpuSoftware": "GPU (software)",
-  "status.noGpu": "No WebGPU",
+  "status.noGpu": "CPU mode (no WebGPU)",
+  "status.cpuForced": "CPU mode",
+  "status.cpuTitle":
+    "Without WebGPU, Heat2D computes with the f64 reference solver in a single web worker – same physics as on the GPU, but slower.",
+  "status.precisionCpu": "Precision f64",
   "status.gpuPending": "Starting GPU …",
   "status.grid": "Grid {n}",
   "status.dt": "Δt {v}",
@@ -111,12 +115,18 @@ export const en: Record<MessageKey, string> = {
 
   "gpu.unsupported.title": "WebGPU is not available",
   "gpu.unsupported.body":
-    "This browser does not support WebGPU or it is disabled. Please use a current version of Chrome, Edge or Firefox. A CPU mode follows in a later version.",
+    "This browser does not support WebGPU or it is disabled. Heat2D therefore runs in CPU mode (f64 reference solver in a web worker). For large grids use a current version of Chrome, Edge or Firefox with WebGPU.",
   "gpu.noAdapter.title": "No suitable graphics adapter found",
   "gpu.noAdapter.body":
-    "WebGPU is present but no graphics adapter was provided. Update the graphics driver or enable hardware acceleration in the browser.",
+    "WebGPU is present but no graphics adapter was provided. Heat2D therefore runs in CPU mode. For large grids update the graphics driver or enable hardware acceleration in the browser.",
   "gpu.error.title": "The GPU could not be started",
-  "gpu.error.body": "Error while setting up WebGPU: {message}",
+  "gpu.error.body": "Error while setting up WebGPU: {message}. Heat2D therefore runs in CPU mode.",
+  "cpu.forced.title": "CPU mode",
+  "cpu.forced.body":
+    "CPU mode was selected with the address suffix ?backend=cpu: f64 reference solver in a web worker.",
+  "cpu.limit": "In CPU mode the grid has at most {max} cells per side.",
+  "cpu.reduced": "The scene was reduced from {from} to {to} cells.",
+  "sim.errorTitle": "Simulation error",
   "gpu.lost.title": "Connection to the GPU lost",
   "gpu.lost.body": "Recreating GPU resources …",
 

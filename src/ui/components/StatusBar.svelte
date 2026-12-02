@@ -18,6 +18,8 @@ let {
   stepCount = 0,
   pointer = null,
   pointerT = "",
+  cpu = null,
+  cpuMaxGrid = 0,
 }: {
   t: Translate;
   locale: Locale;
@@ -35,18 +37,27 @@ let {
   pointer?: [number, number] | null;
   /** Temperatur unter dem Zeiger, formatiert mit Einheit („“ = unbekannt) */
   pointerT?: string;
+  /** CPU-Modus (Task_12): ohne WebGPU als Ersatz bzw. manuell gewählt; null = GPU */
+  cpu?: "fallback" | "forced" | null;
+  /** größtes Gitter im CPU-Modus (Erklärung im Tooltip) */
+  cpuMaxGrid?: number;
 } = $props();
 
 const summary = $derived<AdapterSummary | null>(gpu.kind === "ok" ? gpu.summary : null);
 const badge = $derived(
-  gpu.kind === "pending"
-    ? { cls: "", text: t("status.gpuPending") }
-    : summary
-      ? {
-          cls: summary.isFallback ? "badge--warn" : "badge--ok",
-          text: summary.isFallback ? t("status.gpuSoftware") : t("status.gpu"),
-        }
-      : { cls: "badge--error", text: t("status.noGpu") },
+  cpu
+    ? {
+        cls: "badge--warn",
+        text: cpu === "forced" ? t("status.cpuForced") : t("status.noGpu"),
+      }
+    : gpu.kind === "pending"
+      ? { cls: "", text: t("status.gpuPending") }
+      : summary
+        ? {
+            cls: summary.isFallback ? "badge--warn" : "badge--ok",
+            text: summary.isFallback ? t("status.gpuSoftware") : t("status.gpu"),
+          }
+        : { cls: "badge--error", text: t("status.noGpu") },
 );
 const grid = $derived(`${formatInteger(gridSize, locale)} × ${formatInteger(gridNy, locale)}`);
 const dt = $derived(
@@ -68,7 +79,11 @@ const adapterName = $derived(
 
 <footer class="statusbar ed-status">
   <span class="item">
-    <span class="badge status-badge {badge.cls}" data-testid="gpu-badge"><span class="dot"></span>{badge.text}</span>
+    <span
+      class="badge status-badge {badge.cls}"
+      data-testid="gpu-badge"
+      title={cpu ? `${t("status.cpuTitle")} ${t("cpu.limit", { max: formatInteger(cpuMaxGrid, locale) })}` : undefined}
+    ><span class="dot"></span>{badge.text}</span>
   </span>
   <span class="item">{t("status.grid", { n: grid })}</span>
   <span class="item">{t("status.dx", { v: formatQuantity(dx * 1000, "mm", locale, 2) })}</span>
@@ -87,7 +102,7 @@ const adapterName = $derived(
     </span>
   {/if}
   {#if adapterName}<span class="item" data-testid="adapter">{adapterName}</span>{/if}
-  <span class="item">{t("status.precision")}</span>
+  <span class="item">{cpu ? t("status.precisionCpu") : t("status.precision")}</span>
 </footer>
 
 <style>

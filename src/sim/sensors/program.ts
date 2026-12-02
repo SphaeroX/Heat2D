@@ -98,12 +98,19 @@ function bilinearCells(f: (i: number, j: number) => number, nx: number, ny: numb
 }
 
 /**
- * Wertet das Programm auf dem f64-Feld T (K) aus. Rückgabe je Sensor: Thermometer und Bereichsmittel
- * in K, Wärmestrom in W/m (je Meter Tiefe, positiv in Richtung der Normalen); NaN, wenn nichts im Gebiet liegt.
+ * Wärmestromdichte (W/m²) an beliebigen Punkten (fx, fy) in Zellkoordinaten aus den Flächenflüssen des
+ * Schemas, bilinear wie in `qx_at`/`qy_at` der GPU (`src/sim/gpu/face-flux.wgsl`). Grundlage der
+ * Wärmestromsensoren und der Pfeile im CPU-Modus (Task_12).
  */
-export function evaluateSensorsCpu(prog: SensorProgram, c: Coefficients, T: ArrayLike<number>): Float64Array {
+export function fluxSampler(
+  c: Coefficients,
+  T: ArrayLike<number>,
+): {
+  qxAt: (fx: number, fy: number) => number;
+  qyAt: (fx: number, fy: number) => number;
+  cellT: (i: number, j: number) => number;
+} {
   const { nx, ny, dx, dy } = c.grid;
-  const out = new Float64Array(prog.count);
   const cellT = (i: number, j: number) => T[j * nx + i] as number;
   const qb = (side: "west" | "east" | "south" | "north", s: number, p: number) => {
     const sc = c.sides[side];
@@ -148,6 +155,17 @@ export function evaluateSensorsCpu(prog: SensorProgram, c: Coefficients, T: Arra
       ty,
     );
   };
+  return { qxAt, qyAt, cellT };
+}
+
+/**
+ * Wertet das Programm auf dem f64-Feld T (K) aus. Rückgabe je Sensor: Thermometer und Bereichsmittel
+ * in K, Wärmestrom in W/m (je Meter Tiefe, positiv in Richtung der Normalen); NaN, wenn nichts im Gebiet liegt.
+ */
+export function evaluateSensorsCpu(prog: SensorProgram, c: Coefficients, T: ArrayLike<number>): Float64Array {
+  const { nx, ny } = c.grid;
+  const out = new Float64Array(prog.count);
+  const { qxAt, qyAt, cellT } = fluxSampler(c, T);
   for (let k = 0; k < prog.count; k++) {
     const o = k * SENSOR_PARAMS;
     const p = prog.params;

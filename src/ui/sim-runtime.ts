@@ -15,6 +15,7 @@ import { SensorLog } from "../sim/sensors/log";
 import { compileSensors, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
+import type { Backend, Runtime } from "./runtime";
 import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
 
 export interface RuntimeStats {
@@ -55,6 +56,10 @@ export interface RuntimeStats {
   solver: MgStats | null;
   /** „Stationär lösen“ läuft: Fortschritt 0…1 und aktueller Rückwärtsfehler (sonst null) */
   steady: { progress: number; eta: number } | null;
+  /** sichtbare Bilder mit neuem Zustand je Sekunde im laufenden Betrieb (NaN ohne Messung), Task_12 */
+  framesPerSecond: number;
+  /** Rechenwerk: WebGPU oder CPU-Modus (Task_12) */
+  backend: Backend;
 }
 
 /** Lage des Overlay-Canvas und des Felds darin, CSS-Pixel (y nach unten). */
@@ -86,7 +91,8 @@ const STATS_INTERVAL_MS = 500;
  * Schritte je Bild folgen dem Frame-Budget (höchstens der eingestellte Wert). Kein Readback je Schritt:
  * nur eine asynchrone Energiediagnose je Statistikintervall. Nach Geräteverlust Neuaufbau.
  */
-export class SimRuntime {
+export class SimRuntime implements Runtime {
+  readonly backend = "gpu" as const;
   private ctx: GpuContext;
   private canvas: HTMLCanvasElement;
   private format: GPUTextureFormat;
@@ -108,6 +114,8 @@ export class SimRuntime {
   private busy = false;
   private dirty = true;
   private winSteps = 0;
+  private winFrames = 0;
+  private fps = Number.NaN;
   private winStart = 0;
   private sps = Number.NaN;
   private rtf = Number.NaN;
@@ -460,9 +468,11 @@ export class SimRuntime {
 
   private resetWindow(): void {
     this.winSteps = 0;
+    this.winFrames = 0;
     this.winStart = performance.now();
     this.winSim = this.simTime;
     this.sps = Number.NaN;
+    this.fps = Number.NaN;
     this.rtf = Number.NaN;
   }
 
@@ -494,6 +504,8 @@ export class SimRuntime {
       mode: this.modeCfg.mode,
       solver: s?.latestSolverStats() ?? null,
       steady: this.steadyState,
+      framesPerSecond: this.fps,
+      backend: "gpu",
     });
   }
 
@@ -538,8 +550,11 @@ export class SimRuntime {
       if (steps > 0)
         this.stepsPerFrame = adaptStepsPerFrame(steps, now - t0, FRAME_BUDGET_MS, this.maxStepsPerFrame);
       this.winSteps += steps;
+      if (steps > 0) this.winFrames++;
       if (now - this.winStart >= STATS_INTERVAL_MS) {
         this.sps = this.running ? (this.winSteps * 1000) / (now - this.winStart) : Number.NaN;
+        this.fps = this.running ? (this.winFrames * 1000) / (now - this.winStart) : Number.NaN;
+        this.winFrames = 0;
         this.rtf = this.running ? ((this.simTime - this.winSim) * 1000) / (now - this.winStart) : Number.NaN;
         this.winSteps = 0;
         this.winStart = now;

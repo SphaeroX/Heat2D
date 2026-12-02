@@ -19,6 +19,8 @@ Alle Editor- und Simulationsaktionen sind als dokumentierte, typisierte Kommando
 - **Aus Task_08:** Material zuweisen ist ein Kommando (`assignLibraryMaterial` in `src/ui/editor/materials.ts` erzeugt `batch[setMaterial, updateShape|updateScene]`); Szenentiefe `updateScene.changes.depth` (optional, `null` entfernt). Für Parameter mit Einheiten den Parser `src/core/units/units.ts` verwenden (DE/EN-Schreibweise, z. B. „0,04 W/(m·K)“, „20 °C“).
 - **Aus Task_09 (Sensoren):** Kommandos `addSensor`/`updateSensor`/`deleteSensor` (reine Daten mit Inversen) und die Sensortypen sind fertig; Abfragen: letzte Werte über `RuntimeStats.sensors`, Verlauf über `SimRuntime.log` (`SensorLog`), CSV über `sensorCsv`, Bilanz/Ampel über `summarizeBalance`/`accuracyVerdict`. Sensoränderungen setzen weder Rasterung noch Bilanz zurück (`physicsUnchanged`).
 
+- **Aus Task_12 (CPU-Modus):** Die Kommando-API muss beide Laufzeiten bedienen – nur über die Schnittstelle `Runtime` (`src/ui/runtime.ts`) und `RuntimeStats` (neu `backend`, `framesPerSecond`) gehen, nie direkt auf `SimRuntime`/GPU-Objekte. Abfrage „Rechenwerk“ (gpu/cpu) und die CPU-Gittergrenze (`src/sim/cpu/limits.ts`) anbieten.
+
 ## Umfang
 
 **Gehört dazu:**

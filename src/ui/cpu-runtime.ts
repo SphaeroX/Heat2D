@@ -1,0 +1,486 @@
+import { sceneSensors } from "../core/scene/sensors";
+import type { SceneDocument } from "../core/scene/types";
+import { buildLut, COLORMAPS, type ColormapName } from "../render/colormap";
+import { drawOverlay2d, fieldToRgba } from "../render/field-2d";
+import { type ArrowWindow, arrowMaxCssPx, arrowWindow, type FieldViewRect } from "../render/scale";
+import { CpuClient } from "../sim/cpu/client";
+import type { CpuFrame } from "../sim/cpu/engine";
+import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
+import type { HeaterReport } from "../sim/raster/assemble";
+import { SensorLog } from "../sim/sensors/log";
+import type { SensorSpec } from "../sim/sensors/program";
+import type { SteadyResult } from "../sim/solver";
+import { adaptStepsPerFrame } from "./frame-budget";
+import type { Runtime } from "./runtime";
+import { FRAME_BUDGET_MS, type OverlayLayout, type RuntimeStats, type SensorReading } from "./sim-runtime";
+import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
+
+const STATS_INTERVAL_MS = 500;
+
+/**
+ * Laufzeit des CPU-Modus (Task_12): Szene, Schritte, Sensoren, Bilanz und Feldstatistik rechnet der
+ * f64-Referenzlöser im Web Worker (`CpuClient`); hier wird nur gezeichnet (Canvas 2D: Feld per
+ * ImageData, Isothermen/Pfeile auf dem Overlay-Canvas). Höchstens ein Bild-Auftrag ist unterwegs; die
+ * Schritte je Bild folgen dem Frame-Budget (gemessene Rechenzeit im Worker). Der Haupt-Thread rechnet
+ * nie Schritte – die Oberfläche bleibt bedienbar. Gleiche öffentliche Methoden wie `SimRuntime`.
+ */
+export class CpuRuntime implements Runtime {
+  readonly backend = "cpu" as const;
+  readonly log = new SensorLog(4096);
+  private readonly client: CpuClient;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly overlayCanvas: HTMLCanvasElement | null;
+  private scene: SceneDocument;
+  private applied: SceneDocument | null = null;
+  private resetPending: SceneDocument | null = null;
+  private sending = false;
+  private requestedAt = Number.NaN;
+  private updates = 0;
+  private latency = Number.NaN;
+  private grid: { nx: number; ny: number } | null = null;
+  private heaters: HeaterReport[] = [];
+  private maxStepsPerFrame: number;
+  private stepsPerFrame: number;
+  private running: boolean;
+  private raf = 0;
+  private frameNo = 0;
+  private inflight: Promise<void> | null = null;
+  private needData = true;
+  private stepPending = 0;
+  private latest: CpuFrame | null = null;
+  private drawn: CpuFrame | null = null;
+  private redraw = true;
+  private overlayClear = false;
+  private vis: Visual = resolveVisual(DEFAULT_VIEW_SETTINGS, "°C", null, null, 293.15);
+  private layout: OverlayLayout | null = null;
+  private modeCfg: ModeConfig = MODES.interactive;
+  private pointer: [number, number] | null = null;
+  private pointerT: number | null = null;
+  private reading: SensorReading | null = null;
+  private logRev = 0;
+  private fieldStats: FieldStats | null = null;
+  private steadyState: { progress: number; eta: number } | null = null;
+  private steadyBusy = false;
+  private cancelRequested = false;
+  private winStart = 0;
+  private winSteps = 0;
+  private winFrames = 0;
+  private winSim = 0;
+  private sps = Number.NaN;
+  private rtf = Number.NaN;
+  private fps = Number.NaN;
+  private lag = Number.NaN;
+  private image: ImageData | null = null;
+  private lut: { name: ColormapName; data: Uint8Array } | null = null;
+  private destroyed = false;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    opts: {
+      scene: SceneDocument;
+      stepsPerFrame: number;
+      running: boolean;
+      overlayCanvas?: HTMLCanvasElement | null;
+      visual?: Visual;
+      mode?: AccuracyMode;
+      /** Worker-Verbindung (Standard: neuer Modul-Worker) */
+      client?: CpuClient;
+    },
+    private readonly onStats: (s: RuntimeStats) => void,
+    private readonly onError: (e: Error) => void = (e) => console.error(e),
+  ) {
+    this.canvas = canvas;
+    this.overlayCanvas = opts.overlayCanvas ?? null;
+    this.scene = opts.scene;
+    this.resetPending = opts.scene;
+    this.maxStepsPerFrame = opts.stepsPerFrame;
+    this.stepsPerFrame = opts.stepsPerFrame;
+    this.running = opts.running;
+    if (opts.visual) this.vis = opts.visual;
+    if (opts.mode) this.modeCfg = MODES[opts.mode];
+    this.client = opts.client ?? CpuClient.create();
+    this.client.onError = (e) => this.onError(e);
+    this.client.mode(this.modeCfg.mode);
+    this.sendProbe();
+    this.resetWindow();
+    void this.pump();
+    this.emit();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  get visual(): Visual {
+    return this.vis;
+  }
+  get isRunning(): boolean {
+    return this.running;
+  }
+  get mode(): AccuracyMode {
+    return this.modeCfg.mode;
+  }
+  get steadyRunning(): boolean {
+    return this.steadyBusy;
+  }
+
+  /** Übernimmt immer nur den neuesten Szenenstand (Zwischenstände während einer Rasterung entfallen). */
+  private async pump(): Promise<void> {
+    if (this.sending || this.steadyBusy || this.destroyed) return;
+    this.sending = true;
+    try {
+      while (this.applied !== this.scene && !this.destroyed) {
+        const doc = this.scene;
+        const reset = this.resetPending === doc;
+        const info = await this.client.scene(doc, reset);
+        if (this.destroyed) return;
+        this.applied = doc;
+        if (reset) this.resetPending = null;
+        if (this.grid?.nx !== info.grid.nx || this.grid?.ny !== info.grid.ny) this.fieldStats = null;
+        this.grid = info.grid;
+        this.heaters = info.heaters;
+        const ids = sceneSensors(doc).map((s) => s.id);
+        if (ids.join() !== this.log.columns.join()) this.log.setColumns(ids);
+        this.sendProbe();
+        if (info.physicsChanged) {
+          this.updates++;
+          if (Number.isFinite(this.requestedAt)) this.latency = performance.now() - this.requestedAt;
+        }
+        this.requestedAt = Number.NaN;
+        this.needData = true;
+        this.emit();
+      }
+    } catch (e) {
+      if (!this.destroyed) this.onError(e as Error);
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  setScene(doc: SceneDocument): void {
+    if (doc === this.scene) return;
+    this.scene = doc;
+    if (!Number.isFinite(this.requestedAt)) this.requestedAt = performance.now();
+    void this.pump();
+  }
+
+  loadScene(doc: SceneDocument): void {
+    this.resetPending = doc;
+    if (doc === this.scene && this.applied === doc) {
+      this.resetPending = null;
+      this.reset();
+      return;
+    }
+    this.setScene(doc);
+  }
+
+  /** Sensorprogramm: Szenensensoren und als letzter Eintrag der Fühler unter dem Zeiger. */
+  private sendProbe(): void {
+    const sensors = sceneSensors(this.applied ?? this.scene);
+    const p = this.pointer;
+    const specs: SensorSpec[] = [
+      ...sensors,
+      p
+        ? { kind: "thermometer", x: p[0], y: p[1] }
+        : { kind: "areaMean", x: -1e9, y: -1e9, width: 1, height: 1 },
+    ];
+    this.client.probe(specs);
+    this.needData = true;
+  }
+
+  setPointer(p: [number, number] | null): void {
+    const q = this.pointer;
+    if (p === q || (p && q && p[0] === q[0] && p[1] === q[1])) return;
+    this.pointer = p;
+    if (!p) this.pointerT = null;
+    this.sendProbe();
+  }
+
+  setVisual(v: Visual): void {
+    const o = this.vis;
+    this.vis = v;
+    if (!!o.arrows !== !!v.arrows) this.needData = true;
+    this.redraw = true;
+  }
+
+  setOverlayLayout(l: OverlayLayout): void {
+    const o = this.layout;
+    if (
+      o &&
+      o.width === l.width &&
+      o.height === l.height &&
+      o.dpr === l.dpr &&
+      o.field.x === l.field.x &&
+      o.field.y === l.field.y &&
+      o.field.w === l.field.w &&
+      o.field.h === l.field.h
+    )
+      return;
+    this.layout = l;
+    if (this.vis.arrows) this.needData = true;
+    this.redraw = true;
+  }
+
+  setMode(mode: AccuracyMode): void {
+    if (mode === this.modeCfg.mode) return;
+    this.modeCfg = MODES[mode];
+    this.client.mode(mode);
+    this.needData = true;
+    this.resetWindow();
+    this.emit();
+  }
+
+  setRunning(running: boolean): void {
+    this.running = running;
+    this.resetWindow();
+    this.emit();
+  }
+
+  setStepsPerFrame(k: number): void {
+    this.maxStepsPerFrame = k;
+    this.stepsPerFrame = k;
+    this.resetWindow();
+  }
+
+  reset(): void {
+    this.client.reset();
+    this.needData = true;
+    this.resetWindow();
+  }
+
+  stepOnce(): void {
+    this.stepPending++;
+    this.needData = true;
+  }
+
+  injectBalanceErrorForTest(_rel: number): boolean {
+    return false;
+  }
+
+  /** Overlay-Ziel in Gerätepixeln (wie `SimRuntime.applyLayout`). */
+  private view(): FieldViewRect | null {
+    const l = this.layout;
+    if (!l) return null;
+    const d = l.dpr;
+    return {
+      width: Math.max(1, Math.round(l.width * d)),
+      height: Math.max(1, Math.round(l.height * d)),
+      dpr: d,
+      field: { x: l.field.x * d, y: l.field.y * d, w: l.field.w * d, h: l.field.h * d },
+    };
+  }
+
+  private arrowRequest(): ArrowWindow | null {
+    const v = this.view();
+    const g = this.grid;
+    if (!this.vis.arrows || !v || !g) return null;
+    const w = arrowWindow(v, g.nx, g.ny);
+    return w.na > 0 && w.nb > 0 ? w : null;
+  }
+
+  private resetWindow(): void {
+    this.winStart = performance.now();
+    this.winSteps = 0;
+    this.winFrames = 0;
+    this.winSim = this.latest?.time ?? 0;
+    this.sps = Number.NaN;
+    this.rtf = Number.NaN;
+    this.fps = Number.NaN;
+  }
+
+  private frame = (): void => {
+    if (this.destroyed) return;
+    this.raf = requestAnimationFrame(this.frame);
+    this.frameNo++;
+    if (this.latest && (this.latest !== this.drawn || this.redraw)) this.draw(this.latest);
+    if (this.inflight || this.steadyBusy || !this.applied || this.applied !== this.scene) return;
+    if (!this.running && !this.needData && this.stepPending === 0) return;
+    const steps = this.running ? this.stepsPerFrame : this.stepPending;
+    this.stepPending = 0;
+    this.needData = false;
+    const sentAt = this.frameNo;
+    this.inflight = this.client
+      .frame({ steps, arrows: this.arrowRequest() })
+      .then((f) => {
+        if (!f || this.destroyed) return;
+        this.receive(f, steps, sentAt);
+      })
+      .catch((e) => {
+        if (!this.destroyed) this.onError(e as Error);
+      })
+      .finally(() => {
+        this.inflight = null;
+      });
+  };
+
+  private receive(f: CpuFrame, steps: number, sentAt: number): void {
+    this.latest = f;
+    if (steps > 0 && this.running)
+      this.stepsPerFrame = adaptStepsPerFrame(steps, f.computeMs, FRAME_BUDGET_MS, this.maxStepsPerFrame);
+    // Sensoren (letzter Eintrag: Fühler unter dem Zeiger)
+    const doc = this.applied;
+    if (doc) {
+      const ids = sceneSensors(doc).map((s) => s.id);
+      if (f.sensors.length === ids.length + 1) {
+        const values = f.sensors.slice(0, ids.length);
+        const pt = f.sensors[ids.length] as number;
+        this.pointerT = this.pointer && Number.isFinite(pt) ? pt : null;
+        this.reading = { time: f.time, ids, values };
+        if (ids.length > 0) {
+          this.log.push(f.time, values);
+          this.logRev++;
+        }
+      }
+    }
+    this.lag = this.frameNo - sentAt;
+    this.fieldStats = { minK: f.field.minK, maxK: f.field.maxK, qMax: f.field.qMax };
+    const now = performance.now();
+    this.winSteps += steps;
+    if (now - this.winStart >= STATS_INTERVAL_MS) {
+      const dt = now - this.winStart;
+      this.sps = this.running ? (this.winSteps * 1000) / dt : Number.NaN;
+      this.rtf = this.running ? ((f.time - this.winSim) * 1000) / dt : Number.NaN;
+      this.fps = this.running ? (this.winFrames * 1000) / dt : Number.NaN;
+      this.winStart = now;
+      this.winSteps = 0;
+      this.winFrames = 0;
+      this.winSim = f.time;
+    }
+    this.emit();
+  }
+
+  private colorLut(name: ColormapName): Uint8Array {
+    if (this.lut?.name !== name) this.lut = { name, data: buildLut(COLORMAPS[name]) };
+    return this.lut.data;
+  }
+
+  /** Feld (ImageData in Gittergröße, CSS-skaliert) und Overlays zeichnen. */
+  private draw(f: CpuFrame): void {
+    if (f !== this.drawn) this.winFrames++;
+    this.drawn = f;
+    this.redraw = false;
+    const cv = this.canvas;
+    if (cv.width !== f.nx || cv.height !== f.ny) {
+      cv.width = f.nx;
+      cv.height = f.ny;
+    }
+    const ctx = cv.getContext("2d");
+    if (ctx) {
+      if (!this.image || this.image.width !== f.nx || this.image.height !== f.ny) {
+        this.image = ctx.createImageData(f.nx, f.ny);
+      }
+      fieldToRgba(
+        f.theta,
+        f.nx,
+        f.ny,
+        f.tRef,
+        this.vis.range,
+        this.colorLut(this.vis.colormap),
+        this.image.data,
+      );
+      ctx.putImageData(this.image, 0, 0);
+    }
+    this.drawOverlay(f);
+  }
+
+  private drawOverlay(f: CpuFrame): void {
+    const oc = this.overlayCanvas;
+    const v = this.view();
+    if (!oc || !v) return;
+    if (oc.width !== v.width || oc.height !== v.height) {
+      oc.width = v.width;
+      oc.height = v.height;
+      this.overlayClear = false;
+    }
+    const ctx = oc.getContext("2d");
+    if (!ctx) return;
+    const iso = this.vis.isotherms;
+    const ar = this.vis.arrows;
+    if (!iso && !ar) {
+      if (!this.overlayClear) ctx.clearRect(0, 0, oc.width, oc.height);
+      this.overlayClear = true;
+      return;
+    }
+    this.overlayClear = false;
+    const style = getComputedStyle(oc);
+    const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+    const s = f.arrows ? arrowWindow(v, f.nx, f.ny).s : 1;
+    drawOverlay2d(ctx, {
+      theta: f.theta,
+      nx: f.nx,
+      ny: f.ny,
+      tRef: f.tRef,
+      view: v,
+      isotherms: iso ? { ...iso, minK: f.field.minK, maxK: f.field.maxK } : null,
+      arrows:
+        ar && f.arrows
+          ? { data: f.arrows, mode: ar.mode, qRef: ar.qRef, maxCssPx: arrowMaxCssPx(v, f.nx, s) }
+          : null,
+      ink: token("--overlay-ink", "#ffffff"),
+      halo: token("--overlay-halo", "#000000"),
+    });
+  }
+
+  async solveSteady(): Promise<SteadyResult | null> {
+    if (this.steadyBusy || this.sending || !this.applied || this.applied !== this.scene) return null;
+    this.steadyBusy = true;
+    this.cancelRequested = false;
+    this.steadyState = { progress: 0, eta: 1 };
+    this.emit();
+    try {
+      await this.inflight;
+      const r = await this.client.steady(this.modeCfg.linearTol, (progress, eta) => {
+        this.steadyState = { progress, eta };
+        this.emit();
+      });
+      if (this.cancelRequested) {
+        // Abbruch erreichte den Worker erst nach dem Lösen: Ergebnis verwerfen, Feld wie vorher
+        if (r.converged) this.client.restore();
+        return { ...r, converged: false, cancelled: true };
+      }
+      this.resetWindow();
+      return r;
+    } finally {
+      this.steadyBusy = false;
+      this.steadyState = null;
+      this.needData = true;
+      this.emit();
+      void this.pump();
+    }
+  }
+
+  cancelSteady(): void {
+    if (this.steadyBusy) this.cancelRequested = true;
+  }
+
+  private emit(): void {
+    const f = this.latest;
+    this.onStats({
+      stepCount: f?.stepCount ?? 0,
+      simTime: f?.time ?? 0,
+      stepsPerSecond: this.sps,
+      stepsPerFrame: this.stepsPerFrame,
+      plan: f?.plan ?? null,
+      energy: f?.energy ?? null,
+      running: this.running,
+      grid: this.grid,
+      heaters: this.heaters,
+      realtimeFactor: this.rtf,
+      sceneUpdates: this.updates,
+      editLatencyMs: this.latency,
+      sensors: this.reading,
+      pointerT: this.pointerT,
+      sensorLagFrames: this.lag,
+      logRevision: this.logRev,
+      field: this.fieldStats,
+      mode: this.modeCfg.mode,
+      solver: null,
+      steady: this.steadyState,
+      framesPerSecond: this.fps,
+      backend: "cpu",
+    });
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    cancelAnimationFrame(this.raf);
+    this.client.destroy();
+  }
+}

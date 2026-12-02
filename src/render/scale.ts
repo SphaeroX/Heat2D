@@ -122,6 +122,54 @@ export function arrowSpacingCells(cellPx: number, targetPx = ARROW_TARGET_PX): n
   return 2 ** Math.max(0, Math.round(Math.log2(targetPx / cellPx)));
 }
 
+/** Lage des Felds im Overlay-Ziel (Gerätepixel, y nach unten); gleiche Form wie `OverlayView`. */
+export interface FieldViewRect {
+  width: number;
+  height: number;
+  /** Gerätepixel je CSS-Pixel */
+  dpr: number;
+  field: { x: number; y: number; w: number; h: number };
+}
+
+/** Sichtbarer Pfeilausschnitt: Abstand s (Zellen) und Pfeilindizes a0…a0+na−1 (x) bzw. b0…b0+nb−1 (y). */
+export interface ArrowWindow {
+  s: number;
+  a0: number;
+  b0: number;
+  na: number;
+  nb: number;
+}
+
+/**
+ * Pfeilorte im sichtbaren Teil des Felds (Task_10; gemeinsam für GPU-Overlay und CPU-Modus): Pfeil (a, b)
+ * sitzt bei ((a + ½)·s, (b + ½)·s) Zellen, s = `arrowSpacingCells` der Zellgröße am Schirm.
+ */
+export function arrowWindow(v: FieldViewRect, nx: number, ny: number): ArrowWindow {
+  if (!(v.field.w > 0) || !(v.field.h > 0) || !(nx > 0) || !(ny > 0))
+    return { s: 1, a0: 0, b0: 0, na: 0, nb: 0 };
+  const cellX = v.field.w / nx;
+  const cellY = v.field.h / ny;
+  const s = arrowSpacingCells(cellX / v.dpr);
+  // sichtbare Zellbereiche (x nach rechts, y nach oben)
+  const x0 = Math.max(0, -v.field.x / cellX);
+  const x1 = Math.min(nx, (v.width - v.field.x) / cellX);
+  const y0 = Math.max(0, ny - (v.height - v.field.y) / cellY);
+  const y1 = Math.min(ny, ny + v.field.y / cellY);
+  const lastA = Math.ceil(nx / s);
+  const lastB = Math.ceil(ny / s);
+  const a0 = Math.max(0, Math.floor(x0 / s - 0.5));
+  const b0 = Math.max(0, Math.floor(y0 / s - 0.5));
+  const a1 = Math.min(lastA, Math.ceil(x1 / s + 0.5));
+  const b1 = Math.min(lastB, Math.ceil(y1 / s + 0.5));
+  return { s, a0, b0, na: Math.max(0, a1 - a0), nb: Math.max(0, b1 - b0) };
+}
+
+/** Größte Pfeillänge in CSS-Pixeln (Legende, Zeichnung): 0,9 Pfeilabstände, höchstens 2·`ARROW_TARGET_PX`. */
+export function arrowMaxCssPx(v: FieldViewRect, nx: number, s: number): number {
+  const cellCss = v.field.w / v.dpr / nx;
+  return Math.min(0.9 * s * cellCss, 2 * ARROW_TARGET_PX);
+}
+
 /** Pfeillänge (px) zum Betrag q bei Referenz qRef (volle Länge `lMax`). */
 export function arrowLength(q: number, qRef: number, mode: ArrowMode, lMax: number): number {
   if (!(q > 0) || !(qRef > 0)) return 0;

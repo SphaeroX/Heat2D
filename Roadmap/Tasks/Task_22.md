@@ -14,6 +14,8 @@ Heat2D ist als installierbare, offline nutzbare Web-App (PWA) auf einem statisch
 - **Voraussetzung:** Task_21 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Tauri 2/WebView2 (WebGPU in WebView2 noch durch Test zu bestätigen), Signaturoptionen (Microsoft Store/MSIX kostenlos, SignPath Foundation für Open Source, OV-Zertifikat), MCP-Brücke als Sidecar aus Task_19. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
 
+- **Aus Task_12 (CPU-Modus):** Der CPU-Worker ist ein eigener Chunk (`dist/assets/worker-*.js`) – im Service Worker der PWA mit vorhalten. COOP/COEP sind nicht nötig (ein Worker, kein SharedArrayBuffer). Erzwingen zum Prüfen: `?backend=cpu`; E2E `tests/e2e/cpu.spec.ts` entfernt `navigator.gpu` per `addInitScript`.
+
 ## Umfang
 
 **Gehört dazu:**
