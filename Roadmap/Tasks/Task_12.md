@@ -13,6 +13,7 @@ Auf Geräten ohne WebGPU läuft die Wärmeleitung mit dem f64-Referenzlöser in 
 
 - **Voraussetzung:** Task_11 archiviert.
 - **Relevantes Vorwissen:** Referenzlöser aus Task_04 und Löserschnittstelle aus Task_05. Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: WebGPU-Verbreitung (Linux nur ~19 %), COOP/COEP-Problem → Fallback einsträngig in einem Worker. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+- **Aus dem Referenzlöser (Task_04):** `src/sim/ref/` ist DOM- und GPU-frei (läuft im Worker). Explizit: `stepExplicit` mit `maxStableDt`; implizit/stationär: `stepImplicit`/`solveSteady` (Jacobi-PCG, O(N) Iterationen – für 128² genügt das, für größere Gitter im CPU-Modus wäre Mehrgitter nötig). Fehler werden als `StabilityError`, `ConvergenceError`, `SingularProblemError` geworfen und müssen in der Oberfläche als Meldung ankommen, nicht still verschluckt werden.
 - **Aus dem Durchstich (Task_03):** `detectWebGpu` (`src/sim/gpu/detect.ts`) liefert `unsupported` / `no-adapter` / `error` / `ok` (mit `isFallback` für Software-Adapter); `App.svelte` zeigt bei den Fehlerzuständen bisher eine Hinweis-Karte (`gpu.*`-Texte) und in der Statusleiste „Kein WebGPU“ bzw. „GPU (Software)“. Der CPU-Modus ersetzt die Karte; die Texte `gpu.unsupported.body` („Ein CPU-Modus folgt …“) dann anpassen.
 
 ## Umfang

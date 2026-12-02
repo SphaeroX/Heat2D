@@ -21,18 +21,23 @@ Strikte Schichten, Abhängigkeiten nur von oben nach unten:
 
 Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 
+- Das diskrete Leitungsschema (Indizes, Flächenleitwerte, Randtripel, feste Zellen, Bilanz) steht verbindlich in `docs/research/Task_04-referenzloeser-waermeleitung.md`, Abschnitt 3; CPU- und GPU-Löser setzen genau dieses Gleichungssystem um.
+- Explizite Zeitschritte nur bis zur zellweisen Positivitätsgrenze `Δt ≤ min Cap_p/D_p` (nicht `ρc_pΔx²/(4k)`, das an Dirichlet-Rändern zu groß ist).
+- Implizite/stationäre Systeme in Zuwachsform lösen (`Mδ = R(Tⁿ)`), Konvergenz am normweisen Rückwärtsfehler messen, globale Energie über eine Grobkorrektur entlang des Konstantvektors schließen (Aufarbeitung Task_04, Abschnitt 5).
+
 - Finite Volumen in Flussform; harmonisches Mittel der Leitfähigkeit an Flächen; jedes Gleichungssystem wird auf Toleranz gelöst, nie mit fester kleiner Iterationszahl.
 - f32 auf der GPU in Differenzform (T − T_ref); Reduktionen paarweise; Endbilanzen in f64 auf der CPU.
 - Kein Readback pro Teilschritt; Sensoren/Bilanz über kleinen Buffer und asynchronen Readback-Ring.
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_03)
+## Code-Struktur (Stand Task_04)
 
 | Pfad | Inhalt |
 |---|---|
 | `index.html`, `src/main.ts` | Einstieg: lädt Token-/Komponenten-CSS und mountet `src/ui/App.svelte`. |
 | `src/sim/initial.ts` | Anfangsbedingungen (heißer Fleck), rein. |
+| `src/sim/ref/` | **f64-Referenzlöser Wärmeleitung** (Task_04), ohne DOM/GPU: `problem.ts` (Gitter, Stoffwertfelder, Randbedingungen je Seite, feste Zellen; `createProblem` prüft), `coefficients.ts` (Flächenleitwerte `gx`/`gy` harmonisch, Randtripel `A`/`Tb`/`B`, `cap`), `operator.ts` (Netto-Wärmezufuhr `R_p`), `explicit.ts` (`maxStableDt`, `stepExplicit`), `implicit.ts` (`stepImplicit` Rückwärts-Euler, `solveSteady`), `pcg.ts` (Jacobi-PCG, Abbruch nur über Rückwärtsfehler, `ConvergenceError`), `energy.ts` (`storedEnergy`, `powerTerms`, `energyBalance`). Schema verbindlich in `docs/research/Task_04-referenzloeser-waermeleitung.md`. |
 | `src/sim/gpu/detect.ts` | WebGPU-Erkennung → `unsupported` / `no-adapter` / `error` / `ok` + `AdapterSummary` (Features `shader-f16`, `timestamp-query`, Limits). Navigator wird übergeben (testbar ohne DOM). |
 | `src/sim/gpu/gpu-context.ts` | Adapter + Device, Geräteverlust: `onLost`/`onRestored`, Neuaufbau mit Wiederholversuchen; `dispose()` ohne Neuaufbau. |
 | `src/sim/gpu/diffusion-field.ts` + `diffusion.wgsl` | **Platzhalter** (bis Task_05): Ping-Pong-Feld + expliziter 5-Punkt-Kernel. |

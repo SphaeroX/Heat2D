@@ -12,6 +12,7 @@ Szenen bestehen aus Vektorformen (Rechteck, Ellipse, Polygon) mit Material und E
 ## Kontext & Abhängigkeiten
 
 - **Voraussetzung:** Task_05 archiviert.
+- **Aus dem Referenzlöser (Task_04):** Task_04 hat nur zellweise Stoffwerte festgelegt; die Mischungsregel für Teilzellen (k als Reihen-/Parallelschaltung, ρc_p volumengewichtet) ist **nicht** entschieden und gehört in diesen Task. Einhängepunkt: Die Flächenleitwerte `gx`/`gy` in `src/sim/ref/coefficients.ts` (Aufarbeitung Task_04, Abschnitt 3.3) – eine Teilzellen-Mischung kann sie direkt je Fläche setzen statt aus dem harmonischen Mittel der Zellwerte; Schema und Löser bleiben unverändert. Körper fester Temperatur = Dirichlet-Zellen (`fixed`/`fixedT`, Temperatur im Zellmittelpunkt).
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Abschnitte „Finite Volumen mit Teilzellen-Abdeckung“ und „Architektur: Kern ohne Oberfläche“. Energy2D bildete Formen 20–50 % zu groß ab (Henning-Bericht) – genau das wird hier per Test ausgeschlossen.
 
 ## Umfang

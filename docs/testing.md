@@ -27,7 +27,7 @@ npm run test:e2e                           # Playwright-E2E
 
 ## Welche Tests wann ausführen
 
-- Änderungen in `src/core/` oder am Referenzlöser → `npm run test:unit`.
+- Änderungen in `src/core/` oder am Referenzlöser (`src/sim/ref/`) → `npm run test:unit` (bzw. `npx vitest run tests/unit/sim/ref`).
 - Änderungen an WGSL, GPU-Orchestrierung oder Rendering → `npm run test:browser`.
 - Änderungen an gemeinsam genutzten Schnittstellen (Löserschnittstelle, Dokumentmodell) → `npm test`.
 
@@ -79,6 +79,7 @@ Beide Modi müssen grün sein. Ein fehlender Adapter ist ein Fehler, kein Skip.
 - GPU-Tests: Headless-Chromium kann auf einen Software-Adapter fallen. Tests prüfen `navigator.gpu` und melden einen fehlenden Adapter als Fehler, nicht als Skip – ausgenommen ausdrücklich gekennzeichnete Fallback-Tests.
 - Gemeinsame Helfer für GPU-Tests: `tests/browser/helpers/gpu.ts` (`requireDevice()` wirft ohne Adapter; `referenceSteps()` ist die f64-Referenz des Platzhalter-Kernels aus Task_03; `sum64()` paarweise Summe).
 - Toleranzen für f32-GPU vs. f64-Referenz stehen im jeweiligen Test mit Begründung.
+- Referenzlöser-Tests (Task_04): `tests/unit/sim/ref/`. Orakel sind analytisch (Reihenschaltung, erf-Lösung, diskrete und kontinuierliche Fourier-Eigenwerte, Energieerhaltung, Gleichgewicht zweier Körper, MMS); unabhängige Hilfen (`erf`, Konvergenzordnung, deterministischer Zufall) in `tests/unit/sim/ref/helpers/oracles.ts` – ohne Import aus `src/`. Konvergenzordnungen werden aus 3–4 Gittern geprüft (Ordnung > 1,8). Fallstrick: Beim Ping-Pong `[T, next] = [next, T]` nie das Ausgangsfeld als Startpuffer übergeben (wird überschrieben) – vorher kopieren. Bei Ordnungstests von FTCS nicht `αΔt/Δx² = 1/6` wählen (Fehlerauslöschung, scheinbare Ordnung 4).
 
 ---
 Pflege: Bei Änderungen an Testing-Suite oder -Strategie diese Datei sofort aktualisieren.

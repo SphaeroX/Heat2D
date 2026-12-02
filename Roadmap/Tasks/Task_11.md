@@ -12,6 +12,7 @@ Ein matrixfreies geometrisches Mehrgitter als Vorkonditionierer für CG löst di
 ## Kontext & Abhängigkeiten
 
 - **Voraussetzung:** Task_10 archiviert.
+- **Aus dem Referenzlöser (Task_04):** Der f64-Referenzlöser (`src/sim/ref/`, Jacobi-PCG) ist das Orakel für MGPCG/BE/stationär. Drei gemessene Fallstricke (Aufarbeitung Task_04, Abschnitt 5): (1) Abbruchmaß `‖r‖/‖b‖` stagniert bei großem Δt in adiabaten Gebieten → normweisen Rückwärtsfehler `‖r‖/(‖b‖+‖diag(M)⊙x‖)` verwenden; (2) in absoluter Form verrauscht die Auslöschung `D·T − ΣG·T_N` die Energiebilanz → in **Zuwachsform** `Mδ = R(Tⁿ)` lösen; (3) globale Energie über eine Grobkorrektur entlang des Konstantvektors schließen (beim Mehrgitter: gröbste Stufe). Abschnittsweise Ränder für ISO 10211 sind über flächenweise Randwerte (`SideValue` als Array) schon möglich. Stationär singuläre Probleme (reine Neumann-Box) wirft der Referenzlöser als `SingularProblemError` – dasselbe Verhalten auf der GPU vorsehen.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Wärme: implizit mit Mehrgitter“, „float32 reicht …“, Benchmark-Tabelle (ISO-10211-Sollwerte). Derselbe Löser wird in Task_13 für den Druck wiederverwendet – generisch für variable Koeffizienten bauen.
 
 ## Umfang

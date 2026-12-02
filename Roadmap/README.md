@@ -14,14 +14,14 @@ Heat2D ist ein interaktiver 2D-Sandkasten für Wärmeleitung, Konvektion und Wä
 
 ## Aktueller Status
 
-Stand: 2026-12-02 – Task_01 bis Task_03 erledigt (Design-Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus). Durchstich steht: App startet, WebGPU-Kernel und Render-Pass laufen, GPU-Tests auf echter GPU und SwiftShader. Nächster Task: Task_04.
+Stand: 2026-12-02 – Task_01 bis Task_04 erledigt (Design-Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus). Durchstich steht; der f64-Referenzlöser Wärmeleitung (`src/sim/ref/`) ist gegen analytische Lösungen und MMS verifiziert und dient als Testorakel. Nächster Task: Task_05.
 
 | Task | Titel | Status |
 |---|---|---|
 | 01 | Design-System festlegen (Abnahme) | erledigt |
 | 02 | Haupt-Editor entwerfen (Abnahme) | erledigt |
 | 03 | Durchstich: WebGPU-Gerüst | erledigt |
-| 04 | f64-Referenzlöser Wärmeleitung (Research) | offen |
+| 04 | f64-Referenzlöser Wärmeleitung (Research) | erledigt |
 | 05 | GPU-Wärmeleitung mit RKL2 (Research) | offen |
 | 06 | Szenenmodell und Rasterung | offen |
 | 07 | Editor: Zeichnen und Bearbeiten live | offen |
@@ -59,7 +59,7 @@ Globale Informationen, Architekturentscheidungen und Wissen, das für das gesamt
 - **[Roadmap] Architektur-Schichten (aus dem Bericht):** Kern (Dokumentmodell, Materialien, Randbedingungen, Einheiten, Serialisierung) → Simulation (Löserschnittstelle mit GPU-Löser in WGSL und CPU-Referenzlöser in f64) → Visualisierung → Oberfläche. Kern und Simulation haben keine Abhängigkeit zu DOM/Oberfläche, damit sie ohne Fenster testbar bleiben.
 - **[Roadmap] Numerik-Leitlinien:** Finite Volumen in Flussform, zellzentriert; versetztes (MAC-)Gitter für Strömung; harmonisches Mittel der Leitfähigkeit an Flächen; Körper als Abstandsfelder mit Teilzellen-Volumen- und Flächenanteilen; float32 auf der GPU in Differenzform (T − T_ref, Druckzuwachs), paarweise Reduktionen, Solver-Toleranz 1e-4…1e-5 relativ; jedes Gleichungssystem wird auf Toleranz gelöst, nie mit fester kleiner Iterationszahl (Kernfehler von Energy2D).
 - **[Roadmap] Vorhandene Recherche zuerst:** Bericht unter `reports/` und Notizen unter `research_notes/Energy2D Nachfolger Recherche und Plan/` sind die Wissensbasis des Projekts. Research-Schritte in Tasks bauen darauf auf, schließen nur Lücken und prüfen dort als ungeprüft markierte Werte; sie recherchieren nicht von vorn.
-- **[Roadmap] Verifikation:** Der f64-Referenzlöser (Task_04) ist das Testorakel für alle GPU-Löser. Benchmarks mit Sollwerten stehen im Bericht, Abschnitt "Verifikation und Validierung mit Sollwerten".
+- **[Roadmap] Verifikation:** Der f64-Referenzlöser (Task_04, `src/sim/ref/`) ist das Testorakel für alle GPU-Löser. Benchmarks mit Sollwerten stehen im Bericht, Abschnitt "Verifikation und Validierung mit Sollwerten".
 
 - **[Task_01] Design-Leitregeln:** UI neutralgrau, ein blauer Akzent; alle Overlays auf dem Simulationsfeld achromatisch (weiß + 1 px schwarzer Halo), Wert-Chips auf dem Feld immer dunkel; Semantikfarben (ok/warn/error, Serien) nie als Fläche auf dem Feld; Ampel immer Form + Text; Messwerte mit Einheit und Tabellenziffern; Touch-Dichte über `[data-density="touch"]`/`pointer: coarse` (Ziele ≥ 44 px). Standard-Farbskala Temperatur: inferno, Geschwindigkeit: viridis; kein Jet/Turbo.
 - **[Task_01] Design-Dateien statt Claude-Artefakt:** Design liegt als eigenständige HTML-Dateien unter `docs/design/` im Repo (versioniert, offline). Erweiterungen des Designs (neue Ansichten vor Task_08/18/21 usw.) dort ergänzen und `docs/design.md` synchron halten.
@@ -70,6 +70,9 @@ Globale Informationen, Architekturentscheidungen und Wissen, das für das gesamt
 - **[Task_03] Geräteverlust:** `createGpuContext` (`src/sim/gpu/gpu-context.ts`) fragt nach `device.lost` neu Adapter + Device an und ruft `onRestored(device)`; jede GPU-Komponente baut ihre Ressourcen dort neu (Muster: `src/ui/sim-runtime.ts`). Der Simulationszustand geht dabei verloren.
 - **[Task_03] Zentrale Tokens und i18n:** `src/ui/theme/tokens.css` ist die einzige Datei mit UI-Gestaltungswerten (wörtlich aus `docs/design.md`, per Test geprüft); `components.css`/`editor.css` sind wörtliche Design-Kopien; Feldfarbskalen in `src/render/colormap.ts`. Texte über `src/ui/i18n/` (Schlüssel in `de.ts`, Test erzwingt gleiche Schlüssel in `en.ts`), Zahlen über `format.ts` (DE `71,4 °C`, `2 380` mit U+202F).
 - **[Task_03] Teilschrittraten (Platzhalter-Kernel, naiv explizit):** RTX 4080 Laptop GPU (`nvidia / lovelace`, Dawn/D3D12), 1000 Teilschritte je Übermittlung: **256² ≈ 446 000/s, 512² ≈ 279 000/s, 1024² ≈ 106 000/s**; bei 100 je Übermittlung 114 000 / 113 000 / 84 000/s (dispatch-gebunden, ~2 µs je Dispatch). In der App gilt Schritte/s ≤ Teilschritte je Bild × 60. SwiftShader (Software): 3 900 / 1 070 / 290/s. Tabelle und Messmethode: `docs/architecture.md`, „Messwerte Teilschrittrate“. Die Werte sind eine Obergrenze (zwei 4-MB-Buffer im L2-Cache); echte Löser liegen darunter.
+- **[Task_04] Verbindliches Leitungsschema:** `docs/research/Task_04-referenzloeser-waermeleitung.md`, Abschnitt 3 – zellzentrierte FV, Index `j·nx + i` (j = 0 unten), Flächenleitwerte `gx[j·(nx−1)+i]`/`gy[j·nx+i]` harmonisch, Randflächen einheitlich als Tripel `Q_b = A(Tb − T_P) + B` (Dirichlet `A = 2k_Pℓ/Δ`, Robin `A = ℓ/(Δ/(2k_P) + 1/h)`, Neumann `B = q''_in·ℓ`), Körper fester Temperatur als Dirichlet-Zellen (Wert im Zellmittelpunkt). Alle integralen Größen pro Meter Tiefe (W/m, J/m). CPU- und GPU-Löser setzen genau dieses System um; Orakel ist `src/sim/ref/`.
+- **[Task_04] Explizite Stabilitätsgrenze:** zellweise `Δt ≤ min Cap_p/D_p` (`maxStableDt`), nicht `ρc_pΔx²/(4k)` – an Dirichlet-Rändern bis Faktor 1,5 strenger (Ecke `/(6k)`), an Materialgrenzen anders. Gilt für jedes explizite Verfahren und die RKL2-Stufenwahl.
+- **[Task_04] Implizite Löser (gemessen):** in Zuwachsform lösen (`Mδ = R(Tⁿ)`), Abbruch am normweisen Rückwärtsfehler `‖r‖/(‖b‖+‖diag(M)⊙x‖)`, globale Energie über Grobkorrektur entlang des Konstantvektors schließen. Ohne diese drei Punkte stagniert CG bzw. driftet die Energie schon in f64 (Details: Aufarbeitung Task_04, Abschnitt 5); auf der GPU in f32 erst recht.
 
 ## Auffälligkeiten & Details
 
@@ -80,6 +83,7 @@ Dinge, die global noch zu beachten sind: Besonderheiten, bekannte Einschränkung
 - **[Task_03] Biome + Svelte:** Biome 2 sieht Nutzung im Svelte-Markup nicht → Override in `biome.json` (unused-Regeln für `*.svelte` aus); `npm run check` prüft dort. Die Design-CSS-Dateien in `src/ui/theme/` sind vom Formatter ausgenommen.
 - **[Task_03] Node-Skripte unter Git-Bash:** Pfade nie als `/c/Users/...` an Node übergeben (wird zu `C:\c\Users\...`); Windows-Pfade `C:/Users/...` nutzen.
 - **[Task_03] Offene Punkte zur Durchsicht durch den Nutzer:** Editor-Hülle nur im Desktop-Layout (Tablet folgt in Task_07); Zeitanzeige zeigt vorläufig Teilschritte statt simulierter Zeit; Inspector-Auswahlfelder sind native Selects. Alle Entscheidungen dieses Tasks per Delegation getroffen.
+- **[Task_04] Offene Punkte zur Durchsicht durch den Nutzer:** Abweichung von der Task-Formel für die explizite Stabilitätsgrenze (strengere zellweise Grenze); das Energy2D-Szenario „zwei Körper“ ist selbst gewählt (der IFI-Artikel nennt keine Materialien/Maße); Robin-Halbzellenform ist eigene Herleitung (keine FV-Primärquelle gefunden, durch exakten Wandtest und MMS-Ordnung 2 belegt). Alle Entscheidungen per Delegation.
 - **[Roadmap] Readback ist asynchron** (`mapAsync`); Sensorwerte laufen ein bis drei Bilder nach. Nie pro Teilschritt zurücklesen.
 - **[Roadmap] Geräteverlust** (device lost) muss überall behandelt werden: Ressourcen neu erzeugen.
 - **[Roadmap] Ungeprüfte Sollwerte:** Geometrie und Materialdaten der ISO-10211-Fälle, de-Vahl-Davis-Geschwindigkeitsmaxima und Gray/Giorgini-Grenzen stammen nur aus dem Gedächtnis der Rechercheure und sind in den Research-Schritten an Primärquellen zu prüfen.
