@@ -35,7 +35,7 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_15)
+## Code-Struktur (Stand Task_16)
 
 | Pfad | Inhalt |
 |---|---|
@@ -66,6 +66,10 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/sim/ref/flow.ts`, `flow-analysis.ts` | **f64-Strömung** (Task_13, Orakel): MAC-Gitter, `buildFlowGeometry` (Flächenanteile, Knotenarten, Geisterkoeffizienten der Haftbedingung, Druckoperator als `MgLevel` – dieselben Zahlen lädt die GPU hoch), `stepFlow` (Heun für MUSCL/van-Leer-Advektion + explizite Viskosität, inkrementelle Projektion über `MultigridPreconditioner` + PCG), Auslass mit Rückströmungsbehandlung, `flowTimeStep` (CFL); Auswertung: Problem aus Rasterfeldern, kinetische Energie, Divergenz, Stromfunktion, Kontrollvolumen-Kräfte, Nulldurchgänge. Aufarbeitung `docs/research/Task_13-stroemung-projektion.md`. |
 | `src/sim/gpu/flow.ts` + `flow.wgsl` | **GPU-Strömung** (Task_13): `GpuFlowSolver` – je Teilschritt CFL-Reduktion → Δt **auf der GPU** (NaN-Sperre über das ganze Feld), zwei Heun-Stufen (eine Stufe in place), Divergenz → `GpuMultigrid` (Druck, V(2,2), festes Budget, eingefroren nach Konvergenz) → Korrektur, Uhr mit TwoSum; Mittelwertabzug bei singulärem Druck; `encodeSteps`/`encodeSpeed` (|u| für den Renderer, `speedSource`), `copyClock`/`parseClock` (asynchrone Uhr), `readState`/`readRows` (Tests, Kräfte). Bindungen je Einstiegspunkt über `layout: "auto"` (höchstens 8 Storage-Buffer je Kernel). |
 | `src/sim/flow-scene.ts` | Szene → Strömungsproblem (Task_13): Fluid der Szene (`sceneFluid`: Hintergrund bzw. erstes Fluid; ρ, μ, c_p, k, β aus Datei oder Bibliothek), `flowProblemFromScene` (null ohne `scene.flow`), `sceneFans` (Formen mit Rolle `fan` → Rechteckgebiete, Task_14). |
+| `src/sim/radiation/view-factors.ts` | **Sichtfaktoren und Radiosität** (Task_16, f64, geometrieunabhängig): deterministische Strahlen (Rang-1-Gitter in Ganzzahlarithmetik, u = sin φ gleichverteilt = 2D-Kosinusgesetz), Eimergitter mit DDA, Strecken-Schnitt (zugewandte Seiten bevorzugt), Lücken → nächstes Randstück der Austrittsseite; `viewFactors` (symmetrische Austauschlängen, ≤ 50 Sinkhorn-Schritte bis 10⁻⁴, Rest exakt auf die Diagonale → Reziprozität und Zeilensumme 1 exakt), `solveRadiosity` (Jacobi), `radiosityFlux` (q = J − H). |
+| `src/sim/radiation/model.ts` | Szene → Strahlungsmodell (Task_16): Flächenstücke aus den analytischen Konturen (Ellipsen als Polygon, Beschnitt aufs Gebiet, nur Grenzen undurchsichtig ↔ durchsichtig, Besitzerprüfung gegen Doppelkanten), Randstücke je Seite (Umgebung/reflektierend), Außenflächen undurchsichtiger Randzellen, Zellgewichte; `radiationSources` (je Zelle Q = A (T_lin − T) + B), Stabilitätsgrenze je Bild, `RADIATION_MODES` (Interaktiv: Stück 4 Zellen, 128 Strahlen, 8 Sweeps; Genau: 2 Zellen, 512 Strahlen, 32 Sweeps). |
+| `src/sim/radiation/worker.ts`, `client.ts` | Sichtfaktoren im Web Worker (nur der neueste Auftrag zählt, `radiationKey` = strahlungsrelevante Szenenteile + Modus). |
+| `src/sim/gpu/radiation.ts` + `radiation.wgsl` | **Strahlung je Bild auf der GPU** (Task_16): Sammeln der Stücktemperaturen aus θ + lo, Jacobi-Radiosität warm gestartet, H, je Stück a/b, je Zelle (A, θ, B) in den Strahlungsbereich des Randpuffers `bnd` der Leitung (Zelleinträge hinter den 2(nx+ny) Randflächen; der Stufenkernel liest sie bei `Stage.rad` = 1 wie eine Randfläche – kein weiterer Storage-Buffer, Bilanzterm `radiation` über Diagnoseplatz 6). |
 | `src/sim/ref/convection.ts` | **f64-Kopplung** (Task_14, Orakel): Flächenflüsse, Advektion der Temperatur (MUSCL, Flussform, Randbuchung), Auftrieb, Ventilatorkraft, `stepCoupled` (Kräfte → Strömungsschritt → Heun über Leitung + Advektion). `COUPLED_DT_FACTOR` = 0,8. Aufarbeitung `docs/research/Task_14-konvektion-kopplung.md`. |
 | `src/sim/gpu/convection.ts` + `convection.wgsl` | **GPU-Kopplung** (Task_14): `GpuConvection.encodeSteps` – je Teilschritt Pass 1 (Δt, Kraftfeld `force` in `Node.force`, Strömungsstufen, Projektion, Uhr), Kopie Δt → τ-Uniform der Wärmestufen, Pass 2 (`faceflux`, `advect` + `GpuHeatSolver.encodeCoupledStage` je Heun-Stufe). `fanNodes` (Ventilator → Knotengewichte). Die Wärme-Bilanz läuft mit der Strömungsuhr (`setExternalClock`). |
 | `src/sim/regime.ts` | Kennzahlen Pr, Ra, Re, Gr, Grenzschicht in Zellen, Regime (laminar / unteraufgelöst / turbulent), Boussinesq-Warnung, Nusselt an Messlinien (Task_14). |
@@ -84,6 +88,14 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/ui/scene-file.ts` | Laden/Speichern von Szenendateien (File System Access API, sonst Download/`<input type="file">`). |
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
+
+## Flächenstrahlung (Task_16)
+
+- **Modell:** grau, diffus, undurchsichtige Festkörper, durchsichtige Fluide; Radiosität mit Sichtfaktoren aus Strahlen gegen die analytischen Konturen (nicht das Zellraster: kein Treppenfehler). Verbindlich: [`research/Task_16-flaechenstrahlung.md`](research/Task_16-flaechenstrahlung.md).
+- **Ablauf:** Szenenänderung → `radiationKey` geändert → Sichtfaktoren im Worker (`RadiationClient`, Interaktiv bei 512² ≈ 37 ms) → `GpuRadiation.setModel`. Je Bild vor den Schritten: `GpuRadiation.encode` (Sammeln → Jacobi → Zellquellen), danach die Leitungs- bzw. gekoppelten Schritte; die Quellen gelten für das ganze Bild (Eigenemission linearisiert in jeder Stufe, Einstrahlung um ein Bild verzögert).
+- **Stabilität:** simulierte Zeit je Bild ≤ ½ min C_c/A_c, A_c bei 1,1 × der höchsten Szenentemperatur (`radiationDtLimitAt`); `SimRuntime`/`CpuEngine` begrenzen die Schritte je Bild entsprechend (Statusleiste zeigt die Grenze im Tooltip).
+- **Abweichung vom Plan:** Sichtfaktoren nicht per GPU-Raycasting, sondern im Worker in TypeScript – gemessen schnell genug (Interaktiv 256²/512²: 16/37 ms, Akzeptanz < 100 ms), die Nachbehandlung (Symmetrie, Zeilensummen) läuft ohnehin auf der CPU, und die Oberfläche bleibt frei. Die Radiosität je Bild läuft auf der GPU (braucht das GPU-Temperaturfeld).
+- **Grenzen:** implizite Schritte und „stationär lösen“ kennen den Strahlungsterm nicht → mit Strahlung ist „stationär lösen“ gesperrt, die Laufzeit nutzt nur RKL2/explizit/gekoppelt. CPU-Modus: gleiche f64-Routinen im CPU-Worker.
 
 ## Strömungsvisualisierung und Zeitraffer (Task_15)
 

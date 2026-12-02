@@ -38,7 +38,6 @@ Graue, diffuse Wärmestrahlung zwischen Oberflächen wird berechnet: Sichtfaktor
 
 Vom Nutzer für diesen Task gewählt. Vor dem ersten Code (aber nach der `RUN_`-Umbenennung) wird die Theorie aufgearbeitet. Erst wenn die Aufarbeitung steht, beginnen die Umsetzungsschritte.
 
-<!-- RESEARCH-OFFEN: Nach Abschluss der Aufarbeitung Link eintragen und diese Zeile löschen. -->
 
 - **Zu klärende Fragen:** 2D-Sichtfaktoren (Hottel-Fadenmethode als Referenz, 2D-Kosinusgesetz), Monte-Carlo-/Raycasting-Fehler und Strahlzahl, Reziprozität und Bilanzschluss, Radiositätslösung und T⁴-Linearisierung, Kopplung an die Leitung, Testfälle.
 - **Vorgegebene Quellen / Normen / Referenzwerte:** Modest „Radiative Heat Transfer“; Fluent Theory Guide (S2S-Modell); Bericht-Tabelle (Hottel-Werte); `research_notes/physik_stand_der_technik.md`
@@ -51,7 +50,7 @@ Vorgehen:
 2. Die Theorie in `docs/research/Task_16-<thema>.md` aufarbeiten: Modell und Formeln mit Einheiten, betrachtete Varianten mit Vor- und Nachteilen, gewählter Ansatz mit Begründung, Gültigkeitsgrenzen und Annahmen, numerische Fallstricke.
 3. **Testorakel ableiten:** Referenzwerte, analytische Lösungen, Grenzfälle oder Erhaltungsgrößen festhalten, gegen die die Tests in `tests/` prüfen. Die Tests prüfen gegen diese Werte, nicht gegen die eigene Implementierung.
 4. Weicht das Ergebnis vom Plan dieses Tasks ab, Umsetzungsschritte und Akzeptanzkriterien anpassen und den Nutzer informieren, bevor Code entsteht. Ist oben eine Freigabe verlangt, die Aufarbeitung dem Nutzer vorlegen und erst nach seiner ausdrücklichen Zustimmung mit der Umsetzung beginnen.
-5. Link auf die Aufarbeitung hier eintragen: **Aufarbeitung:** `docs/research/…`
+5. Link auf die Aufarbeitung hier eintragen: **Aufarbeitung:** [`docs/research/Task_16-flaechenstrahlung.md`](../../docs/research/Task_16-flaechenstrahlung.md)
 
 ## Umsetzungsschritte
 
@@ -88,24 +87,23 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
+- Kosten (Node 24, Entwicklungsrechner): Neuberechnung Heizkörper-Szene Interaktiv 256²/512² = 16/37 ms (`tests/unit/sim/radiation/cost.bench.test.ts`), 1024² ≈ 115 ms, Genau 512² ≈ 365 ms. Akzeptanz (< 100 ms typische Szene) erfüllt.
+- Emissionsgrade: 53 von 62 Festkörpern der Bibliothek mit Quelle (FLIR T810442 Tab. 10.1, Engineering ToolBox, Design 1st, ThermoWorks; recherchiert per Hilfsagent, Werte aus den Seiten gelesen); ohne Wert (Standard 0,9): Silizium, GaAs, CVD-Diamant, Wärmeleitpaste, AlN, Zirkonoxid, Stein-/Glaswolle, Backkork. Fünf Werte sind Bandwerte (LW/SW), mehrere Ersatzzeilen (z. B. Al-Legierungen = Aluminium Blech, Edelstahl = 18-8 poliert) – jeweils im Locator vermerkt.
+
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Graue, diffuse Flächenstrahlung: Flächenstücke aus den analytischen Formkonturen (nicht aus dem Zellraster), Strahlen (Rang-1-Gitter, 2D-Kosinusgesetz) mit Eimergitter, Sichtfaktoren mit exakter Reziprozität und Zeilensumme 1, Radiosität (Jacobi), linearisierte Zellquellen in der Leitung (f64-Referenz, GPU-Stufen, gekoppelte Konvektion, CPU-Modus), Strahlungsränder Umgebung/reflektierend, Außenflächen, ε in Szene und Bibliothek (53 belegte Werte), Szenen-Tab „Strahlung“, Statusleiste, Bilanzterm „radiation“. **Abweichungen:** (1) Sichtfaktoren im Web Worker in TypeScript statt GPU-Raycasting – gemessen 16/37 ms (256²/512² Interaktiv), die Nachbehandlung ist ohnehin CPU-Arbeit; (2) Nachbehandlung: wenige Sinkhorn-Schritte + exakter Ausgleich auf der Diagonale statt Sinkhorn bis 10⁻¹² (der braucht ~900 Schritte, > 1 s); (3) „stationär lösen“ mit Strahlung gesperrt (implizite Schritte kennen den Term nicht); (4) Strahlungsflüsse als Pfeile nicht gebaut (optional im Plan).
+- **Learnings & Stolpersteine:** Frei stehende einseitige Platten in Tests verfälschen die Symmetrisierung (Strahlen treffen die Rückseite) – Testplatten zweiseitig modellieren; im Code bevorzugt der Strahl zugewandte Seiten bei deckungsgleichen Stücken (Aufschlag 10⁻⁵·Diagonale auf t). Netzwerkformeln (Incropera 13.30) setzen einheitliche Ausstrahlung je Fläche voraus → Orakeltest mit je einem Stück pro Fläche. Ellipsen: Enthaltenseins-Test gegen dasselbe Polygon wie die Kontur (sonst fallen Stücke weg, weil die Sehne innerhalb der echten Ellipse liegt). Randpuffer `bnd` hat jetzt 2(nx+ny) + nx·ny Einträge (+16 B je Zelle); der Stufenkernel liest Strahlung bei `Stage.rad` wie eine Randfläche (kein 9. Storage-Buffer).
+- **Wichtige Entscheidungen und ihre Gründe:** Konservativ: q = J − H (Erhaltung für jedes J, auch unkonvergiert) und dieselben Zellgewichte für Temperatur und Rückgabe. Eigenemission linearisiert in jeder Stufe, Einstrahlung um ein Bild verzögert; Stabilität durch Begrenzung der simulierten Zeit je Bild (½ min C/A bei 1,1 × höchster Szenentemperatur). Fixed-Zellen strahlen, ihr eigener Term wird nicht gebucht (Quelle wie Dirichlet). ε-Auflösung wie μ/β: eigener Wert, sonst unverändertes Bibliotheksmaterial, sonst 0,9. Modi: Interaktiv Stück 4 Zellen/128 Strahlen/8 Sweeps, Genau 2/512/32. Szenenformat ohne Versionssprung (optionale Felder `radiation`, `emissivity`). Design-Ergänzungen per Delegation (nur Beschreibung, kein neues CSS).
+- **Auswirkungen auf Folge-Tasks:** Task_17 (Sonne): `traceRay` und die Zellquellen wiederverwenden, Solar-Absorptionsgrad als eigenes Feld; Task_18: API um `radiation`, `emissivity`, Laufzeitstatus; Task_20: Strahlung ist Teil der Szene, Sichtfaktoren nicht speichern; Task_21: Strahlungs-Validierungsfälle aus den Tests. Folgepunkt (nicht geplant): „stationär lösen“ mit Strahlung per Picard-Iteration (A in die Diagonale des Mehrgitters), GPU-Raycaster für Genau bei 1024².
+- **Hinweise zu Tests und Befehlen:** `npx vitest run --project unit tests/unit/sim/radiation` (Orakel Crossed-String, Netzwerk, konzentrierte Lösung, Kosten mit `--silent=false`), `npx vitest run --project browser tests/browser/sim/gpu/radiation.test.ts tests/browser/ui/radiation.test.ts`. Materialliste neu erzeugen: `HEAT2D_WRITE_DOCS=1 npx vitest run --project unit tests/unit/core/materials`.

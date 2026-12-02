@@ -8,6 +8,8 @@ import {
   type FlowSettings,
   type Geometry,
   type Material,
+  type RadiationBoundary,
+  type RadiationSettings,
   type Role,
   type SceneDocument,
   type Sensor,
@@ -90,7 +92,7 @@ function intIn(o: Obj, key: string, path: string, lo: number, hi: number): numbe
 }
 
 function material(v: unknown, path: string): Material {
-  const o = obj(v, path, ["name", "k", "rho", "cp", "phase"], ["mu", "beta"]);
+  const o = obj(v, path, ["name", "k", "rho", "cp", "phase"], ["mu", "beta", "emissivity"]);
   const phase = field(o, "phase", path);
   if (phase !== "solid" && phase !== "fluid") fail(join(path, "phase"), 'muss "solid" oder "fluid" sein');
   const m: Material = {
@@ -102,7 +104,37 @@ function material(v: unknown, path: string): Material {
   };
   if (o.mu !== undefined) m.mu = num(o, "mu", path, "positive");
   if (o.beta !== undefined) m.beta = num(o, "beta", path, "positive");
+  if (o.emissivity !== undefined) {
+    const e = num(o, "emissivity", path, "nonneg");
+    if (e > 1) fail(join(path, "emissivity"), `muss zwischen 0 und 1 liegen (ist ${e})`);
+    m.emissivity = e;
+  }
   return m;
+}
+
+function radiationBoundary(v: unknown, path: string): RadiationBoundary {
+  if (typeof v !== "object" || v === null) fail(path, "muss ein Objekt sein");
+  const type = (v as Obj).type;
+  switch (type) {
+    case "environment": {
+      const o = obj(v, path, ["type"], ["temperature"]);
+      return o.temperature === undefined ? { type } : { type, temperature: kelvin(o, "temperature", path) };
+    }
+    case "reflective":
+      obj(v, path, ["type"]);
+      return { type };
+    default:
+      return fail(join(path, "type"), 'muss "environment" oder "reflective" sein');
+  }
+}
+
+function radiationSettings(v: unknown, path: string): RadiationSettings {
+  const o = obj(v, path, ["boundary"]);
+  const bp = join(path, "boundary");
+  const bo = obj(field(o, "boundary", path), bp, SIDES);
+  const boundary = {} as Record<Side, RadiationBoundary>;
+  for (const side of SIDES) boundary[side] = radiationBoundary(field(bo, side, bp), join(bp, side));
+  return { boundary };
 }
 
 function flowBoundary(v: unknown, path: string): FlowBoundary {
@@ -277,7 +309,7 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     v,
     path,
     ["name", "domain", "grid", "initialTemperature", "background", "boundary", "materials", "shapes"],
-    ["depth", "sensors", "flow"],
+    ["depth", "sensors", "flow", "radiation"],
   );
   const dp = join(path, "domain");
   const d = obj(field(o, "domain", path), dp, ["width", "height"]);
@@ -322,5 +354,6 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     doc.sensors = (o.sensors as unknown[]).map((s, i) => sensor(s, `${snp}[${i}]`, ids));
   }
   if (o.flow !== undefined) doc.flow = flowSettings(o.flow, join(path, "flow"));
+  if (o.radiation !== undefined) doc.radiation = radiationSettings(o.radiation, join(path, "radiation"));
   return doc;
 }

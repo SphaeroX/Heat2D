@@ -12,6 +12,7 @@ export function netHeatInflow(
   const { nx, ny } = c.grid;
   const { gx, gy, source } = c;
   const { west, east, south, north } = c.sides;
+  const rad = c.rad;
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const p = j * nx + i;
@@ -29,6 +30,8 @@ export function netHeatInflow(
       // Nord
       if (j < ny - 1) r += (gy[p] ?? 0) * ((T[p + nx] ?? 0) - tp);
       else r += (north.A[i] ?? 0) * ((north.Tb[i] ?? 0) - tp) + (north.B[i] ?? 0);
+      // Strahlung (Task_16), nach den Flächen
+      if (rad) r += (rad.A[p] as number) * ((rad.Tb[p] as number) - tp) + (rad.B[p] as number);
       out[p] = r;
     }
   }

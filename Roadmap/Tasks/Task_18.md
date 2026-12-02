@@ -22,6 +22,7 @@ Alle Editor- und Simulationsaktionen sind als dokumentierte, typisierte Kommando
 - **Aus Task_12 (CPU-Modus):** Die Kommando-API muss beide Laufzeiten bedienen – nur über die Schnittstelle `Runtime` (`src/ui/runtime.ts`) und `RuntimeStats` (neu `backend`, `framesPerSecond`) gehen, nie direkt auf `SimRuntime`/GPU-Objekte. Abfrage „Rechenwerk“ (gpu/cpu) und die CPU-Gittergrenze (`src/sim/cpu/limits.ts`) anbieten.
 - **Aus Task_14 (Konvektion):** Neue Kommandos/Felder für die API: `updateScene` mit `flow` (null = aus; `src/ui/editor/flow.ts` `defaultFlow`, `flowBoundaryWithType`), Rolle `{ kind: "fan", speed }` an Formen, Material-Feld `beta`. Kennzahlen (Ra, Re, Pr, Regime, Nu) als Abfrage: `classifyRegime`/`nusselt` in `src/sim/regime.ts`.
 - **Aus Task_15:** Für die API: `Runtime.setTimeMode("transient" | "conduction")`, `Runtime.setSpeed(1 | 10 | 100 | 1000 | "max")`, `RuntimeStats.timeMode/speed`, `flow.frozen`; Sensor-Typ `anemometer` (Wert |u| m/s, Richtung in `SensorReading.directions`); Ansicht `ViewSettings.field` = temperature | speed | vorticity, `tracers`, `streamlines` (Browser-Einstellungen, nicht Szene).
+- **Aus Task_16:** Für die API: `updateScene` mit `radiation` (null = aus; `src/ui/editor/radiation.ts` `defaultRadiation`, `radiationBoundaryWithType`), Material-Feld `emissivity` (0…1, Standard 0,9), Laufzeitstatus `RuntimeStats.radiation` (Flächen, Rechenzeit, Bildgrenze), Bilanzterm `supplied.radiation`.
 
 ## Umfang
 

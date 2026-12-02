@@ -8,6 +8,7 @@ import type {
   FlowSettings,
   Geometry,
   Material,
+  RadiationSettings,
   Role,
   SceneDocument,
   Sensor,
@@ -37,6 +38,8 @@ export interface SceneChanges {
   boundary?: Partial<Record<Side, BoundarySpec>>;
   /** Strömung (Task_13/14); `null` schaltet sie aus */
   flow?: FlowSettings | null;
+  /** Flächenstrahlung (Task_16); `null` schaltet sie aus */
+  radiation?: RadiationSettings | null;
 }
 
 /** Änderbare Felder eines Sensors (nur die zum Typ passenden; das Ergebnis wird streng geprüft). */
@@ -209,6 +212,11 @@ function applyRaw(doc: SceneDocument, cmd: Command): CommandResult {
         back.flow = doc.flow ?? null;
         if (c.flow === null) delete next.flow;
         else next.flow = c.flow;
+      }
+      if (c.radiation !== undefined) {
+        back.radiation = doc.radiation ?? null;
+        if (c.radiation === null) delete next.radiation;
+        else next.radiation = c.radiation;
       }
       return { doc: next, inverse: { type: "updateScene", changes: back } };
     }

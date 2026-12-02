@@ -1,6 +1,6 @@
 # Heat2D – Kurzanleitung
 
-> Stand: 2026-12-02, nach Task_15. Heat2D simuliert **Wärmeleitung** in festen Körpern und **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU). Wärmestrahlung folgt in einer späteren Version.
+> Stand: 2026-12-02, nach Task_16. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU) und **Wärmestrahlung** zwischen Oberflächen.
 
 ## Starten
 
@@ -51,6 +51,14 @@
 - **Zeitraffer:** Dropdown neben der Zeitanzeige – × 1, × 10, × 100, × 1000 simulierte Sekunden je Sekunde oder „max“ (so schnell es geht); der erreichte Faktor steht unter der Zeit.
 - **Zeit-Betriebsarten** (nur mit Strömung): **Transient** – Strömung und Temperatur mit gemeinsamer Uhr. **Leitungs-Zeitraffer** – die Strömung wird angehalten (ihr Feld bleibt stehen und transportiert keine Wärme), die Temperatur läuft nur mit Wärmeleitung und großen Schritten; gedacht für langsame Wände (z. B. Stunden einer Betonwand). Die Statusleiste zeigt dann „Strömung eingefroren · nur Leitung“. **Stationär** – Knopf „Stationär lösen“ (nur Leitung, ohne Uhr).
 
+## Wärmestrahlung (seit Task_16)
+
+- **Szene → Strahlung: An** schaltet graue, diffuse Flächenstrahlung zwischen Festkörpern ein (Luft und andere Fluide sind durchsichtig). Je Gebietsseite: **Umgebung** (schwarz, feste Strahlungstemperatur, Standard = Umgebungstemperatur) oder **reflektierend** (Wand ohne Abstrahlung).
+- Der **Emissionsgrad ε** kommt vom Material (Bibliothek mit Quelle je Wert, eigene Materialien frei einstellbar; ohne Angabe 0,9). Metalle hängen stark vom Oberflächenzustand ab – blank poliert strahlen sie viel weniger als oxidiert.
+- Die Sichtfaktoren (wer sieht wen, mit Verdeckung) werden nach jeder Geometrieänderung im Hintergrund neu berechnet (typisch unter 0,1 s); die Statusleiste zeigt Zahl der Flächen und Rechenzeit.
+- Geprüft gegen Hottels Fadenmethode (Sichtfaktoren < 1 %), die Netzwerkmethode für graue Flächen und das Abkühlen einer Platte durch Strahlung (< 0,5 %); die Energiebilanz enthält die Strahlung.
+- **Grenzen:** keine spiegelnden Flächen, kein Glas, das Wärmestrahlung durchlässt, kein Spektrum, keine strahlenden Gase; „stationär lösen“ ist mit Strahlung gesperrt (die Simulation erreicht den stationären Zustand mit Zeitraffer).
+
 ## Wie belastbar sind die Zahlen?
 
 - Alle Rechnungen in SI-Einheiten; Leistungen und Energien **je Meter Tiefe** (2D-Schnitt), Anzeige in W über die eingestellte Tiefe.
@@ -60,7 +68,7 @@
 
 ## Grenzen des MVP
 
-- Keine Wärmestrahlung, keine Sonne/Thermostate – folgen in späteren Versionen. Im Leitungs-Zeitraffer transportiert die (eingefrorene) Strömung keine Wärme.
+- Keine Sonne/Thermostate – folgen in späteren Versionen. Im Leitungs-Zeitraffer transportiert die (eingefrorene) Strömung keine Wärme.
 - Keine Phasenwechsel, keine temperaturabhängigen Stoffwerte, keine Achsensymmetrie, keine bauphysikalischen Kennwerte (Ψ, U, f_Rsi) als Auswertung.
 - Noch nicht vorhanden: Skriptkonsole/Kommando-API, MCP-Server für KI-Modelle, Teilen per Link, Einbetten, PNG/Video-Export, Beispiel- und Validierungsgalerie, installierbare App bzw. Windows-Paket.
 - Die simulierte Zeit und das Temperaturfeld werden nicht in der Szenendatei gespeichert (nur die Szene selbst).

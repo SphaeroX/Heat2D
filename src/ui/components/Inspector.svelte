@@ -2,10 +2,13 @@
 // Inspector (docs/design.md, „Inspector-Inhalte“): Tab Objekt (Name, Geometrie in mm/°, Material,
 // thermische Rolle) und Tab Szene (Feldgröße, Auflösung, Schritte je Bild). Jede Änderung ist ein
 // Kommando (onCommand); Scrubben/Slider zeigen Zwischenstände (onPreview) ohne Historie.
+import { materialEmissivity } from "../../core/materials/library";
 import type { Command } from "../../core/scene/commands";
 import {
   type BoundarySpec,
+  DEFAULT_EMISSIVITY,
   type FlowBoundary,
+  type RadiationBoundary,
   type SceneDocument,
   type Sensor,
   type Shape,
@@ -21,9 +24,15 @@ import {
   flowBoundaryWithType,
 } from "../editor/flow";
 import type { MaterialTarget } from "../editor/materials";
+import {
+  defaultRadiation,
+  RADIATION_BOUNDARY_TYPES,
+  type RadiationBoundaryType,
+  radiationBoundaryWithType,
+} from "../editor/radiation";
 import { localBox } from "../editor/shape-ops";
 import type { MessageKey } from "../i18n/de";
-import { formatInteger, formatQuantity } from "../i18n/format";
+import { formatInteger, formatNumber, formatQuantity } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
 import type { IconName } from "../icons";
 import Icon from "./Icon.svelte";
@@ -145,6 +154,20 @@ const sceneFluidKey = $derived(
 function setFlowBoundary(side: Side, b: FlowBoundary) {
   if (!doc.flow) return;
   onCommand({ type: "updateScene", changes: { flow: { boundary: { ...doc.flow.boundary, [side]: b } } } });
+}
+
+// Strahlung (Task_16): an/aus und Strahlungsrand je Seite
+const RAD_KEY: Record<RadiationBoundaryType, MessageKey> = {
+  environment: "radiation.environment",
+  reflective: "radiation.reflective",
+};
+const radOptions = $derived(RADIATION_BOUNDARY_TYPES.map((b) => ({ value: b, label: t(RAD_KEY[b]) })));
+function setRadBoundary(side: Side, b: RadiationBoundary) {
+  if (!doc.radiation) return;
+  onCommand({
+    type: "updateScene",
+    changes: { radiation: { boundary: { ...doc.radiation.boundary, [side]: b } } },
+  });
 }
 
 const KIND: Record<Shape["geometry"]["kind"], { icon: IconName; key: MessageKey }> = {
@@ -394,6 +417,51 @@ function domain(axis: "width" | "height", v: number) {
           {/if}
         </div>
       </div>
+      <div class="section" data-testid="radiation-section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.radiation")}
+        </button>
+        <div class="section-body">
+          <div class="field-row">
+            <span class="label">{t("inspector.radiation")}</span>
+            <div class="segmented" role="group" aria-label={t("inspector.radiation")}>
+              <button type="button" aria-pressed={!doc.radiation} data-testid="radiation-off" onclick={() => doc.radiation && onCommand({ type: "updateScene", changes: { radiation: null } })}>{t("inspector.flowOff")}</button>
+              <button type="button" aria-pressed={!!doc.radiation} data-testid="radiation-on" onclick={() => !doc.radiation && onCommand({ type: "updateScene", changes: { radiation: defaultRadiation() } })}>{t("inspector.flowOn")}</button>
+            </div>
+          </div>
+          {#if doc.radiation}
+            {@const rb = doc.radiation.boundary}
+            {#each SIDE_ORDER as side (side)}
+              {@const b = rb[side]}
+              {@const sideName = t(SIDE_KEY[side])}
+              <div class="field-row">
+                <span class="label">{sideName}</span>
+                <Select
+                  value={b.type}
+                  options={radOptions.map((o) =>
+                    o.value === b.type && b.type === "environment"
+                      ? { ...o, trail: formatTemp(b.temperature ?? doc.initialTemperature) }
+                      : o,
+                  )}
+                  label={`${t("inspector.radiation")} ${sideName}`}
+                  testid={`radiation-${side}`}
+                  onchange={(type) => setRadBoundary(side, radiationBoundaryWithType(type, b))}
+                />
+              </div>
+              {#if b.type === "environment"}
+                <div class="bnd-params">
+                  <div class="field-row"><span class="label">{t("radiation.tSur")}</span>
+                    <UnitInput value={b.temperature ?? doc.initialTemperature} kind="temperature" unit={units.temperature} {locale} label={`${sideName} ${t("radiation.tSur")}`} testid={`radiation-${side}-T`} onCommit={(v) => setRadBoundary(side, { type: "environment", temperature: v })} />
+                  </div>
+                </div>
+              {/if}
+            {/each}
+            <p class="help">{t("inspector.radiationHint")}</p>
+          {:else}
+            <p class="help">{t("inspector.radiationOffHint")}</p>
+          {/if}
+        </div>
+      </div>
       <div class="section">
         <button class="section-head" type="button" aria-expanded="true">
           <Icon name="chevDown" extra="chev" />{t("inspector.units")}
@@ -540,6 +608,11 @@ function domain(axis: "width" | "height", v: number) {
             <div class="ed-prop"><span>λ</span><b>{formatQuantity(material.k, "W/(m·K)", locale, material.k < 10 ? 2 : 0)}</b></div>
             <div class="ed-prop"><span>ρ</span><b>{formatQuantity(material.rho, "kg/m³", locale, 0)}</b></div>
             <div class="ed-prop"><span>c<sub>p</sub></span><b>{formatQuantity(material.cp, "J/(kg·K)", locale, 0)}</b></div>
+            {#if material.phase === "solid"}
+              {@const eps = materialEmissivity(selected.material, material)}
+              {@const dflt = material.emissivity === undefined && eps === DEFAULT_EMISSIVITY}
+              <div class="ed-prop" data-testid="material-eps" title={dflt ? t("inspector.epsDefault") : undefined}><span>ε</span><b>{formatNumber(eps, locale, 2)}{dflt ? " *" : ""}</b></div>
+            {/if}
           {/if}
           <button class="btn btn--ghost btn--sm lib-link" type="button" data-testid="open-library" onclick={() => selected && onOpenLibrary({ kind: "shape", id: selected.id })}>
             <Icon name="library" />{t("inspector.openLibrary")}

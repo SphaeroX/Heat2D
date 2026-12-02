@@ -137,5 +137,5 @@ export interface HeatSolver {
 }
 
 export function emptySupplied(): SuppliedEnergy {
-  return { west: 0, east: 0, south: 0, north: 0, source: 0, fixed: 0, total: 0 };
+  return { west: 0, east: 0, south: 0, north: 0, source: 0, fixed: 0, radiation: 0, total: 0 };
 }

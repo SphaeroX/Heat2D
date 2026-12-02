@@ -37,7 +37,7 @@ export const STORED_ENERGY_RESOLUTION = 1e-6;
 
 export function summarizeBalance(r: EnergyReport): BalanceSummary {
   const s = r.supplied;
-  const terms = [s.west, s.east, s.south, s.north, s.source, s.fixed];
+  const terms = [s.west, s.east, s.south, s.north, s.source, s.fixed, s.radiation ?? 0];
   let supplied = 0;
   let removed = 0;
   for (const v of terms) {

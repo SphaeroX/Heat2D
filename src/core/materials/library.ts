@@ -2,7 +2,7 @@
 // `materials.json`. Die Bibliothek füllt nur `scene.materials` (Szenendateien bleiben selbstständig);
 // Quellen gehören in die Bibliothek, nicht ins Szenenformat. Liste mit Quellen: docs/materials.md.
 
-import type { Material } from "../scene/types";
+import { DEFAULT_EMISSIVITY, type Material } from "../scene/types";
 import libraryJson from "./materials.json";
 
 export const LIBRARY_FORMAT = "heat2d-material-library";
@@ -216,9 +216,19 @@ export function matchLibrary(key: string, m: Material, lib = LIBRARY): LibraryMa
     e.cp === m.cp &&
     e.phase === m.phase &&
     (m.mu === undefined || m.mu === e.mu) &&
-    (m.beta === undefined || m.beta === e.beta)
+    (m.beta === undefined || m.beta === e.beta) &&
+    (m.emissivity === undefined || m.emissivity === e.emissivity)
     ? e
     : undefined;
+}
+
+/**
+ * Emissionsgrad eines Szenenmaterials (Task_16): eigener Wert, sonst der belegte Wert eines unveränderten
+ * Bibliotheksmaterials (wie μ und β), sonst `DEFAULT_EMISSIVITY`. Fluide strahlen nicht (0).
+ */
+export function materialEmissivity(key: string, m: Material): number {
+  if (m.phase === "fluid") return 0;
+  return m.emissivity ?? matchLibrary(key, m)?.emissivity ?? DEFAULT_EMISSIVITY;
 }
 
 /** Prandtl-Zahl Pr = μ c_p / k (undefined ohne μ). */

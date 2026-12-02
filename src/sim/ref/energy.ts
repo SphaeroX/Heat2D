@@ -20,6 +20,8 @@ export interface PowerTerms extends Record<Side, number> {
   source: number;
   /** Wärmestrom aus festen Zellen in freie Zellen */
   fixed: number;
+  /** linearisierte Strahlungsquellen der freien Zellen (Task_16) */
+  radiation: number;
   total: number;
 }
 
@@ -34,6 +36,7 @@ export function powerTerms(c: Coefficients, T: Float64Array): PowerTerms {
     boundary: 0,
     source: 0,
     fixed: 0,
+    radiation: 0,
     total: 0,
   };
   for (const side of SIDES) {
@@ -61,7 +64,15 @@ export function powerTerms(c: Coefficients, T: Float64Array): PowerTerms {
   for (let j = 0; j < ny - 1; j++) {
     for (let i = 0; i < nx; i++) face(j * nx + i, (j + 1) * nx + i, gy[j * nx + i] ?? 0);
   }
-  terms.total = terms.boundary + terms.source + terms.fixed;
+  const rad = c.rad;
+  if (rad) {
+    for (let p = 0; p < T.length; p++) {
+      if (fixed[p] === 1) continue;
+      terms.radiation +=
+        (rad.A[p] as number) * ((rad.Tb[p] as number) - (T[p] as number)) + (rad.B[p] as number);
+    }
+  }
+  terms.total = terms.boundary + terms.source + terms.fixed + terms.radiation;
   return terms;
 }
 

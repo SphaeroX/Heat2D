@@ -8,6 +8,15 @@ import { physicsUnchanged } from "../../core/scene/sensors";
 import type { SceneDocument } from "../../core/scene/types";
 import type { ArrowWindow } from "../../render/scale";
 import { type AccuracyMode, MODES, type ModeConfig } from "../modes";
+import { radiationKey } from "../radiation/client";
+import {
+  buildRadiationModel,
+  RADIATION_MODES,
+  type RadiationModel,
+  radiationDtLimitAt,
+  radiationSources,
+  sceneMaxTemperature,
+} from "../radiation/model";
 import type { HeaterReport } from "../raster/assemble";
 import { CpuRasterBackend, SceneCompiler } from "../raster/compiler";
 import { RefHeatSolver } from "../ref-solver";
@@ -41,6 +50,14 @@ export interface CpuFrame {
   arrows: Float32Array<ArrayBuffer> | null;
   /** Rechenzeit der Schritte dieses Bildes, ms */
   computeMs: number;
+  /** Flächenstrahlung (Task_16), null ohne Strahlung */
+  radiation: {
+    patches: number;
+    exterior: number;
+    viewFactorMs: number;
+    frameDtLimit: number;
+    error: string | null;
+  } | null;
 }
 
 export interface SceneInfo {
@@ -64,6 +81,16 @@ export class CpuEngine {
   private timeBase = 0;
   private stepBase = 0;
   private backup: { T: Float64Array; time: number; steps: number } | null = null;
+  /** Flächenstrahlung (Task_16): Modell der Szene, Radiosität des letzten Bilds (Warmstart) */
+  private rad: {
+    key: string;
+    model: RadiationModel | null;
+    J: Float64Array | undefined;
+    ms: number;
+    error: string | null;
+    dtLimit: number;
+  } | null = null;
+  private rhoCp: Float64Array | null = null;
 
   /** Übernimmt eine Szene; `reset` = Anfangsfeld und t = 0 (Laden), sonst bleibt das Feld bei gleichem Gitter. */
   async setScene(doc: SceneDocument, reset: boolean): Promise<SceneInfo> {
@@ -90,12 +117,38 @@ export class CpuEngine {
       this.probeKey = "";
     }
     this.applyMode();
+    this.rhoCp = r.problem.rhoCp;
+    this.updateRadiation(doc);
     // der Compiler hält T₀ bei Teiländerungen an Ort und Stelle aktuell
     this.T0 = r.T0;
     this.heaters = r.heaters;
     this.backup = null;
     if (reset) this.reset();
     return { grid: { nx, ny }, heaters: this.heaters, physicsChanged: true };
+  }
+
+  /** Strahlungsmodell neu aufbauen, wenn sich Geometrie, Materialien, Ränder, Gitter oder Modus ändern. */
+  private updateRadiation(doc: SceneDocument): void {
+    const key = radiationKey(doc, this.modeCfg.mode);
+    if (!key) {
+      this.rad = null;
+      this.solver?.setRadiationSources(null);
+      return;
+    }
+    if (this.rad?.key === key) return;
+    const t0 = performance.now();
+    let model: RadiationModel | null = null;
+    let error: string | null = null;
+    try {
+      model = buildRadiationModel(doc, RADIATION_MODES[this.modeCfg.mode]);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    const dtLimit =
+      model && this.rhoCp
+        ? radiationDtLimitAt(model, this.rhoCp, sceneMaxTemperature(doc) * 1.1)
+        : Number.POSITIVE_INFINITY;
+    this.rad = { key, model, J: undefined, ms: performance.now() - t0, error, dtLimit };
   }
 
   private gridSize(): { nx: number; ny: number } {
@@ -114,6 +167,7 @@ export class CpuEngine {
   setMode(mode: AccuracyMode): void {
     this.modeCfg = MODES[mode];
     this.applyMode();
+    if (this.applied) this.updateRadiation(this.applied);
   }
 
   /** Sensorprogramm (Szenensensoren und Hilfsfühler, z. B. „T unter dem Zeiger“) in Weltkoordinaten. */
@@ -146,7 +200,22 @@ export class CpuEngine {
     if (!s) return null;
     const t0 = performance.now();
     if (req.steps > 0) {
-      s.step(req.steps);
+      let steps = req.steps;
+      const rad = this.rad;
+      const m = rad?.model;
+      if (rad && m && m.nx === s.grid.nx && m.ny === s.grid.ny) {
+        // Strahlung (Task_16): Quellen am Bildanfang, simulierte Zeit je Bild begrenzt
+        const dt = s.plan?.dt ?? 0;
+        if (dt > 0 && Number.isFinite(rad.dtLimit))
+          steps = Math.max(1, Math.min(steps, Math.floor(rad.dtLimit / dt)));
+        const src = radiationSources(m, s.field, {
+          ...(rad.J ? { J0: rad.J } : {}),
+          sweeps: RADIATION_MODES[this.modeCfg.mode].sweeps,
+        });
+        rad.J = src.J;
+        s.setRadiationSources({ A: src.A, Tb: src.Tlin, B: src.B });
+      }
+      s.step(steps);
       this.backup = null;
     }
     const computeMs = performance.now() - t0;
@@ -191,6 +260,15 @@ export class CpuEngine {
       field: { minK, maxK, qMax },
       arrows,
       computeMs,
+      radiation: this.rad
+        ? {
+            patches: this.rad.model?.patches.length ?? 0,
+            exterior: this.rad.model?.exterior.length ?? 0,
+            viewFactorMs: this.rad.ms,
+            frameDtLimit: this.rad.dtLimit,
+            error: this.rad.error,
+          }
+        : null,
     };
   }
 

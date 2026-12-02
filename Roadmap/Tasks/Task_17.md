@@ -17,6 +17,7 @@ Eine Sonne als Parallelstrahl (Richtung aus Winkel oder Datum/Uhrzeit/Breitengra
 
 - **Aus Task_12 (CPU-Modus):** Im CPU-Modus kommen Sensorwerte mit jedem Bild aus dem Worker (Verzögerung ≈ 1 Bild); ein Regler, der im Löserschritt wirken soll, gehört in beide Rechenwerke (GPU-Kernel und `CpuEngine`).
 - **Aus Task_15 (Zeitraffer):** Ziel-Echtzeitfaktor ×1 … ×1000 oder „max“ (`SpeedSetting`, `Runtime.setSpeed`); Tagesgang der Sonne über Stunden braucht den Leitungs-Zeitraffer (`setTimeMode("conduction")`: Strömung eingefroren) oder „max“. Die simulierte Zeit ist `SimRuntime.simTime` (bei Kopplung die Strömungsuhr). Ein Thermostat muss in beiden Betriebsarten wirken (gekoppelte Stufen und `encodeSteps`).
+- **Aus Task_16 (Strahlung):** Flächenstücke mit Normalen, Zellgewichten und Strahlen gegen die analytischen Konturen gibt es schon (`src/sim/radiation/model.ts`, `view-factors.ts`: `buildPatches`, `traceRay` mit Eimergitter). Sonnenstrahlen als paralleles Bündel lassen sich mit `traceRay` gegen dieselben Stücke verfolgen; die absorbierte Leistung geht am einfachsten als zusätzlicher B-Anteil in die Zellquellen (`radiationSources` bzw. `radiation.wgsl` `cellsrc`), dann zählt sie in der Bilanz unter „Strahlung“. Solar-Absorptionsgrad ≠ ε (zwei Bänder) – neues Materialfeld. Mit Strahlung ist „stationär lösen“ gesperrt (Strahlung kennt nur explizite/RKL2-Schritte); simulierte Zeit je Bild ist durch `radiationDtLimitAt` begrenzt.
 
 ## Umfang
 

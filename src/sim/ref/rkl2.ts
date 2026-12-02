@@ -75,6 +75,8 @@ export function rkl2Stages(tau: number, dtPos: number): number {
 export interface SuppliedEnergy extends Record<Side, number> {
   source: number;
   fixed: number;
+  /** Strahlung (Task_16): Netto-Zufuhr der linearisierten Strahlungsquellen; fehlt ohne Strahlung */
+  radiation?: number;
   total: number;
 }
 
@@ -159,7 +161,16 @@ export function stepRkl2Balanced(
   tau: number,
   s: number,
 ): { T: Float64Array<ArrayBuffer>; supplied: SuppliedEnergy } {
-  const sup: SuppliedEnergy = { west: 0, east: 0, south: 0, north: 0, source: 0, fixed: 0, total: 0 };
+  const sup: SuppliedEnergy = {
+    west: 0,
+    east: 0,
+    south: 0,
+    north: 0,
+    source: 0,
+    fixed: 0,
+    radiation: 0,
+    total: 0,
+  };
   const out = rkl2Core(c, T, tau, s, (Y, w) => {
     const p = powerTerms(c, Y);
     sup.west += w * p.west;
@@ -168,6 +179,7 @@ export function stepRkl2Balanced(
     sup.north += w * p.north;
     sup.source += w * p.source;
     sup.fixed += w * p.fixed;
+    sup.radiation = (sup.radiation ?? 0) + w * p.radiation;
     sup.total += w * p.total;
   });
   return { T: out, supplied: sup };

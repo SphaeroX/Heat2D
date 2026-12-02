@@ -554,6 +554,15 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Strahlung (Task_16, per Delegation)
+
+Nur Beschreibung, **kein neues CSS, keine neue Komponente**. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Szenen-Tab „Strahlung“** (nach „Strömung“): `.segmented` Aus | An; je Seite Design-Dropdown Umgebung (Trail: Strahlungstemperatur) | Reflektierend, bei Umgebung darunter eingerückt `.bnd-params` mit `UnitInput` „Strahlungstemp.“ in der Temperatur-Anzeigeeinheit; Hilfetext zum Modell.
+- **Material:** im Objekt-Tab unter λ/ρ/c_p eine Zeile „ε“ (nur Festkörper; ohne Angabe „0,90 *“ mit Tooltip „Standardwert“); im Bibliotheksdialog beim eigenen Material ein Zahlenfeld „ε“ (leer = Standard, Fehlerzustand außerhalb 0…1).
+- **Statusleiste:** „Strahlung · n Flächen · Sichtfaktoren x ms“ (Tooltip: Stücke, Außenflächen, größte simulierte Zeit je Bild); während der Neuberechnung „Sichtfaktoren werden berechnet …“, Fehler als `badge--error`.
+- **„Stationär lösen“** mit Strahlung deaktiviert (Tooltip mit Begründung).
+
 ### Strömungsvisualisierung und Zeitraffer (Task_15, per Delegation)
 
 Umgesetzt mit vorhandenen Komponenten; einzige CSS-Ergänzung `.time-select .select { width: auto }` (Zeitraffer-Dropdown wie im Entwurf `style="width:auto"`, auch im Artefakt nachgezogen). **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: Screenshots `app-tracer-stromlinien.png`, `app-leitungs-zeitraffer.png` aus `tests/e2e/flow-overlay.spec.ts`.

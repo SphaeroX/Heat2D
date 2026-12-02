@@ -83,6 +83,18 @@ export class RefHeatSolver implements HeatSolver {
     this.e0 = storedEnergy(this.c, this.T, this.tRef);
   }
 
+  /**
+   * Linearisierte Strahlungsquellen je Zelle (Task_16): Q = A (Tb − T) + B in W/m; null = keine. Gilt bis
+   * zum nächsten Aufruf bzw. `setProblem`. Implizite Schritte und „stationär lösen“ kennen den Term nicht.
+   */
+  setRadiationSources(rad: { A: Float64Array; Tb: Float64Array; B: Float64Array } | null): void {
+    const n = this.T.length;
+    if (rad && (rad.A.length !== n || rad.Tb.length !== n || rad.B.length !== n))
+      throw new RangeError(`Strahlungsquellen: Länge ≠ ${n}`);
+    if (rad) this.c.rad = rad;
+    else delete this.c.rad;
+  }
+
   setProblem(problem: ConductionProblem): void {
     const same = problem.grid.nx === this.c.grid.nx && problem.grid.ny === this.c.grid.ny;
     this.c = buildCoefficients(problem);
@@ -131,6 +143,7 @@ export class RefHeatSolver implements HeatSolver {
         s.north += plan.dt * p.north;
         s.source += plan.dt * p.source;
         s.fixed += plan.dt * p.fixed;
+        s.radiation = (s.radiation ?? 0) + plan.dt * p.radiation;
         s.total += plan.dt * p.total;
         this._time += plan.dt;
         this._steps++;
@@ -140,7 +153,8 @@ export class RefHeatSolver implements HeatSolver {
     for (let n = 0; n < count; n++) {
       const r = stepRkl2Balanced(this.c, this.T, plan.dt, plan.stages);
       this.T = r.T;
-      for (const key of Object.keys(this.sup) as (keyof SuppliedEnergy)[]) this.sup[key] += r.supplied[key];
+      for (const key of Object.keys(this.sup) as (keyof SuppliedEnergy)[])
+        this.sup[key] = (this.sup[key] ?? 0) + (r.supplied[key] ?? 0);
       this._time += plan.dt;
       this._steps++;
     }

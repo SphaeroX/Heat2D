@@ -20,6 +20,25 @@ export interface Material {
   mu?: number;
   /** Wärmeausdehnungskoeffizient β, 1/K, > 0 (optional, seit Task_14; Auftrieb im Fluid, fehlt: kein Auftrieb) */
   beta?: number;
+  /**
+   * Emissionsgrad ε der Oberfläche, 0…1 (optional, seit Task_16; grau, diffus). Nur Festkörper strahlen,
+   * Fluide sind durchsichtig. Fehlt der Wert, gilt `DEFAULT_EMISSIVITY`.
+   */
+  emissivity?: number;
+}
+
+/** Emissionsgrad, wenn ein Festkörper keinen angibt (typisch nichtmetallische Oberflächen, Task_16). */
+export const DEFAULT_EMISSIVITY = 0.9;
+
+/**
+ * Strahlungsrand einer Gebietsseite (Task_16): „Umgebung“ = schwarze Umgebung fester Temperatur
+ * (fehlt `temperature`: Anfangstemperatur der Szene), „reflektierend“ = diffus reflektierende Wand (ε = 0).
+ */
+export type RadiationBoundary = { type: "environment"; temperature?: number } | { type: "reflective" };
+
+/** Flächenstrahlung der Szene (Task_16): fehlt das Feld, gibt es keine Strahlung. */
+export interface RadiationSettings {
+  boundary: Record<Side, RadiationBoundary>;
 }
 
 /**
@@ -136,6 +155,8 @@ export interface SceneDocument {
   sensors?: Sensor[];
   /** inkompressible Strömung im Fluid (optional, seit Task_13; fehlt das Feld, ruht das Fluid) */
   flow?: FlowSettings;
+  /** graue, diffuse Flächenstrahlung (optional, seit Task_16; fehlt das Feld, keine Strahlung) */
+  radiation?: RadiationSettings;
 }
 
 /** Standardtiefe des 2D-Schnitts, m. */

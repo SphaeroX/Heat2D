@@ -29,6 +29,11 @@ export interface Coefficients {
   fixed: Uint8Array;
   fixedT: Float64Array;
   sides: Record<Side, SideCoefficients>;
+  /**
+   * Linearisierte Strahlungsquelle je Zelle (Task_16, optional): Q_p = A_p (Tb_p − T_p) + B_p in W/m,
+   * A in W/(m·K). Gilt nur für freie Zellen; wird je Bild aus dem Strahlungsmodell neu gesetzt.
+   */
+  rad?: { A: Float64Array; Tb: Float64Array; B: Float64Array };
 }
 
 /** Harmonischer Flächenleitwert nach Abschnitt 3.3: (2·kP·kE/(kP+kE))·(Länge/Abstand). */

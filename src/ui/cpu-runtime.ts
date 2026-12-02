@@ -527,6 +527,9 @@ export class CpuRuntime implements Runtime {
         : null,
       timeMode: this.timeMode,
       speed: this.speed,
+      radiation: f?.radiation
+        ? { ...f.radiation, active: !!f.radiation.patches || !!f.radiation.exterior, computing: false }
+        : null,
     });
   }
 

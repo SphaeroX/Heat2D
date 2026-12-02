@@ -21,6 +21,7 @@ Szenen lassen sich ohne Server per Link teilen (komprimiert im URL-Fragment) und
 
 - **Aus Task_12 (CPU-Modus):** Im CPU-Modus sind Feld-Canvas (2D, `putImageData` in Gittergröße) und Overlay-Canvas (2D) normale Canvas – PNG-Export dort über `drawImage` beider Canvas statt über eine GPU-Textur. Geteilte Links mit großen Gittern werden im CPU-Modus heruntergerechnet geladen (Hinweis-Toast vorhanden).
 - **Aus Task_15:** Tracer und Stromlinien (`FlowOverlay`, `src/render/flow-overlay.ts`) zeichnen nach `FieldOverlay` in denselben Overlay-Canvas (`loadOp: "load"`) – beim Offscreen-Export nach `FieldOverlay.encode(…, { load: true })` ebenfalls `FlowOverlay.encode(enc, view)` aufrufen. Tracer sind zustandsbehaftet (Partikelpuffer); ein Video-Export sollte sie normal weiterlaufen lassen. Im CPU-Modus gibt es keine Strömungs-Overlays.
+- **Aus Task_16:** Strahlung erzeugt keine eigene Darstellung (Strahlungsflüsse als Pfeile wurden nicht gebaut); geteilte Links müssen `radiation` und `emissivity` mitnehmen (Teil der Szene). Die Sichtfaktoren entstehen beim Laden im Worker neu (nicht im Link speichern).
 
 ## Umfang
 

@@ -14,7 +14,8 @@ import {
   searchMaterials,
 } from "../../core/materials/library";
 import type { Command } from "../../core/scene/commands";
-import type { Material, SceneDocument } from "../../core/scene/types";
+import { DEFAULT_EMISSIVITY, type Material, type SceneDocument } from "../../core/scene/types";
+import { parseNumber } from "../../core/units/units";
 import {
   assignLibraryMaterial,
   assignMaterialKey,
@@ -160,8 +161,22 @@ function startCopy(m: LibraryMaterial) {
     rho: m.rho,
     cp: m.cp,
     phase: m.phase,
+    ...(m.emissivity !== null && m.phase === "solid" ? { emissivity: m.emissivity } : {}),
   };
   sel = { kind: "new" };
+}
+let epsError = $state(false);
+/** ε eines eigenen Materials (leer = Standardwert 0,9); nur 0…1 */
+function setDraftEps(text: string) {
+  if (!draft) return;
+  if (text.trim() === "") {
+    delete draft.emissivity;
+    epsError = false;
+    return;
+  }
+  const v = parseNumber(text, locale);
+  epsError = v === null || v < 0 || v > 1;
+  if (!epsError) draft.emissivity = v as number;
 }
 function startNew() {
   draft = { name: t("library.newName"), k: 1, rho: 1000, cp: 1000, phase: "solid" };
@@ -289,6 +304,20 @@ function onKey(e: KeyboardEvent) {
             <div class="field-row"><span class="label">c<sub>p</sub></span>
               <UnitInput value={draft.cp} kind="specificHeat" {locale} digits={0} label={t("library.cp")} min={1e-9} testid="own-cp" onCommit={(v) => draft && (draft.cp = v)} />
             </div>
+            {#if draft.phase === "solid"}
+              <div class="field-row"><span class="label">ε</span>
+                <div class="input-wrap" class:is-error={epsError}>
+                  <input
+                    class="input input--num"
+                    aria-label={t("library.eps")}
+                    data-testid="own-eps"
+                    value={draft.emissivity === undefined ? "" : formatNumber(draft.emissivity, locale, 2)}
+                    placeholder={formatNumber(DEFAULT_EMISSIVITY, locale, 2)}
+                    onchange={(e) => setDraftEps((e.currentTarget as HTMLInputElement).value)}
+                  />
+                </div>
+              </div>
+            {/if}
             <div class="field-row"><span class="label">{t("library.phase")}</span>
               <div class="segmented" role="group" aria-label={t("library.phase")}>
                 <button type="button" aria-pressed={draft.phase === "solid"} onclick={() => draft && (draft.phase = "solid")}>{t("library.solid")}</button>

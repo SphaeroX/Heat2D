@@ -39,7 +39,7 @@ const UNIFORM_STRIDE = 256;
 export const MAX_STAGES = 1000;
 /** Anzahl Staging-Buffer im Readback-Ring. */
 const RING = 3;
-/** Diagnosepuffer: 0 E, 1 West, 2 Ost, 3 Süd, 4 Nord, 5 feste Zellen. */
+/** Diagnosepuffer: 0 E, 1 West, 2 Ost, 3 Süd, 4 Nord, 5 feste Zellen, 6 Strahlung (Task_16). */
 const DIAG_FLOATS = 8;
 /** Staging je Diagnose: Diagnosepuffer, danach die Löserstatistik des Mehrgitters (ab Float 8). */
 const STAGING_FLOATS = 20;
@@ -126,6 +126,10 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   private seq = 0;
   private sup: SuppliedEnergy = emptySupplied();
   private destroyed = false;
+  /** Strahlungsquellen aktiv (Task_16): Stufen lesen die Zelleinträge hinter den Randflächen in `bnd` */
+  private radOn = false;
+  private radLoad: { pipe: GPUComputePipeline; src: GPUBuffer | null; group: GPUBindGroup | null } | null =
+    null;
 
   // implizit/stationär (Task_11): Mehrgitter wird erst bei Bedarf angelegt
   private mg: GpuMultigrid | null = null;
@@ -286,7 +290,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     const m0 = buf("rkl-m0", n * 4);
     const lo = buf("theta-lo", n * 4);
     const cell = buf("cell-coef", n * 16);
-    const bnd = buf("boundary", nb * 16);
+    // Randflächen, danach je Zelle die Strahlungsquelle (Task_16)
+    const bnd = buf("boundary", (nb + n) * 16);
     const diag = buf("diag", DIAG_FLOATS * 4);
     const adv = buf("heat-adv", n * 4);
     const staticGroup = device.createBindGroup({
@@ -342,6 +347,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
         red.createJob({ kind: "vec4w", src: bnd, offset: 2 * ny, length: nx }, diag, 3),
         red.createJob({ kind: "vec4w", src: bnd, offset: 2 * ny + nx, length: nx }, diag, 4),
         red.createJob({ kind: "fixedOnly", src: m0, cell, length: n }, diag, 5),
+        red.createJob({ kind: "vec4w", src: bnd, offset: nb, length: n }, diag, 6),
       ],
     };
     this.res = {
@@ -361,6 +367,104 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
       reduceJobs,
     };
     this.coupledWritten = "";
+    if (this.radLoad) {
+      this.radLoad.src?.destroy();
+      this.radLoad.src = null;
+      this.radLoad.group = null;
+    }
+  }
+
+  /** Strahlungsbereich in `bnd` (Task_16): Puffer und Index des ersten Zelleintrags (vec4 je Zelle). */
+  radiationTarget(): { buffer: GPUBuffer; first: number } {
+    const { nx, ny } = this.c.grid;
+    return { buffer: this.res.bnd, first: 2 * (nx + ny) };
+  }
+
+  /** Strahlungsquellen in den Stufen lesen (true) oder ignorieren (false). */
+  setRadiationActive(on: boolean): void {
+    if (on === this.radOn) return;
+    this.radOn = on;
+    this.coupledWritten = "";
+    if (this._plan && this._plan.scheme !== "implicit") this.writeStageUniforms(this._plan);
+  }
+
+  get radiationActive(): boolean {
+    return this.radOn;
+  }
+
+  /**
+   * Linearisierte Strahlungsquellen von der CPU (Tests, CPU-gestützte Modelle): Q = A (Tb − T) + B in
+   * W/m je Zelle; null schaltet ab. Die Akkumulatoren der Bilanz bleiben erhalten (Kopie nur von A, Tb, B).
+   */
+  setRadiationSources(
+    rad: { A: ArrayLike<number>; Tb: ArrayLike<number>; B: ArrayLike<number> } | null,
+  ): void {
+    if (!rad) {
+      this.setRadiationActive(false);
+      return;
+    }
+    const { device } = this;
+    const { nx, ny } = this.c.grid;
+    const n = nx * ny;
+    if (!this.radLoad) {
+      const module = device.createShaderModule({
+        label: "heat-rad-load",
+        code: `@group(0) @binding(0) var<storage, read> src: array<vec4f>;
+@group(0) @binding(1) var<storage, read_write> bnd: array<vec4f>;
+struct P { first: u32, n: u32, _a: u32, _b: u32 }
+@group(0) @binding(2) var<uniform> prm: P;
+@compute @workgroup_size(256)
+fn load(@builtin(global_invocation_id) gid: vec3u) {
+  let p = gid.x;
+  if (p >= prm.n) { return; }
+  let k = prm.first + p;
+  bnd[k] = vec4f(src[p].xyz, bnd[k].w);
+}`,
+      });
+      this.radLoad = {
+        pipe: device.createComputePipeline({
+          label: "heat-rad-load",
+          layout: "auto",
+          compute: { module, entryPoint: "load" },
+        }),
+        src: null,
+        group: null,
+      };
+    }
+    const rl = this.radLoad;
+    if (!rl.src || rl.src.size !== n * 16) {
+      rl.src?.destroy();
+      rl.src = device.createBuffer({
+        label: "heat-rad-src",
+        size: n * 16,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const prm = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(prm, 0, new Uint32Array([2 * (nx + ny), n, 0, 0]));
+      rl.group = device.createBindGroup({
+        layout: rl.pipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: rl.src } },
+          { binding: 1, resource: { buffer: this.res.bnd } },
+          { binding: 2, resource: { buffer: prm } },
+        ],
+      });
+    }
+    const data = new Float32Array(4 * n);
+    for (let p = 0; p < n; p++) {
+      data[4 * p] = rad.A[p] as number;
+      data[4 * p + 1] = (rad.Tb[p] as number) - this.tRef;
+      data[4 * p + 2] = rad.B[p] as number;
+    }
+    device.queue.writeBuffer(rl.src, 0, data);
+    const enc = device.createCommandEncoder({ label: "heat-rad-load" });
+    const pass = enc.beginComputePass();
+    pass.setPipeline(rl.pipe);
+    pass.setBindGroup(0, rl.group as GPUBindGroup);
+    pass.dispatchWorkgroups(Math.ceil(n / 256));
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    this.setRadiationActive(true);
   }
 
   private freeGridResources(): void {
@@ -722,7 +826,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     for (let j = 1; j <= s; j++) {
       const o = (j - 1) * UNIFORM_STRIDE;
       const mode = (j === 1 ? 1 : 0) | (j === s ? 2 : 0);
-      new Uint32Array(data, o, 4).set([this.c.grid.nx, this.c.grid.ny, mode, 0]);
+      new Uint32Array(data, o, 4).set([this.c.grid.nx, this.c.grid.ny, mode, this.radOn ? 1 : 0]);
       new Float32Array(data, o + 16, 8).set([
         j >= 2 ? (k.mu[j] as number) : 0,
         j >= 3 ? (k.nu[j] as number) : 0, // d_0 = 0
@@ -820,15 +924,16 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   }
 
   private writeCoupledUniforms(): void {
-    const key = `${this.c.grid.nx}x${this.c.grid.ny}`;
+    const key = `${this.c.grid.nx}x${this.c.grid.ny}:${this.radOn}`;
     if (key === this.coupledWritten) return;
+    const rad = this.radOn ? 1 : 0;
     this.coupledWritten = key;
     const data = new ArrayBuffer(2 * UNIFORM_STRIDE);
     const MODE_ADV = 4;
-    new Uint32Array(data, 0, 4).set([this.c.grid.nx, this.c.grid.ny, 1 | MODE_ADV, 0]);
+    new Uint32Array(data, 0, 4).set([this.c.grid.nx, this.c.grid.ny, 1 | MODE_ADV, rad]);
     // μ, ν, μ̃ (je s), γ̃, β (je s), one
     new Float32Array(data, 16, 8).set([0, 0, 1, 0, 0.5, 1, 0, 0]);
-    new Uint32Array(data, UNIFORM_STRIDE, 4).set([this.c.grid.nx, this.c.grid.ny, 2 | MODE_ADV, 0]);
+    new Uint32Array(data, UNIFORM_STRIDE, 4).set([this.c.grid.nx, this.c.grid.ny, 2 | MODE_ADV, rad]);
     new Float32Array(data, UNIFORM_STRIDE + 16, 8).set([0.5, 0, 0.5, 0, 0.5, 1, 0, 0]);
     this.device.queue.writeBuffer(this.coupledUniform, 0, data);
   }
@@ -949,7 +1054,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     pass.setPipeline(this.clearPipeline);
     pass.setBindGroup(0, r.staticGroup);
     pass.setBindGroup(1, r.stateGroups[this.cur]?.[1]?.[0] as GPUBindGroup);
-    pass.dispatchWorkgroups(Math.ceil(Math.max(r.nx * r.ny, 2 * (r.nx + r.ny)) / 256));
+    pass.dispatchWorkgroups(Math.ceil((r.nx * r.ny + 2 * (r.nx + r.ny)) / 256));
     pass.end();
     enc.copyBufferToBuffer(r.diag, 0, slot.buf, 0, DIAG_FLOATS * 4);
     if (this.extClock)
@@ -995,6 +1100,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
       sup.south += d[3] as number;
       sup.north += d[4] as number;
       sup.fixed += d[5] as number;
+      sup.radiation = (sup.radiation ?? 0) + (d[6] as number);
     }
     if (this.mg && d.length >= STAGING_FLOATS) {
       const m = GpuMultigrid.parseStats(d, DIAG_FLOATS);
@@ -1046,7 +1152,13 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     const supplied = { ...this.sup };
     supplied.source = time * this.sourcePower;
     supplied.total =
-      supplied.west + supplied.east + supplied.south + supplied.north + supplied.fixed + supplied.source;
+      supplied.west +
+      supplied.east +
+      supplied.south +
+      supplied.north +
+      supplied.fixed +
+      supplied.source +
+      (supplied.radiation ?? 0);
     const storedChange = stored - (this.e0 ?? stored);
     return { time, steps, stored, storedChange, supplied, imbalance: storedChange - supplied.total };
   }

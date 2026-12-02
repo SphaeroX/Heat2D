@@ -10,8 +10,16 @@ import { type FlowClock, GpuFlowSolver } from "../sim/gpu/flow";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { GpuHeatSolver } from "../sim/gpu/heat-solver";
 import type { MgStats } from "../sim/gpu/multigrid";
+import { GpuRadiation } from "../sim/gpu/radiation";
 import { GpuSensorProbe, type SensorSource, type SensorTicket } from "../sim/gpu/sensor-probe";
 import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
+import { RadiationClient, radiationKey } from "../sim/radiation/client";
+import {
+  RADIATION_MODES,
+  type RadiationModel,
+  radiationDtLimitAt,
+  sceneMaxTemperature,
+} from "../sim/radiation/model";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SceneCompiler } from "../sim/raster/compiler";
 import { GpuRasterizer } from "../sim/raster/raster-gpu";
@@ -72,6 +80,25 @@ export interface RuntimeStats {
   timeMode: TimeMode;
   /** Ziel-Echtzeitfaktor (Task_15) */
   speed: SpeedSetting;
+  /** Flächenstrahlung (Task_16); null ohne Strahlung in der Szene */
+  radiation: RadiationRuntimeStats | null;
+}
+
+/** Zustand der Flächenstrahlung (Task_16). */
+export interface RadiationRuntimeStats {
+  /** Modell geladen und wirksam */
+  active: boolean;
+  /** Sichtfaktoren werden gerade (neu) gerechnet */
+  computing: boolean;
+  /** Flächenstücke (mit Sichtfaktorzeile) und Außenflächen */
+  patches: number;
+  exterior: number;
+  /** Rechenzeit der letzten Sichtfaktoren, ms (NaN vor der ersten) */
+  viewFactorMs: number;
+  /** größte simulierte Zeit je Bild (Stabilität der verzögerten Einstrahlung), s */
+  frameDtLimit: number;
+  /** Fehler beim Aufbau (Szene ungültig o. Ä.) */
+  error: string | null;
 }
 
 /** Zustand der Strömung (Task_13). */
@@ -210,6 +237,16 @@ export class SimRuntime implements Runtime {
   private speed: SpeedSetting = "max";
   private readonly governor = new SpeedGovernor();
   private lastFrameAt = Number.NaN;
+  /** Flächenstrahlung (Task_16): Sichtfaktoren im Worker, Radiosität je Bild auf der GPU */
+  private radiation: GpuRadiation | null = null;
+  private readonly radClient: RadiationClient;
+  private radKey = "";
+  private radModel: RadiationModel | null = null;
+  private radModelKey = "";
+  private radMs = Number.NaN;
+  private radError: string | null = null;
+  private radDtLimit = Number.POSITIVE_INFINITY;
+  private rhoCp: Float64Array | null = null;
 
   constructor(
     ctx: GpuContext,
@@ -237,6 +274,7 @@ export class SimRuntime implements Runtime {
     this.overlayCanvas = opts.overlayCanvas ?? null;
     if (opts.visual) this.vis = opts.visual;
     if (opts.mode) this.modeCfg = MODES[opts.mode];
+    this.radClient = new RadiationClient((m, key, ms, err) => this.receiveRadiation(m, key, ms, err));
     this.unsub.push(ctx.onLost(() => this.releaseGpu()));
     this.unsub.push(ctx.onRestored(() => this.build()));
     this.build();
@@ -343,6 +381,12 @@ export class SimRuntime implements Runtime {
       this.fieldStats = null;
     }
     this.updateFlow(doc);
+    this.rhoCp = r.problem.rhoCp;
+    if (this.radiation && this.radiation.heat !== this.solver) {
+      this.radiation.destroy();
+      this.radiation = null;
+    }
+    this.updateRadiation(doc);
     this.applyRange();
     const solver = this.solver as GpuHeatSolver;
     solver.setLinearTolerance(this.modeCfg.linearTol);
@@ -395,6 +439,69 @@ export class SimRuntime implements Runtime {
     this.applyFlowMode();
     this.syncRenderedField();
     this.syncFlowOverlay();
+  }
+
+  /** Strahlungsmodell der Szene anfordern bzw. abschalten (Task_16). */
+  private updateRadiation(doc: SceneDocument): void {
+    const key = radiationKey(doc, this.modeCfg.mode);
+    if (!key) {
+      this.radKey = "";
+      this.radModel = null;
+      this.radModelKey = "";
+      this.radError = null;
+      this.radDtLimit = Number.POSITIVE_INFINITY;
+      this.radiation?.setModel(null);
+      return;
+    }
+    if (this.solver && !this.radiation) this.radiation = new GpuRadiation(this.ctx.device, this.solver);
+    if (key === this.radKey) {
+      // Modell schon da (z. B. nach GPU-Neuaufbau): erneut laden
+      if (this.radModel && this.radModelKey === key && this.radiation && !this.radiation.current)
+        this.loadRadiation();
+      return;
+    }
+    this.radKey = key;
+    this.radClient.request(doc, this.modeCfg.mode, key);
+  }
+
+  private receiveRadiation(m: RadiationModel | null, key: string, ms: number, err?: string): void {
+    if (key !== this.radKey) return; // veraltet
+    this.radMs = ms;
+    this.radError = err ?? null;
+    this.radModel = m;
+    this.radModelKey = key;
+    this.loadRadiation();
+    this.emit();
+  }
+
+  private loadRadiation(): void {
+    const m = this.radModel;
+    const s = this.solver;
+    const doc = this.applied;
+    if (!this.radiation || !s || !m || !doc || m.nx !== s.nx || m.ny !== s.ny) return;
+    this.radiation.setModel(m, RADIATION_MODES[this.modeCfg.mode].sweeps);
+    this.radDtLimit = this.rhoCp
+      ? radiationDtLimitAt(
+          m,
+          this.rhoCp,
+          Math.max(sceneMaxTemperature(doc), this.fieldStats?.maxK ?? 0) * 1.1,
+        )
+      : Number.POSITIVE_INFINITY;
+    this.dirty = true;
+  }
+
+  private radiationStats(): RadiationRuntimeStats | null {
+    if (!this.radKey) return null;
+    const m = this.radiation?.current ?? null;
+    return {
+      active: !!m && this.radModelKey === this.radKey,
+      computing: this.radModelKey !== this.radKey,
+      patches: m?.patches.length ?? 0,
+      exterior: m?.exterior.length ?? 0,
+      viewFactorMs: this.radMs,
+      frameDtLimit: this.radDtLimit,
+      error: this.radError,
+    };
   }
 
   /** Strömungsquelle der Tracer/Stromlinien (Task_15): MAC-Geschwindigkeiten, Uhr und Fluidanteile. */
@@ -700,6 +807,7 @@ export class SimRuntime implements Runtime {
     this.solver = null;
     this.renderer = null;
     this.overlay = null;
+    this.radiation = null;
     this.flowOverlay = null;
     this.flowOverlaySrc = null;
     this.overlayCtx = null;
@@ -761,6 +869,7 @@ export class SimRuntime implements Runtime {
       flow: this.flowStats(),
       timeMode: this.timeMode,
       speed: this.speed,
+      radiation: this.radiationStats(),
     });
   }
 
@@ -803,17 +912,24 @@ export class SimRuntime implements Runtime {
     const flowRuns = this.running && !!flow && !this.flowClock?.failed && !frozen;
     let steps = 0;
     let fsteps = 0;
+    // Strahlung (Task_16): simulierte Zeit je Bild begrenzt (verzögerte Einstrahlung stabil halten)
+    const rad = this.radiation?.current ? this.radiation : null;
+    const lim = rad ? this.radDtLimit : Number.POSITIVE_INFINITY;
+    const cap = (budget: number, dt: number) =>
+      Number.isFinite(lim) && dt > 0 ? Math.max(1, Math.min(budget, Math.floor(lim / dt))) : budget;
     if (conv) {
-      if (flowRuns)
-        fsteps = this.governor.steps(this.speed, wallDt, this.flowClock?.dt ?? Number.NaN, this.flowSub);
+      const fdt = this.flowClock?.dt ?? Number.NaN;
+      if (flowRuns) fsteps = this.governor.steps(this.speed, wallDt, fdt, cap(this.flowSub, fdt));
     } else {
-      if (this.running)
-        steps = this.governor.steps(this.speed, wallDt, solver.plan?.dt ?? Number.NaN, this.stepsPerFrame);
+      const hdt = solver.plan?.dt ?? Number.NaN;
+      if (this.running) steps = this.governor.steps(this.speed, wallDt, hdt, cap(this.stepsPerFrame, hdt));
       if (flowRuns) fsteps = this.flowSub;
     }
     if (steps === 0 && fsteps === 0 && !this.dirty) return;
     const device = this.ctx.device;
     const enc = device.createCommandEncoder({ label: "frame" });
+    // Strahlungsquellen für den Zustand am Bildanfang (Task_16)
+    if (rad && (steps > 0 || fsteps > 0)) rad.encode(enc);
     if (conv) {
       // gekoppelt (Task_14): Strömung + Temperatur je Teilschritt gemeinsam
       conv.encodeSteps(enc, fsteps);
@@ -895,6 +1011,7 @@ export class SimRuntime implements Runtime {
     }
     this.applyFlowMode();
     this.flowSub = Math.min(this.flowSub, this.modeCfg.flow.maxSubsteps);
+    if (this.applied) this.updateRadiation(this.applied);
     this.resetWindow();
     this.dirty = true;
     this.emit();
@@ -913,8 +1030,10 @@ export class SimRuntime implements Runtime {
    */
   async solveSteady(): Promise<SteadyResult | null> {
     const s = this.solver;
-    // mit Strömung gibt es kein „stationär lösen“ (nur Leitung, Task_11); die Oberfläche sperrt den Knopf
-    if (!s || this.conv || this.steadyCtl || this.pumping || this.applied !== this.scene) return null;
+    // mit Strömung oder Strahlung gibt es kein „stationär lösen“ (nur Leitung, Task_11/16); die Oberfläche
+    // sperrt den Knopf
+    if (!s || this.conv || this.radKey || this.steadyCtl || this.pumping || this.applied !== this.scene)
+      return null;
     const ctl = new AbortController();
     this.steadyCtl = ctl;
     this.steadyState = { progress: 0, eta: 1 };
@@ -1020,6 +1139,7 @@ export class SimRuntime implements Runtime {
 
   private disposeGpu(): void {
     this.probe?.destroy();
+    this.radiation?.destroy();
     this.disposeFlow();
     this.overlay?.destroy();
     this.flowOverlay?.destroy();
@@ -1033,6 +1153,7 @@ export class SimRuntime implements Runtime {
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
+    this.radClient.destroy();
     for (const u of this.unsub) u();
     this.disposeGpu();
   }

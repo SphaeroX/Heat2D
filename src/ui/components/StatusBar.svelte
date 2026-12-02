@@ -4,7 +4,7 @@ import type { StepPlan } from "../../sim/solver";
 import type { GpuState } from "../gpu-state";
 import { formatInteger, formatQuantity } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
-import type { FlowRuntimeStats } from "../sim-runtime";
+import type { FlowRuntimeStats, RadiationRuntimeStats } from "../sim-runtime";
 
 let {
   t,
@@ -22,6 +22,7 @@ let {
   cpu = null,
   cpuMaxGrid = 0,
   flow = null,
+  radiation = null,
 }: {
   t: Translate;
   locale: Locale;
@@ -45,7 +46,28 @@ let {
   cpuMaxGrid?: number;
   /** Strömung der Szene (Task_13), null ohne Strömung */
   flow?: FlowRuntimeStats | null;
+  /** Flächenstrahlung (Task_16), null ohne Strahlung */
+  radiation?: RadiationRuntimeStats | null;
 } = $props();
+
+const radItem = $derived.by(() => {
+  const r = radiation;
+  if (!r) return null;
+  if (r.error)
+    return { cls: "badge--error", text: t("status.radiationError", { msg: r.error }), title: r.error };
+  if (r.computing && !r.active) return { cls: "", text: t("status.radiationComputing"), title: "" };
+  const ms = Number.isFinite(r.viewFactorMs) ? formatQuantity(r.viewFactorMs, "ms", locale, 0) : "–";
+  const dt = Number.isFinite(r.frameDtLimit) ? formatQuantity(r.frameDtLimit, "s", locale, 1) : "∞";
+  return {
+    cls: "",
+    text: t("status.radiation", { n: formatInteger(r.patches + r.exterior, locale), ms }),
+    title: t("status.radiationTitle", {
+      n: formatInteger(r.patches, locale),
+      x: formatInteger(r.exterior, locale),
+      dt,
+    }),
+  };
+});
 
 const flowItem = $derived.by(() => {
   if (!flow) return null;
@@ -117,6 +139,11 @@ const adapterName = $derived(
   </span>
   <span class="item">{t("status.realtime", { v: rtf })}</span>
   <span class="item" data-testid="step-count">{t("status.steps", { v: formatInteger(stepCount, locale) })}</span>
+  {#if radItem}
+    <span class="item" data-testid="radiation-status" title={radItem.title}>
+      {#if radItem.cls}<span class="badge status-badge {radItem.cls}"><span class="dot"></span>{radItem.text}</span>{:else}{radItem.text}{/if}
+    </span>
+  {/if}
   {#if flowItem}
     <span class="item" data-testid="flow-status" title={flowItem.title}>
       {#if flowItem.cls}<span class="badge status-badge {flowItem.cls}"><span class="dot"></span>{flowItem.text}</span>{:else}{flowItem.text}{/if}

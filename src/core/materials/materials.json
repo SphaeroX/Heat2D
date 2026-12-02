@@ -518,6 +518,30 @@
       "publisher": "The Engineering ToolBox",
       "url": "https://www.engineeringtoolbox.com/water-density-specific-weight-d_595.html",
       "accessed": "2026-12-02"
+    },
+    "etb": {
+      "title": "Emissivity Coefficients of Common Materials (table 'Surface Emissivity Coefficients'; values stated as based on 300 K)",
+      "publisher": "The Engineering ToolBox",
+      "url": "https://www.engineeringtoolbox.com/emissivity-coefficients-d_447.html",
+      "accessed": "2026-12-02"
+    },
+    "flir-t810442": {
+      "title": "Thermography Reference documentation, Publ. No. T810442 rel. AB (2019), section 10 'Emissivity tables', Table 10.1 (spectrum column: T = total, SW 2-5 um, LW 8-14 um, LLW 6.5-20 um)",
+      "publisher": "FLIR Systems, Inc. (PDF hosted by RS Components)",
+      "url": "https://docs.rs-online.com/8512/A700000009060822.pdf",
+      "accessed": "2026-12-02"
+    },
+    "design1st": {
+      "title": "Emmissivity Values (compiled table, 6 pages, no temperatures given)",
+      "publisher": "Design 1st",
+      "url": "https://www.design1st.com/Design-Resource-Library/engineering_data/ThermalEmissivityValues.pdf",
+      "accessed": "2026-12-02"
+    },
+    "thermoworks": {
+      "title": "Emissivity Table (for infrared thermometers)",
+      "publisher": "ThermoWorks",
+      "url": "https://www.thermoworks.com/emissivity-table/",
+      "accessed": "2026-12-02"
     }
   },
   "materials": [
@@ -532,7 +556,7 @@
       "k": 394,
       "rho": 8940,
       "cp": 394,
-      "emissivity": null,
+      "emissivity": 0.07,
       "color": "#6B6157",
       "validity": "20 °C, Cu ≥ 99.99 % (oxygen-free electronic)",
       "note": "Aurubis Cu-ETP (PNA 211) gives 8.9 g/cm³, 0.394 kJ/kgK, 390 W/mK. Reference value for pure Cu at 300 K on the Wikipedia data page (Ho et al. 1974) is 401 W/(m·K).",
@@ -551,6 +575,11 @@
           "source": "aurubis-cu-ofe",
           "locator": "Physical properties table, column 'cp @ 20°C [kJ/kgK]'",
           "original": "0.394 kJ/kgK"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Copper | commercial, burnished | 20 °C | T — FLIR 'Copper scraped 27 °C T 0.07' agrees.",
+          "original": "0.07"
         }
       }
     },
@@ -565,7 +594,7 @@
       "k": 237,
       "rho": 2700,
       "cp": 897,
-      "emissivity": null,
+      "emissivity": 0.09,
       "color": "#70665C",
       "validity": "high-purity element, ~300 K",
       "note": "Element data; commercial 'pure' grades (EN AW-1050A etc.) have somewhat lower k. RSC does not state which of its references (CRC / Kaye & Laby) supplies each value.",
@@ -584,6 +613,11 @@
           "source": "rsc-al",
           "locator": "Pressure and temperature data – advanced, 'Specific heat capacity (J kg−1 K−1)'",
           "original": "897 J/(kg·K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Aluminum Commercial sheet', ~300 K — FLIR 'Aluminum as received, sheet 100 °C T 0.09' agrees.",
+          "original": "0.09"
         }
       }
     },
@@ -598,7 +632,7 @@
       "k": 167,
       "rho": 2700,
       "cp": 896,
-      "emissivity": null,
+      "emissivity": 0.09,
       "color": "#766B60",
       "validity": "~25 °C (77 °F), T6/T651 temper",
       "note": "cp: no temperature stated on the sheet.",
@@ -617,6 +651,11 @@
           "source": "asm-6061-t6",
           "locator": "Thermal Properties, 'Specific Heat Capacity'",
           "original": "0.896 J/g-°C"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Aluminum Commercial sheet', ~300 K — Base-metal row; no alloy-specific row.",
+          "original": "0.09"
         }
       }
     },
@@ -631,7 +670,7 @@
       "k": 117,
       "rho": 2660,
       "cp": 900,
-      "emissivity": null,
+      "emissivity": 0.09,
       "color": "#7B7065",
       "validity": "room temperature (not explicitly stated for k and cp), H112 temper",
       "note": "No measurement temperature given for k and cp on the sheet.",
@@ -650,6 +689,11 @@
           "source": "asm-5083-h112",
           "locator": "Thermal Properties, 'Specific Heat Capacity'",
           "original": "0.9 J/g-°C"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Aluminum Commercial sheet', ~300 K — Base-metal row; no alloy-specific row.",
+          "original": "0.09"
         }
       }
     },
@@ -664,7 +708,7 @@
       "k": 80.4,
       "rho": 7870,
       "cp": 449,
-      "emissivity": null,
+      "emissivity": 0.24,
       "color": "#81756A",
       "validity": "high-purity element, ~300 K",
       "note": "Pure iron; low-carbon steels (e.g. S235, AISI 1010) have lower k (no citable sheet could be read for them in this session).",
@@ -683,6 +727,11 @@
           "source": "rsc-fe",
           "locator": "Pressure and temperature data – advanced, 'Specific heat capacity (J kg−1 K−1)'",
           "original": "449 J/(kg·K)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Iron and steel | rolled, freshly | 20 °C | T — The row covers iron and non-stainless steel, not pure Fe. 'freshly worked with emery 20 °C T 0.24' gives the same value.",
+          "original": "0.24"
         }
       }
     },
@@ -697,7 +746,7 @@
       "k": 16.2,
       "rho": 8000,
       "cp": 500,
-      "emissivity": null,
+      "emissivity": 0.16,
       "color": "#877A6E",
       "validity": "mean over 0–100 °C",
       "note": "Sheet also gives 21.5 W/(m·°C) at 500 °C.",
@@ -716,6 +765,11 @@
           "source": "asm-304",
           "locator": "Thermal Properties, 'Specific Heat Capacity' (comment: from 0-100 °C)",
           "original": "0.5 J/g-°C"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Stainless steel | type 18-8, buffed | 20 °C | T — 18-8 is the 304 family. Design1st 'Stainless Steel Machined 0.14' is similar; ETB lists 'Stainless Steel, polished 0.075'.",
+          "original": "0.16"
         }
       }
     },
@@ -730,7 +784,7 @@
       "k": 15,
       "rho": 8000,
       "cp": 500,
-      "emissivity": null,
+      "emissivity": 0.16,
       "color": "#8C8073",
       "validity": "20 °C",
       "note": "Cross-check: ASM sheet for 316 annealed plate gives 8 g/cc, 0.5 J/g-°C (0–100 °C) and 16.3 W/m-K at 100 °C.",
@@ -749,6 +803,11 @@
           "source": "tk-1.4401",
           "locator": "Same table, 'Specific Thermal Capacity at 20°C J/kg K'",
           "original": "500 J/kg K"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Stainless steel | type 18-8, buffed | 20 °C | T — No 316 row; the austenitic 18-8 row is used.",
+          "original": "0.16"
         }
       }
     },
@@ -763,7 +822,7 @@
       "k": 48.5,
       "rho": 7200,
       "cp": 460,
-      "emissivity": null,
+      "emissivity": 0.44,
       "color": "#918578",
       "validity": "k: upper end of 100–500 °C range (≈100 °C); cp: mean 20–200 °C; foundry works standard based on DIN EN 1561",
       "note": "No 20 °C conductivity in the source; took the low-temperature end (48.5) of the stated range 48.5–44.5 W/(m·K). k of grey iron decreases with grade (GJL-150: 52.5–48.5, GJL-350: 45.5–41.5). cp 20–600 °C mean = 535 J/(kg·K).",
@@ -782,6 +841,11 @@
           "source": "ke-gjl",
           "locator": "'Physikalische Eigenschaften', row 'Spezifische Wärmekapazität'",
           "original": "20°–200° C = 460 J/(kg·K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Cast Iron, newly turned', ~300 K — Machined surface. Oxidized cast iron is about 0.63 (FLIR 'Iron, cast oxidized 38 °C T 0.63').",
+          "original": "0.44"
         }
       }
     },
@@ -796,7 +860,7 @@
       "k": 120,
       "rho": 8440,
       "cp": 377,
-      "emissivity": null,
+      "emissivity": 0.22,
       "color": "#958A7E",
       "validity": "20 °C",
       "note": "Datasheet is a DKI publication but was read from a third-party-hosted copy (kupferinstitut.de / copper.org could not be fetched: copper.org returned HTTP 403).",
@@ -815,6 +879,11 @@
           "source": "dki-cuzn37",
           "locator": "Section 3.4 Spezifische Wärmekapazität, 'bei 20' °C",
           "original": "0,377 J/(g·K)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Brass | dull, tarnished | 20-350 °C | T — ETB 'Brass Dull Plate 0.22' agrees. Base-material row.",
+          "original": "0.22"
         }
       }
     },
@@ -829,7 +898,7 @@
       "k": 67,
       "rho": 8800,
       "cp": 377,
-      "emissivity": null,
+      "emissivity": 0.06,
       "color": "#9A8F84",
       "validity": "20 °C (cp explicitly; k and rho room temperature)",
       "note": "Wrought phosphor bronze, 7.5–8.5 % Sn.",
@@ -848,6 +917,11 @@
           "source": "aurubis-cusn8",
           "locator": "Physical properties table, column 'cp @ 20°C [kJ/kgK]'",
           "original": "0.377 kJ/kgK"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Bronze | phosphor bronze | 70 °C | LW — LW band (8-14 um), not total. CuSn8 is a phosphor bronze. The only total-spectrum rows are 'polished 50 °C T 0.1' and 'porous, rough 50-150 °C T 0.55'.",
+          "original": "0.06"
         }
       }
     },
@@ -862,7 +936,7 @@
       "k": 16.4,
       "rho": 4510,
       "cp": 523,
-      "emissivity": null,
+      "emissivity": 0.19,
       "color": "#9F9489",
       "validity": "room temperature (not explicitly stated), annealed",
       "note": "Emissivity left null: the sheet gives 0.3 only for high-purity Ti at 710 °C, not room temperature. The cp row may be an average (a nearby comment reads 'Average over the range 0-315°C'); the PDF layout makes the assignment ambiguous.",
@@ -881,6 +955,11 @@
           "source": "asm-ti-gr2",
           "locator": "Thermal Properties, 'Specific Heat Capacity'",
           "original": "0.523 J/g-°C"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Titanium polished', ~300 K — The only room-temperature Ti row is polished. FLIR gives 'polished 200 °C T 0.15' and 'oxidized at 540 °C, 200 °C T 0.40'.",
+          "original": "0.19"
         }
       }
     },
@@ -895,7 +974,7 @@
       "k": 6.7,
       "rho": 4430,
       "cp": 526,
-      "emissivity": null,
+      "emissivity": 0.19,
       "color": "#A3998F",
       "validity": "room temperature (not explicitly stated), annealed",
       "note": "cp rounded from 526.3 J/(kg·K).",
@@ -914,6 +993,11 @@
           "source": "asm-ti64",
           "locator": "Thermal Properties, 'Specific Heat Capacity'",
           "original": "0.5263 J/g-°C"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Titanium polished', ~300 K — Base-metal row; no alloy-specific row.",
+          "original": "0.19"
         }
       }
     },
@@ -928,7 +1012,7 @@
       "k": 11.4,
       "rho": 8190,
       "cp": 435,
-      "emissivity": null,
+      "emissivity": 0.1,
       "color": "#A89E94",
       "validity": "room temperature (not explicitly stated)",
       "note": "Values attributed to Special Metals on the ASM-hosted sheet.",
@@ -947,6 +1031,11 @@
           "source": "asm-in718",
           "locator": "Thermal Properties, 'Specific Heat Capacity'",
           "original": "0.435 J/g-°C"
+        },
+        "emissivity": {
+          "source": "design1st",
+          "locator": "Section 5 Metals and Conversion Coatings, 'Inconel X Foil (1 mil)', no temperature given — Inconel X (X-750) row, not 718. Bright as-rolled foil. ETB 'Inconel X Oxidized 0.71' applies to an oxidized surface.",
+          "original": "0.1"
         }
       }
     },
@@ -961,7 +1050,7 @@
       "k": 429,
       "rho": 10500,
       "cp": 235,
-      "emissivity": null,
+      "emissivity": 0.025,
       "color": "#ACA39A",
       "validity": "high-purity element, ~300 K",
       "note": "",
@@ -980,6 +1069,11 @@
           "source": "rsc-ag",
           "locator": "Pressure and temperature data – advanced, 'Specific heat capacity (J kg−1 K−1)'",
           "original": "235 J/(kg·K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Silver Polished', ~300 K — Only polished rows exist. Midpoint of the range.",
+          "original": "0.02 - 0.03"
         }
       }
     },
@@ -994,7 +1088,7 @@
       "k": 318,
       "rho": 19300,
       "cp": 129,
-      "emissivity": null,
+      "emissivity": 0.03,
       "color": "#B1A8A0",
       "validity": "high-purity element, ~300 K",
       "note": "",
@@ -1013,6 +1107,11 @@
           "source": "rsc-au",
           "locator": "Pressure and temperature data – advanced, 'Specific heat capacity (J kg−1 K−1)'",
           "original": "129 J/(kg·K)"
+        },
+        "emissivity": {
+          "source": "design1st",
+          "locator": "Section 5 Metals and Conversion Coatings, 'Electroplated Gold', no temperature given — ETB lists 'Gold not polished 0.47' (unusually high) and 'Gold highly polished 0.02 - 0.04'.",
+          "original": "0.03"
         }
       }
     },
@@ -1027,7 +1126,7 @@
       "k": 35.3,
       "rho": 11300,
       "cp": 130,
-      "emissivity": null,
+      "emissivity": 0.28,
       "color": "#B6ADA5",
       "validity": "high-purity element, ~300 K",
       "note": "",
@@ -1046,6 +1145,11 @@
           "source": "rsc-pb",
           "locator": "Pressure and temperature data – advanced, 'Specific heat capacity (J kg−1 K−1)'",
           "original": "130 J/(kg·K)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Lead | oxidized, gray | 20 °C | T — Design1st 'Lead Gray oxidize 0.28' agrees.",
+          "original": "0.28"
         }
       }
     },
@@ -1060,7 +1164,7 @@
       "k": 116,
       "rho": 7134,
       "cp": 388,
-      "emissivity": null,
+      "emissivity": 0.25,
       "color": "#BAB2AB",
       "validity": "high-purity element, ~300 K",
       "note": "Zinc is anisotropic (hcp); value is for polycrystalline material.",
@@ -1079,6 +1183,11 @@
           "source": "rsc-zn",
           "locator": "Pressure and temperature data – advanced, 'Specific heat capacity (J kg−1 K−1)'",
           "original": "388 J/(kg·K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Zinc Tarnished', ~300 K",
+          "original": "0.25"
         }
       }
     },
@@ -1093,7 +1202,7 @@
       "k": 96,
       "rho": 1770,
       "cp": 1010,
-      "emissivity": null,
+      "emissivity": 0.07,
       "color": "#BFB8B0",
       "validity": "room temperature; k and rho for H24 temper, cp measured at 20 °C on as-received AZ31 sheet",
       "note": "LOWER CONFIDENCE: k and rho come from a distributor page with no cited primary source and no test temperature; cp from a different source (laser-flash/DSC study). Manufacturer (Magnesium Elektron/Luxfer) or ASM/MatWeb sheets could not be fetched.",
@@ -1112,6 +1221,11 @@
           "source": "mdpi-az31-2018",
           "locator": "Table 2, sample ARB_0 (as-received AZ31 sheet), T = 20 °C",
           "original": "1010 J kg⁻¹ K⁻¹"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Magnesium | (no specification) | 22 °C | T — Base-metal row (ref. 4); surface state not stated. 'Magnesium polished 20 °C T 0.07' gives the same value.",
+          "original": "0.07"
         }
       }
     },
@@ -1192,7 +1306,7 @@
       "k": 370,
       "rho": 3211,
       "cp": 690,
-      "emissivity": null,
+      "emissivity": 0.895,
       "color": "#52AA6F",
       "validity": "300 K",
       "note": "Ioffe gives a cp value only for 6H-SiC and says 'The value of 6H-SiC is usually used' for the other polytypes, so cp here is the 6H value. Ioffe k for the other polytypes: 3C 3.6, 6H 4.9 W/(cm·°C). Single-crystal k depends on doping and direction; sintered polycrystalline SiC is much lower (CoorsTek SC-30: 150 W/(m·K)).",
@@ -1211,6 +1325,11 @@
           "source": "ioffe-sic-thermal",
           "locator": "Thermal properties > Basic parameters, 'Specific heat', 6H-SiC (Goldberg et al. 2001)",
           "original": "0.69 J g^-1 °C^-1"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Silicon Carbide', ~300 K — Generic SiC row, not single-crystal 4H. Midpoint of the range.",
+          "original": "0.83 - 0.96"
         }
       }
     },
@@ -1258,7 +1377,7 @@
       "k": 0.4,
       "rho": 1850,
       "cp": 977,
-      "emissivity": null,
+      "emissivity": 0.91,
       "color": "#78BE8F",
       "validity": "~20-25 °C",
       "note": "Direction of k is NOT stated in the Isola 370HR datasheet (ASTM E1952, modulated DSC). It is probably closest to through-plane, but this is not confirmed. Wikipedia FR-4 gives through-plane 0.29 W/(m·K) (Azar & Graebner 1996, doi:10.1109/STHERM.1996.545107) and 0.343 W/(m·K) (Sarvar et al. 1990, doi:10.1007/bf02662823); I did not read those primary papers. Bungard FR4 sheet: 0.36 W/(m·K) (ASTM D5930). cp is from NIST data for G-10 CR (cryogenic-grade glass/epoxy, the non-flame-retardant counterpart of FR-4), computed from the NIST fit, because none of the FR-4 datasheets I could read gives cp. The three values come from three different products. Bare laminate only; copper layers raise the effective in-plane k a lot.",
@@ -1277,6 +1396,11 @@
           "source": "nist-g10cr",
           "locator": "Specific heat curve-fit coefficients (a-h), evaluated at T = 293 K",
           "original": "log10 polynomial fit, J/(kg·K), valid 4-300 K; 977 J/(kg·K) at 293 K, 999 at 300 K (computed)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Plastic | glass fibre laminate (printed circ. board) | 70 °C | LW — LW band (8-14 um), not total. The SW row gives 0.94.",
+          "original": "0.91"
         }
       }
     },
@@ -1291,7 +1415,7 @@
       "k": 61,
       "rho": 7370,
       "cp": 232,
-      "emissivity": null,
+      "emissivity": 0.04,
       "color": "#8BC79F",
       "validity": "room temperature (not stated explicitly)",
       "note": "k from Indium Corp. (Indalloy 256 = SAC305); rho and cp from MacDermid Alpha. Indium gives density 7.35 g/cc and AIM gives specific gravity ~7.38. Melting range is 217-220 °C.",
@@ -1310,6 +1434,11 @@
           "source": "alpha-vaculoy-sac",
           "locator": "p. 2, 'Material Properties', SAC305, 'Specific Heat Capacity'",
           "original": "0.232 J/g K"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Tin unoxidized', ~300 K — Base-metal row (Sn about 96.5 %). FLIR gives 'Tin burnished 20-50 °C T 0.04-0.06'.",
+          "original": "0.04"
         }
       }
     },
@@ -1357,7 +1486,7 @@
       "k": 24.7,
       "rho": 3720,
       "cp": 880,
-      "emissivity": null,
+      "emissivity": 0.8,
       "color": "#3F7883",
       "validity": "20 °C (k); cp at 100 °C",
       "note": "cp is given at 100 °C, not room temperature, so the room-temperature value is somewhat lower. All values are typical (non-guaranteed) values for CoorsTek AD-96.",
@@ -1376,6 +1505,11 @@
           "source": "coorstek-advanced-alumina",
           "locator": "Property table, AD-96, 'Specific Heat 100 °C'",
           "original": "880 J/kg*K (at 100 °C)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Alumina, Flame sprayed', ~300 K — Flame-sprayed Al2O3 coating, not sintered 96 % ceramic. No sintered-alumina row was found.",
+          "original": "0.8"
         }
       }
     },
@@ -1456,7 +1590,7 @@
       "k": 0.937,
       "rho": 2500,
       "cp": 880,
-      "emissivity": null,
+      "emissivity": 0.93,
       "color": "#70AEBA",
       "validity": "75 °F (~24 °C)",
       "note": "Emissivity: Pilkington lists 'Emissivity (Hemispherical) at 75 °F 0.84' for soda-lime silica float glass. The bulletin does not state the surface condition; it implies a plain, uncoated glass surface (low-e coatings are far lower). EN 572 values were not checked because the standard text is not openly available.",
@@ -1475,6 +1609,11 @@
           "source": "pilkington-ats129",
           "locator": "Properties list, 'Specific Heat at 75 °F'",
           "original": "0.21 Btu/(lbm·°F) (0.88 kJ/(kg·°C))"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Glass smooth', ~300 K — Generic glass row. Midpoint of the range.",
+          "original": "0.92 - 0.94"
         }
       }
     },
@@ -1489,7 +1628,7 @@
       "k": 1.2,
       "rho": 2230,
       "cp": 830,
-      "emissivity": null,
+      "emissivity": 0.92,
       "color": "#87BBC5",
       "validity": "rho at 25 °C; k at 90 °C; cp mean 20-100 °C",
       "note": "SCHOTT gives k only at 90 °C. For glasses k rises with temperature, so the 20 °C value is slightly lower (likely ~1.1). That is an estimate, not sourced.",
@@ -1508,6 +1647,11 @@
           "source": "schott-borofloat",
           "locator": "Technical details, 'Specific heat capacity cp (20-100 °C)'",
           "original": "0.83 kJ/(kg·K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Pyrex', ~300 K — The same table also lists 'Glass, pyrex 0.85 - 0.95'.",
+          "original": "0.92"
         }
       }
     },
@@ -1522,7 +1666,7 @@
       "k": 1.38,
       "rho": 2200,
       "cp": 772,
-      "emissivity": null,
+      "emissivity": 0.93,
       "color": "#9FC8D1",
       "validity": "20 °C (k); cp mean 0-100 °C",
       "note": "The values apply to the whole Heraeus family (Suprasil, Homosil, Herasil, Infrasil, Spectrosil, HOQ). Mean cp 0-500 °C: 964, 0-900 °C: 1052 J/(kg·K).",
@@ -1541,6 +1685,11 @@
           "source": "heraeus-herasil102",
           "locator": "Thermal data, 'Mean specific heat J/kg·K', 0...100 °C",
           "original": "772 J/(kg·K) (mean 0-100 °C)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Quartz glass', ~300 K — Design1st 'Quartz, rough, fused 0.93' agrees.",
+          "original": "0.93"
         }
       }
     },
@@ -1555,7 +1704,7 @@
       "k": 2.15,
       "rho": 2400,
       "cp": 900,
-      "emissivity": null,
+      "emissivity": 0.92,
       "color": "#795549",
       "validity": "room temperature, oven-dry/typical service (ASHRAE design value)",
       "note": "Same dataset lists 2240 kg/m3 -> 1.95 W/(m K) and 2080 kg/m3 -> 1.45 W/(m K) for this concrete class; k depends strongly on aggregate and moisture. Wood Handbook ch.4 (p.4-13) quotes ~0.9 W/(m K) for 'concrete' generically, illustrating the spread. Reinforced concrete not given as separate entry (no open source with k/cp found; steel content raises k slightly).",
@@ -1574,6 +1723,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "same Material object",
           "original": "900 J/kg-K"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Concrete | (no specification) | 20 °C | T — ETB lists 'Concrete 0.85' and 'Concrete, rough 0.94'.",
+          "original": "0.92"
         }
       }
     },
@@ -1588,7 +1742,7 @@
       "k": 0.09,
       "rho": 325,
       "cp": 900,
-      "emissivity": null,
+      "emissivity": 0.92,
       "color": "#946859",
       "validity": "design value at practical moisture (DIN 4108 Bemessungswert); density dry",
       "note": "rho = midpoint of declared mean dry density range for RDK 0.35; Xella Bautechnologie Kompakt also lists 325 kg/m3 as rechnerische Rohdichte for RDK 0.35 (thin-bed mortar). No Xella/Ytong document read in this session states a specific heat capacity, so cp is taken from the generic ASHRAE cellular-concrete entry (not product specific). Ytong ThermStandard range is 0.09-0.10 W/(m K).",
@@ -1607,6 +1761,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "Material 'Concrete: Foam concretes and cellular concretes - 320 kg/m3 - 102mm'",
           "original": "900 J/kg-K (generic cellular concrete, 320 kg/m3; that entry gives k = 0.12 W/m-K)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Concrete | (no specification) | 20 °C | T — Generic concrete row; no aerated-concrete row.",
+          "original": "0.92"
         }
       }
     },
@@ -1621,7 +1780,7 @@
       "k": 0.895,
       "rho": 1920,
       "cp": 790,
-      "emissivity": null,
+      "emissivity": 0.93,
       "color": "#A97E70",
       "validity": "room temperature, ASHRAE design value",
       "note": "Dataset gives a density series: 1120 kg/m3 -> 0.405, 1600 -> 0.675, 2080 -> 1.02, 2400 -> 1.34 W/(m K), all with cp 790 J/(kg K). Perforated clay block (Hochlochziegel) skipped: no open source with all three properties read.",
@@ -1640,6 +1799,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "same Material object",
           "original": "790 J/kg-K"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Brick | red, common | 20 °C | T — ETB 'Brick, red rough 0.93' agrees.",
+          "original": "0.93"
         }
       }
     },
@@ -1654,7 +1818,7 @@
       "k": 0.25,
       "rho": 680,
       "cp": 960,
-      "emissivity": null,
+      "emissivity": 0.91,
       "color": "#B9968B",
       "validity": "20 C, normal indoor conditions",
       "note": "ASHRAE/EnergyPlus 'G01 16mm gypsum board' gives 0.16 W/(m K), 800 kg/m3, 1090 J/(kg K) for comparison.",
@@ -1673,6 +1837,11 @@
           "source": "rigips-1-mann-platte",
           "locator": "p.3 Spez. Waermekapazitaet bei 20 C (Nachweis Gipsdatenbuch)",
           "original": "0.96 kJ/(kg K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plaster board', ~300 K",
+          "original": "0.91"
         }
       }
     },
@@ -1687,7 +1856,7 @@
       "k": 0.97,
       "rho": 1600,
       "cp": 900,
-      "emissivity": null,
+      "emissivity": 0.91,
       "color": "#C9AFA6",
       "validity": "room temperature, ASHRAE design value",
       "note": "Same class: 1280 kg/m3 -> 0.65, 1920 kg/m3 -> 1.4 W/(m K). Xella brochures assume interior plaster lambda 0.51-0.70 W/(m K) and lightweight exterior render 0.25 W/(m K) in their U-value examples.",
@@ -1706,6 +1875,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "same Material object",
           "original": "900 J/kg-K"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Plaster | rough coat | 20 °C | T — 'Stucco rough, lime 10-90 °C T 0.91' agrees.",
+          "original": "0.91"
         }
       }
     },
@@ -1786,7 +1960,7 @@
       "k": 0.037,
       "rho": 19,
       "cp": 1270,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#AAA252",
       "validity": "declared value, dry, 10 C mean temperature",
       "note": "rho = midpoint of 18-20 kg/m3. Value columns in the PDF text extraction were slightly misaligned; lambda_D, cp and density assignments are consistent with the units column. Graphite EPS (grey) reaches ~0.031-0.032 W/(m K).",
@@ -1805,6 +1979,11 @@
           "source": "isover-cz-eps100",
           "locator": "p.2 Specific heat capacity c_d (CSN 73 0540-3)",
           "original": "1270 J kg-1 K-1"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range. FLIR and ThermoWorks list 'Styrofoam insulation 0.60' (FLIR: 37 °C, SW band 2-5 um). It was not used because it is neither total nor LW.",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -1819,7 +1998,7 @@
       "k": 0.035,
       "rho": 35,
       "cp": 1210,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#B4AE64",
       "validity": "declared value (90-day aged), 10 C mean, dry",
       "note": "rho ~ midpoint of 32-39 kg/m3. lambda_D is 0.034 for 50-60 mm and 0.038 for 140-200 mm. No BASF/Austrotherm document read in this session states cp, so cp is the generic ASHRAE XPS value.",
@@ -1838,6 +2017,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "Material 'Insulation: Expanded polystyrene - extruded (smooth skin surface) (HCFC-142b exp.)'",
           "original": "1210 J/kg-K (generic XPS; that entry: 0.029 W/m-K, 29 kg/m3)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range.",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -1852,7 +2036,7 @@
       "k": 0.02,
       "rho": 32,
       "cp": 920,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#BEB878",
       "validity": "room temperature, ASHRAE 2005 design value",
       "note": "Old ASHRAE entry (CFC-11 blown). Modern declared values for foil-faced PIR boards are typically 0.022-0.023 W/(m K) (e.g. seen in search snippets for Celotex/Recticel, not verified here). Same dataset gives unfaced PUR/PIR: 0.0245 W/(m K), 24 kg/m3, 1590 J/(kg K) - cp for PU foams is uncertain (920 vs 1590 in the same source).",
@@ -1871,6 +2055,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "same Material object",
           "original": "920 J/kg-K"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range. FLIR lists 'Plastic polyurethane isolation board 70 °C LW 0.55 / SW 0.29' (probably a faced board; not used).",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -1885,7 +2074,7 @@
       "k": 0.036,
       "rho": 50,
       "cp": 2100,
-      "emissivity": null,
+      "emissivity": 0.85,
       "color": "#C7C28B",
       "validity": "declared value, 10 C mean, conditioned 23 C / 50 % RH",
       "note": "Older STEICO datasheets list ~60 kg/m3 for the same product.",
@@ -1904,6 +2093,11 @@
           "source": "steico-flex036-uk",
           "locator": "Technical data: Specific heat capacity",
           "original": "2.100 J/(kg*K)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Fiber board | porous, untreated | 20 °C | SW — SW band (2-5 um), not total. ThermoWorks 'Fibre board: porous, untreated 0.85' agrees.",
+          "original": "0.85"
         }
       }
     },
@@ -1951,7 +2145,7 @@
       "k": 0.121,
       "rho": 470,
       "cp": 1620,
-      "emissivity": null,
+      "emissivity": 0.85,
       "color": "#8D5E35",
       "validity": "12 % moisture content, ~20-24 C, across grain (radial/tangential)",
       "note": "Computation: k = 0.42*(0.1941 + 0.004064*12) + 0.01864 = 0.42*0.242868 + 0.01864 = 0.1206 W/(m K). rho = 1000*G*(1 + x/100) = 1000*0.42*1.12 = 470 kg/m3. cp0 = 0.1031 + 0.003867*293.15 = 1.2367 kJ/(kg K); cp,x = (1.2367 + 4.18*0.12)/1.12 + Ac = 1.5521 + Ac; Ac = 12*(-0.06191 + 2.36e-4*293.15 - 1.33e-4*12) = 0.0681; cp = 1.620 kJ/(kg K). Norway spruce is not in Table 4-7; Sitka/red spruce (G 0.42) used as proxy. FPL states table values may deviate up to 20 %; along-grain k is ~1.8x (1.5-2.8x) higher. Specific gravity in Table 4-7 is 'not species average' and assumed to be G12.",
@@ -1970,6 +2164,11 @@
           "source": "fpl-wood-handbook-ch4",
           "locator": "p.4-14 Eqs. (4-18a), (4-19), (4-20); cf. Table 4-8",
           "original": "computed at T = 293.15 K, x = 12 %; Table 4-8: 1.6 kJ/(kg K) at 290 K and 1.7 at 300 K, 12 % MC"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Wood | planed | 20 °C | T — Generic planed-wood row. Midpoint of the range. ThermoWorks lists 'Wood: spruce, polished, dry 0.86'.",
+          "original": "0.8-0.9"
         }
       }
     },
@@ -1984,7 +2183,7 @@
       "k": 0.177,
       "rho": 728,
       "cp": 1620,
-      "emissivity": null,
+      "emissivity": 0.9,
       "color": "#C08959",
       "validity": "12 % moisture content, ~20-24 C, across grain (radial/tangential)",
       "note": "Computation: k = 0.65*(0.1941 + 0.004064*12) + 0.01864 = 0.65*0.242868 + 0.01864 = 0.1765 W/(m K). cp computed as for softwood (1.620 kJ/(kg K)). The hardwood part of Table 4-7 was column-scrambled in text extraction, so the formula was used instead of the table cell. European oak/beech are not in the table; American beech (G 0.68) would give k = 0.184 W/(m K), rho = 762 kg/m3. Up to 20 % deviation possible.",
@@ -2003,6 +2202,11 @@
           "source": "fpl-wood-handbook-ch4",
           "locator": "p.4-14 Eqs. (4-18a), (4-19), (4-20); cf. Table 4-8",
           "original": "computed at T = 293.15 K, x = 12 % (heat capacity practically independent of species and density)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Wood | planed oak | 20 °C | T — ETB lists 'Oak, planed 0.89'.",
+          "original": "0.90"
         }
       }
     },
@@ -2017,7 +2221,7 @@
       "k": 0.12,
       "rho": 540,
       "cp": 1210,
-      "emissivity": null,
+      "emissivity": 0.83,
       "color": "#D8B597",
       "validity": "room temperature, typical service moisture, through-thickness",
       "note": "cp 1210 J/(kg K) is lower than the Wood Handbook solid-wood value at 12 % MC (~1620); FPL Table 4-8 gives 1.2-1.3 kJ/(kg K) only for oven-dry wood. OSB not covered by a source read here.",
@@ -2036,6 +2240,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "same Material object",
           "original": "1210 J/kg-K"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Wood | plywood, untreated | 20 °C | SW — SW band (2-5 um), not total.",
+          "original": "0.83"
         }
       }
     },
@@ -2050,7 +2259,7 @@
       "k": 3.2,
       "rho": 2560,
       "cp": 790,
-      "emissivity": null,
+      "emissivity": 0.96,
       "color": "#6C833F",
       "validity": "room temperature, ASHRAE design value",
       "note": "ASHRAE lumps granite with limestone/marble by density: 2880 kg/m3 -> 4.3, 2240 -> 2.3 W/(m K). Not granite-specific; real granite k varies roughly 2-4 W/(m K) with quartz content.",
@@ -2069,6 +2278,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "same Material object",
           "original": "790 J/kg-K"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Granite, natural surface', ~300 K — FLIR gives 'Granite rough 21 °C LLW 0.879'.",
+          "original": "0.96"
         }
       }
     },
@@ -2083,7 +2297,7 @@
       "k": 3.5,
       "rho": 2240,
       "cp": 790,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#8CAA52",
       "validity": "room temperature, ASHRAE design value",
       "note": "Strongly density/quartz dependent in the same dataset: 1920 kg/m3 -> 1.9, 2560 -> 6.2, 2880 -> 10.4 W/(m K).",
@@ -2102,6 +2316,11 @@
           "source": "energyplus-ashrae2005",
           "locator": "same Material object",
           "original": "790 J/kg-K"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Sandstone | rough | 19 °C | LLW — LLW band (6.5-20 um). ETB lists 'Sandstone 0.59', which conflicts and was not used.",
+          "original": "0.935"
         }
       }
     },
@@ -2116,7 +2335,7 @@
       "k": 0.39,
       "rho": 1829,
       "cp": 711,
-      "emissivity": null,
+      "emissivity": 0.9,
       "color": "#A6BE78",
       "validity": "oven-dry, packed by air-pluviation, room temperature",
       "note": "cp is derived from a 2-significant-figure Cv, so uncertainty ~ +/-4%. Moist soil has much higher k (same table: 3.2 W/(m K) for C778 saturated). Bulk soil values depend strongly on moisture and packing.",
@@ -2135,6 +2354,11 @@
           "source": "dixon-2023-sand",
           "locator": "Table 4, C778, w = 0, volumetric heat capacity Cv; divided by Table 1 bulk density",
           "original": "Cv = 1.3 MJ m-3 K-1 -> cp = 1.3e6 / 1829 = 711 J/(kg K) (derived)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Sand | (no specification) | 20 °C | T — ETB 'Sand 0.9' agrees. FLIR also lists a 'Sand T 0.60' row with no temperature.",
+          "original": "0.90"
         }
       }
     },
@@ -2149,7 +2373,7 @@
       "k": 2.24,
       "rho": 916.72,
       "cp": 2096.7,
-      "emissivity": null,
+      "emissivity": 0.966,
       "color": "#C0D19F",
       "validity": "0 C (273.15 K), 101325 Pa",
       "note": "k increases at lower temperature (612/T: 2.42 W/(m K) at -20 C). The paper notes other models give 2-3 W/(m K) at the melting point and uses 2.26 as a constant case. IAPWS table column assignment taken from the column header order (triple point | normal melting point | 100 K).",
@@ -2168,6 +2392,11 @@
           "source": "iapws-r10-06",
           "locator": "p.12 Table 6, column T = Tmelt = 273.152519 K, p = 101325 Pa, cp",
           "original": "0.209 671 391 024 x 10^4 J kg-1 K-1"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Ice smooth', ~300 K — FLIR gives 'Water ice, smooth -10 °C T 0.96'.",
+          "original": "0.966"
         }
       }
     },
@@ -2182,7 +2411,7 @@
       "k": 0.2,
       "rho": 1450,
       "cp": 1098,
-      "emissivity": null,
+      "emissivity": 0.92,
       "color": "#6C3F83",
       "validity": "20-23 °C",
       "note": "No manufacturer PVC-U sheet datasheet with specific heat was found (Röchling Trovidur sheets list k but not cp). The NIST fit was measured on PVC foam (48 kg/m3), per-mass cp should be close to the solid polymer but is uncertain. Other open values: Goodfellow unplasticised PVC cp 1000-1500 J/(kg K), k 0.12-0.25 W/(m K) @23 °C, density 1.4 g/cm3; Engineering ToolBox d_1862 'PVC 880 J/(kg °C)' at 0 °C. cp uncertainty roughly ±15 %. Röchling Trovidur EC grades list k = 0.16-0.18 W/(m K).",
@@ -2201,6 +2430,11 @@
           "source": "nist-cryo-pvc",
           "locator": "Specific heat fit log10(cp)=sum a..i (log10 T)^n, coefficients a=190.776 ... i=3.437928, evaluated at T=293.15 K (fit range 10-300 K, fit error 2 %)",
           "original": "1098 J/(kg K) computed from fit; 1167 J/(kg K) at 300 K"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'PVC', ~300 K — Midpoint of the range.",
+          "original": "0.91 - 0.93"
         }
       }
     },
@@ -2215,7 +2449,7 @@
       "k": 0.4,
       "rho": 950,
       "cp": 1900,
-      "emissivity": null,
+      "emissivity": 0.92,
       "color": "#75448D",
       "validity": "room temperature (guideline values)",
       "note": "Density is given as a lower bound '>0,95'; 950 kg/m3 used. Goodfellow HDPE lists 0.95 g/cm3, 1900 J/(kg K), 0.45-0.52 W/(m K) @23 °C (not used).",
@@ -2234,6 +2468,11 @@
           "source": "roechling-polystone-g-hd",
           "locator": "Thermal properties, 'Thermal capacity DIN 52612'",
           "original": "1,90 kJ/(kg*K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Polyethylene, black plastic', ~300 K — Black PE row; no natural-colour PE row.",
+          "original": "0.92"
         }
       }
     },
@@ -2248,7 +2487,7 @@
       "k": 0.2,
       "rho": 900,
       "cp": 1700,
-      "emissivity": null,
+      "emissivity": 0.97,
       "color": "#7E4998",
       "validity": "room temperature (guideline values)",
       "note": "Density is given as a lower bound '>0,90'; 900 kg/m3 used (PP-H is typically ~0.90-0.91 g/cm3).",
@@ -2267,6 +2506,11 @@
           "source": "roechling-polystone-p",
           "locator": "Thermal properties, 'Thermal capacity DIN 52612'",
           "original": "1,70 kJ/(kg*K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Polypropylene', ~300 K",
+          "original": "0.97"
         }
       }
     },
@@ -2281,7 +2525,7 @@
       "k": 0.37,
       "rho": 1140,
       "cp": 1600,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#874EA3",
       "validity": "room temperature",
       "note": "Ensinger does not state whether values are dry or conditioned (water absorption 0.3/0.6 % at 24h/96h, 23 °C, listed separately). k from ISO 22007-4 (laser flash) is on the high side; generic tables give 0.24-0.28 W/(m K) for PA 6 (professionalplastics.com 'Thermal Properties of Plastic Materials'). Consider k uncertain by up to ~30 %.",
@@ -2300,6 +2544,11 @@
           "source": "ensinger-tecamid6",
           "locator": "Thermal properties, 'Specific heat ISO 22007-4:2008'",
           "original": "1.6 J/(g*K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range.",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -2314,7 +2563,7 @@
       "k": 0.39,
       "rho": 1410,
       "cp": 1400,
-      "emissivity": null,
+      "emissivity": 0.87,
       "color": "#8F54AD",
       "validity": "room temperature",
       "note": "k from ISO 22007-4 is higher than generic table values (POM-C 0.23-0.3 W/(m K) @23 °C, professionalplastics.com); treat k as uncertain by ~25 %.",
@@ -2333,6 +2582,11 @@
           "source": "ensinger-tecaform-ah",
           "locator": "Thermal properties, 'Specific heat ISO 22007-4:2008'",
           "original": "1.4 J/(g*K)"
+        },
+        "emissivity": {
+          "source": "design1st",
+          "locator": "Section 1 Black Coatings & Materials, 'Delrin Black Plastic', no temperature given — Black acetal homopolymer (Delrin).",
+          "original": "0.87"
         }
       }
     },
@@ -2347,7 +2601,7 @@
       "k": 0.19,
       "rho": 1190,
       "cp": 1470,
-      "emissivity": null,
+      "emissivity": 0.94,
       "color": "#965FB2",
       "validity": "23 °C, 50 % r.h. (typical values)",
       "note": "Cast PMMA (GS); extruded XT has identical values in this datasheet.",
@@ -2366,6 +2620,11 @@
           "source": "rohm-plexiglas-211-1",
           "locator": "Page 4/7, Thermal properties, PLEXIGLAS GS, 'Specific heat c'",
           "original": "1.47 J/gK"
+        },
+        "emissivity": {
+          "source": "thermoworks",
+          "locator": "Emissivity Table, 'Plastic: acrylic, clear', no temperature given — IR-thermometer table. The same table also lists 'Plexiglass: Perspex 0.86'.",
+          "original": "0.94"
         }
       }
     },
@@ -2380,7 +2639,7 @@
       "k": 0.25,
       "rho": 1190,
       "cp": 1300,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#9D69B7",
       "validity": "room temperature",
       "note": "Ensinger US datasheets (ASTM C177) give ~0.20 W/(m K) for the same material (per search results, not read directly); k uncertainty ~±20 %.",
@@ -2399,6 +2658,11 @@
           "source": "ensinger-tecanat",
           "locator": "Thermal properties, 'Specific heat ISO 22007-4:2008'",
           "original": "1.3 J/(g*K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range.",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -2413,7 +2677,7 @@
       "k": 0.25,
       "rho": 2160,
       "cp": 1400,
-      "emissivity": null,
+      "emissivity": 0.92,
       "color": "#A474BC",
       "validity": "20-23 °C",
       "note": "PTFE has a crystal transition at ~19 °C, which raises the apparent cp near 20 °C; the same table gives 1.2 kJ/kgK at 40 °C, and the handbook text gives an average of 0.3 Btu/lb·°F (~1.26 kJ/kgK) over 20-260 °C. Ensinger TECAFLON PTFE natural lists k = 0.20 W/(m K) (ASTM C177) and density 2.15 g/cm3. Specific gravity taken as density in g/cm3.",
@@ -2432,6 +2696,11 @@
           "source": "dupont-ptfe-handbook",
           "locator": "Table 1, Granular Resin, 'Specific Heat D4591', row 20 °C (68 °F)",
           "original": "1.4 kJ/kgK (0.33 Btu/lb·°F)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Polytetrafluoroethylene (PTFE)', ~300 K",
+          "original": "0.92"
         }
       }
     },
@@ -2446,7 +2715,7 @@
       "k": 0.27,
       "rho": 1310,
       "cp": 1100,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#AB7FC1",
       "validity": "room temperature",
       "note": "",
@@ -2465,6 +2734,11 @@
           "source": "ensinger-tecapeek",
           "locator": "Thermal properties, 'Specific heat ISO 22007-4:2008'",
           "original": "1.1 J/(g*K)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range.",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -2479,7 +2753,7 @@
       "k": 0.17,
       "rho": 1040,
       "cp": 1170,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#B289C6",
       "validity": "room temperature",
       "note": "cp is from a different ABS grade (Ensinger TECARAN ABS, which lists specific gravity 1.04, consistent with the density used). Both PDFs are third-party-hosted copies of manufacturer datasheets.",
@@ -2498,6 +2772,11 @@
           "source": "ensinger-tecaran-abs",
           "locator": "Thermal, 'Specific Heat'",
           "original": "1170 J/kg/°C"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range.",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -2512,7 +2791,7 @@
       "k": 0.17,
       "rho": 1150,
       "cp": 1110,
-      "emissivity": null,
+      "emissivity": 0.935,
       "color": "#B994CB",
       "validity": "room temperature (cp at 0 °C)",
       "note": "Engineering ToolBox used as last resort; no primary source cited there. Density: representative 1150 kg/m3 chosen from the lower part of the 1110-1400 range, since unfilled systems sit at the low end (higher values reflect filled resins). Manufacturer data could not be read: the Huntsman product page for Araldite DBF/HY 2966-2 (reported unfilled, 1.16 g/cm3, 0.21 W/m·K per search snippet) is behind a bot challenge; Sika EC-439 datasheet has no k/cp. cp at 20 °C is likely ~5 % higher than the 0 °C value; Engineering ToolBox also lists 'Epoxy cast resins 1000' on another page. Uncertainty k ±25 %, cp ±15 %.",
@@ -2531,6 +2810,11 @@
           "source": "etb-polymers-cp",
           "locator": "table row 'Epoxy resin, cured' (values at 0 °C)",
           "original": "1110 J/(kg °C)"
+        },
+        "emissivity": {
+          "source": "etb",
+          "locator": "Surface Emissivity Coefficients, 'Plastics', ~300 K — Generic 'Plastics' row; no polymer-specific row in the source. Midpoint of the range.",
+          "original": "0.90 - 0.97"
         }
       }
     },
@@ -2545,7 +2829,7 @@
       "k": 0.25,
       "rho": 1150,
       "cp": 1250,
-      "emissivity": null,
+      "emissivity": 0.95,
       "color": "#C09FD1",
       "validity": "room temperature (k stated at 100 °C)",
       "note": "Unfilled-type general purpose grade. Wacker gives typical density range 1.05-1.60 g/cm3 (up to 1.75 with inactive fillers); thermally conductive grades reach up to ~1.2 W/(m K). k at 20 °C may be slightly lower than the 100 °C value.",
@@ -2564,6 +2848,11 @@
           "source": "wacker-6709",
           "locator": "p. 87, 'Typical values for specific heat capacity: approx. 1.25 kJ kg-1 K-1'",
           "original": "approx. 1.25 kJ/(kg K)"
+        },
+        "emissivity": {
+          "source": "flir-t810442",
+          "locator": "Table 10.1, Rubber | soft, gray, rough | 20 °C | T — Generic rubber row, not silicone-specific.",
+          "original": "0.95"
         }
       }
     },

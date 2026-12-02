@@ -14,7 +14,8 @@ struct Stage {
   nx: u32,
   ny: u32,
   mode: u32,
-  _pad0: u32,
+  /// 1 = Strahlungsquellen aktiv (Task_16): je Zelle ein Eintrag in bnd hinter den Randflächen
+  rad: u32,
   /// μ_j, ν_j (ν = 0 für j = 2, weil d_0 = 0)
   mu: f32,
   nu: f32,
@@ -31,7 +32,8 @@ struct Stage {
 
 /// (1/Cap in m·K/J – 0 für feste Zellen, Quelle q·V in W/m, Leitwert Ostfläche, Leitwert Nordfläche in W/(m·K))
 @group(0) @binding(0) var<storage, read> cell: array<vec4f>;
-/// je Randfläche (A, Tb − T_ref, B, Akkumulator J/m); West [0, ny), Ost [ny, 2ny), Süd [2ny, 2ny+nx), Nord
+/// je Randfläche (A, Tb − T_ref, B, Akkumulator J/m); West [0, ny), Ost [ny, 2ny), Süd [2ny, 2ny+nx), Nord;
+/// danach je Zelle die linearisierte Strahlungsquelle im selben Format (Task_16, Index 2(nx+ny) + p)
 @group(0) @binding(1) var<storage, read_write> bnd: array<vec4f>;
 
 @group(1) @binding(0) var<storage, read> t0: array<f32>;
@@ -154,6 +156,10 @@ fn stage(@builtin(global_invocation_id) gid: vec3u) {
     r = r + c.w * dif(p + nx, p, first);
   } else {
     r = r + boundary(2u * ny + nx + i, p, first);
+  }
+  // Strahlung (Task_16): Q = A (Tb − θ) + B, nach den Flächen (wie operator.ts)
+  if (st.rad != 0u) {
+    r = r + boundary(2u * (nx + ny) + p, p, first);
   }
   let adv = (st.mode & MODE_ADV) != 0u;
   if (adv) {

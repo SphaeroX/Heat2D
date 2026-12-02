@@ -47,6 +47,7 @@
 | `shapes` | Liste | – | Formen in Zeichenreihenfolge (spätere liegen oben) |
 | `sensors` | Liste, optional | – | Sensoren in Listenreihenfolge (seit Task_09, ohne Versionssprung; fehlt das Feld, gibt es keine). Siehe „Sensor“ |
 | `flow` | Objekt, optional | – | inkompressible Strömung im Fluid (seit Task_13, ohne Versionssprung; fehlt das Feld, ruht das Fluid und es gibt nur Wärmeleitung). `flow.boundary.west/east/south/north`: Strömungsrand je Seite, siehe „Strömungsränder“ |
+| `radiation` | Objekt, optional | – | graue, diffuse Flächenstrahlung (seit Task_16, ohne Versionssprung; fehlt das Feld, keine Strahlung). `radiation.boundary.west/east/south/north`: Strahlungsrand je Seite, siehe „Strahlungsränder“ |
 
 ### Material
 
@@ -58,6 +59,7 @@
 | `cp` | J/(kg·K) | > 0 (die Rasterung nutzt `ρ·c_p`) |
 | `phase` | – | `"solid"` oder `"fluid"` (offene Flächen für die Strömung ab Task_13) |
 | `mu` | Pa·s | optional, > 0: dynamische Viskosität (seit Task_13; nur für Fluide in Strömungsszenen). Fehlt sie und ist das Material ein unverändertes Bibliotheksmaterial, gilt μ der Bibliothek |
+| `emissivity` | – | optional, 0…1: Emissionsgrad ε der Oberfläche (seit Task_16; grau, diffus). Nur Festkörper strahlen, Fluide sind durchsichtig. Fehlt er und ist das Material ein unverändertes Bibliotheksmaterial, gilt ε der Bibliothek (Quelle je Wert, `materialEmissivity`), sonst 0,9 (`DEFAULT_EMISSIVITY`) |
 | `beta` | 1/K | optional, > 0: Wärmeausdehnungskoeffizient (seit Task_14; Auftrieb g β (T − T_b) im Fluid). Fehlt er, gilt β der Bibliothek bei unverändertem Bibliotheksmaterial, sonst 0 (kein Auftrieb) |
 
 Fluid der Strömung: das Material des Hintergrunds, wenn es ein Fluid ist, sonst das erste Fluid unter den Formen (ein Fluid je Szene, `src/sim/flow-scene.ts`). Fehlt μ (weder in der Datei noch über die Bibliothek), meldet die App den Fehler in der Statusleiste und rechnet ohne Strömung.
@@ -85,6 +87,15 @@ Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibli
 Schema und Randformeln: [`research/Task_13-stroemung-projektion.md`](research/Task_13-stroemung-projektion.md), Abschnitt 3.6. Die Einheiten `viscosity` („Pa·s“) und `velocity` („m/s“) stehen seit Task_13 im Kopf `units`, `expansion` („1/K“) seit Task_14; ältere Dateien ohne sie bleiben gültig.
 
 Kopplung (seit Task_14): Mit `flow` sind Strömung und Temperatur gekoppelt – Auftrieb mit β des Fluids, Bezugstemperatur und Temperatur einströmenden Fluids = `scene.initialTemperature`; Advektion der Temperatur mit dem Fluid. Aufarbeitung: [`research/Task_14-konvektion-kopplung.md`](research/Task_14-konvektion-kopplung.md).
+
+### Strahlungsränder (`radiation.boundary.*`, seit Task_16)
+
+| `type` | weitere Felder | Bedeutung |
+|---|---|---|
+| `"environment"` | `temperature` (K, optional, > 0) | schwarze Umgebung fester Temperatur (fehlt sie: `scene.initialTemperature`). Strahlung, die das Gebiet dort verlässt, geht verloren; undurchsichtige Randzellen strahlen direkt mit q = ε σ (T⁴ − T_sur⁴) ab |
+| `"reflective"` | – | diffus reflektierende Wand (ε = 0): keine Abstrahlung nach außen |
+
+Modell und Grenzen: [`research/Task_16-flaechenstrahlung.md`](research/Task_16-flaechenstrahlung.md). Strahlungsflächen entstehen aus den Formkonturen an Grenzen undurchsichtig ↔ durchsichtig (`phase`), nicht aus dem Zellraster.
 
 ### Form (`shapes[i]`)
 

@@ -268,6 +268,7 @@ let stats = $state<RuntimeStats>({
   flow: null,
   timeMode: "transient",
   speed: "max",
+  radiation: null,
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let overlayCanvas = $state<HTMLCanvasElement | null>(null);
@@ -1152,7 +1153,7 @@ function openProps(id: string | null) {
     {layout}
     running={running && ready}
     {ready}
-    steadyBlocked={stats.flow?.coupled ? t("steady.flowDisabled") : null}
+    steadyBlocked={stats.radiation ? t("steady.radiationDisabled") : stats.flow?.coupled ? t("steady.flowDisabled") : null}
     simTime={stats.simTime}
     realtimeFactor={stats.realtimeFactor}
     {timing}
@@ -1191,7 +1192,7 @@ function openProps(id: string | null) {
         onStep={() => runtime?.stepOnce()}
       />
       <span class="ed-spacer"></span>
-      <SteadyButton {t} {locale} {ready} blockedReason={stats.flow?.coupled ? t("steady.flowDisabled") : null} steady={stats.steady} onSteady={() => void steady()} />
+      <SteadyButton {t} {locale} {ready} blockedReason={stats.radiation ? t("steady.radiationDisabled") : stats.flow?.coupled ? t("steady.flowDisabled") : null} steady={stats.steady} onSteady={() => void steady()} />
     </div>
   {:else}
     <ToolBar {t} {tool} onTool={setTool} {sensorKind} />
@@ -1442,6 +1443,7 @@ function openProps(id: string | null) {
       cpu={cpu ? (cpu.reason === "forced" ? "forced" : "fallback") : null}
       cpuMaxGrid={CPU_MAX_GRID}
       flow={stats.flow}
+      radiation={stats.radiation}
     />
   {:else}
     {#if layout === "tablet-l"}
