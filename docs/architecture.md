@@ -65,7 +65,10 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/sim/gpu/step-rate.ts` | Durchsatzmessung des Leitungslösers an der Testszene. |
 | `src/sim/ref/flow.ts`, `flow-analysis.ts` | **f64-Strömung** (Task_13, Orakel): MAC-Gitter, `buildFlowGeometry` (Flächenanteile, Knotenarten, Geisterkoeffizienten der Haftbedingung, Druckoperator als `MgLevel` – dieselben Zahlen lädt die GPU hoch), `stepFlow` (Heun für MUSCL/van-Leer-Advektion + explizite Viskosität, inkrementelle Projektion über `MultigridPreconditioner` + PCG), Auslass mit Rückströmungsbehandlung, `flowTimeStep` (CFL); Auswertung: Problem aus Rasterfeldern, kinetische Energie, Divergenz, Stromfunktion, Kontrollvolumen-Kräfte, Nulldurchgänge. Aufarbeitung `docs/research/Task_13-stroemung-projektion.md`. |
 | `src/sim/gpu/flow.ts` + `flow.wgsl` | **GPU-Strömung** (Task_13): `GpuFlowSolver` – je Teilschritt CFL-Reduktion → Δt **auf der GPU** (NaN-Sperre über das ganze Feld), zwei Heun-Stufen (eine Stufe in place), Divergenz → `GpuMultigrid` (Druck, V(2,2), festes Budget, eingefroren nach Konvergenz) → Korrektur, Uhr mit TwoSum; Mittelwertabzug bei singulärem Druck; `encodeSteps`/`encodeSpeed` (|u| für den Renderer, `speedSource`), `copyClock`/`parseClock` (asynchrone Uhr), `readState`/`readRows` (Tests, Kräfte). Bindungen je Einstiegspunkt über `layout: "auto"` (höchstens 8 Storage-Buffer je Kernel). |
-| `src/sim/flow-scene.ts` | Szene → Strömungsproblem (Task_13): Fluid der Szene (`sceneFluid`: Hintergrund bzw. erstes Fluid, μ aus Datei oder Bibliothek), `flowProblemFromScene` (null ohne `scene.flow`). |
+| `src/sim/flow-scene.ts` | Szene → Strömungsproblem (Task_13): Fluid der Szene (`sceneFluid`: Hintergrund bzw. erstes Fluid; ρ, μ, c_p, k, β aus Datei oder Bibliothek), `flowProblemFromScene` (null ohne `scene.flow`), `sceneFans` (Formen mit Rolle `fan` → Rechteckgebiete, Task_14). |
+| `src/sim/ref/convection.ts` | **f64-Kopplung** (Task_14, Orakel): Flächenflüsse, Advektion der Temperatur (MUSCL, Flussform, Randbuchung), Auftrieb, Ventilatorkraft, `stepCoupled` (Kräfte → Strömungsschritt → Heun über Leitung + Advektion). `COUPLED_DT_FACTOR` = 0,8. Aufarbeitung `docs/research/Task_14-konvektion-kopplung.md`. |
+| `src/sim/gpu/convection.ts` + `convection.wgsl` | **GPU-Kopplung** (Task_14): `GpuConvection.encodeSteps` – je Teilschritt Pass 1 (Δt, Kraftfeld `force` in `Node.force`, Strömungsstufen, Projektion, Uhr), Kopie Δt → τ-Uniform der Wärmestufen, Pass 2 (`faceflux`, `advect` + `GpuHeatSolver.encodeCoupledStage` je Heun-Stufe). `fanNodes` (Ventilator → Knotengewichte). Die Wärme-Bilanz läuft mit der Strömungsuhr (`setExternalClock`). |
+| `src/sim/regime.ts` | Kennzahlen Pr, Ra, Re, Gr, Grenzschicht in Zellen, Regime (laminar / unteraufgelöst / turbulent), Boussinesq-Warnung, Nusselt an Messlinien (Task_14). |
 | `src/render/colormap.ts` | Farbskalen-Stützstellen (inferno, viridis, cividis, Wärmebild; aus `docs/design.md`, per Test geprüft), 256er-LUT, CSS-Verlauf `colormapGradient`. |
 | `src/render/scale.ts` | **Skalenlogik** (Task_10, kein DOM/GPU): `lutIndex`/`colorAt` (= Shader-Formel), schöne Schritte/Ticks (1-2-5), `autoRange` (automatische Grenzen in der Anzeigeeinheit, Mindestspanne 10 K), `autoIsoStep`/`isoLevels`, `arrowSpacingCells`/`arrowLength` (linear oder log über 3 Dekaden), `legendModel`, `formatFlux`. |
 | `src/render/field-2d.ts` | **Darstellung ohne WebGPU** (Task_12): `fieldToRgba` (Feld → ImageData mit `lutIndex` wie `field.wgsl`), `isothermSegments` (Marching Squares auf den Zellmittelpunkten, Sattel über den Mittelwert), `overlayLevels`, `drawOverlay2d` (Isothermen und Pfeile als Canvas-2D-Pfade, Maße und Deckkraft wie `overlay.wgsl`, Farben aus `--overlay-ink`/`--overlay-halo`). Pfeilraster `arrowWindow`/`arrowMaxCssPx` liegt seit Task_12 gemeinsam für GPU und CPU in `scale.ts`. |
@@ -80,10 +83,34 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
 
+## Konvektion (Task_14)
+
+- **Kopplung immer, wenn Strömung:** `SimRuntime` erzeugt zu Wärmelöser + Strömungslöser ein `GpuConvection`; je Bild laufen nur noch gekoppelte Teilschritte (keine separaten Wärmeschritte). Simulierte Zeit = Strömungsuhr; Schrittzähler = gekoppelte Teilschritte; „Stationär lösen“ gesperrt (nur Leitung).
+- **Zeitschritt:** Δt = min(CFL, viskos, 0,8·Δt_pos der Leitung) – expliziter Leitungsschritt je Teilschritt (Heun ungesplittet → exakter stationärer Zustand). Leitungsdominierte Szenen mit Metallen laufen dadurch langsamer; Zeitraffer mit eingefrorener Strömung: Task_15.
+- **Wärmestufen:** `heat.wgsl` mit `MODE_ADV` (Bindung `dp2` = advektive Zufuhr A_p) und Uniform `ts.tau` (Normalbetrieb 1, bitgleich; gekoppelt Δt aus der GPU-Uhr per `copyBufferToBuffer`). Enthalpie über Ränder und aus festen Zellen bucht `advect` in dieselben Bilanzpuffer (`bnd.w`, `m0`) wie die Leitung.
+- **Kraftfeld:** `Node.force` (vormals Padding) je u-/v-Knoten, in beiden Heun-Stufen addiert (freie Knoten).
+- **Geometrie-Stabilisierung:** Flächen-/Fluidanteile < `MIN_OPEN_FRACTION` (10⁻³) gelten als geschlossen; abgeschlossene Fluidtaschen werden im Druckoperator verankert (`anchorClosedPockets`). Beides war nötig, damit der f32-Drucklöser in Szenen mit anstoßenden Formen nicht divergiert (Befund Szene „Heizkörper unter dem Fenster“).
+- **Oberfläche:** Szenen-Tab „Strömung“ (an/aus, Rand je Seite, Einlassgeschwindigkeit), Rolle „Ventilator“ im Objekt-Tab (setzt das Material auf das Fluid der Szene), Kennzahlen mit Regime-Badge und Nusselt je Wärmestromsensor im Messbereich.
+
+## Messwerte Konvektion (Task_14)
+
+RTX 4080 Laptop, `tests/browser/sim/gpu/convection-benchmarks.bench.test.ts` (Laufzeit bis zum stationären Zustand):
+
+| Fall | Gitter, Modus | Nu | Hortmann | Abweichung | Rechenzeit |
+|---|---|---|---|---|---|
+| Ra 10⁴ | 64², Genau | 2,2506 | 2,245 | +0,25 % | 48 s |
+| Ra 10⁵ | 128², Genau | 4,5318 | 4,522 | +0,22 % | 120 s |
+| Ra 10⁶ | 256², Genau | 8,8421 | 8,825 | +0,19 % | 314 s |
+| Ra 10⁴ | 32², Interaktiv | 2,2674 | 2,245 | +1,00 % | 19 s |
+| Ra 10⁵ | 64², Interaktiv | 4,5596 | 4,522 | +0,83 % | 27 s |
+| Ra 10⁶ | 128², Interaktiv | 8,8879 | 8,825 | +0,71 % | 55 s |
+
+Rayleigh-Bénard (32², Gleitwände im Abstand λ_c/2): Ra 1600 klingt ab (|v| ×0,13 von t = 1 bis 4), Ra 1800 wächst (×7,4). Konjugation (80 × 40, Wand k = 2 zwischen zwei Lufträumen Ra 2·10⁴): Fluss West/Wand/Ost 1,05084 / 1,05083 / 1,05082. GPU ↔ f64 (40 Teilschritte mit Einlass, Auslass, Auftrieb): T 3,5·10⁻⁸ der Spanne, u 1,1·10⁻⁷ U_max; Bilanz geschlossene Box 1,5·10⁻⁷. Abnahmeszenen: „Kühlkörper mit Ventilator“ (256 × 104) ≈ 150 gekoppelte Teilschritte/s (Δt durch CFL bei 1,5 m/s), „Heizkörper unter dem Fenster“ (256²) ≈ 2,7 s simulierte Zeit je Sekunde.
+
 ## Strömung (Task_13)
 
 - **Schema:** MAC-Gitter mit offenen Flächenanteilen aus der Rasterung, Impuls in Flussform (MUSCL + van Leer, Heun/SSP-RK2), explizite Viskosität mit Wand-Geisterwerten (Abstand aus den Anteilen), inkrementelle Projektion mit gewichteter Poisson-Gleichung im generischen Mehrgitter (Task_11). Verbindlich: [`research/Task_13-stroemung-projektion.md`](research/Task_13-stroemung-projektion.md).
-- **Laufzeit:** `SimRuntime` baut den Strömungslöser, wenn die Szene `flow` hat (`flowProblemFromScene` aus den f64-Rasterfeldern des `SceneCompiler`), behält ihn bei gleichem Gitter (`setProblem`: Geometrie/Ränder neu, u, v, p bleiben). Je Bild: Wärmeschritte wie bisher plus `flowSub` Strömungsteilschritte im selben Command-Buffer; das Frame-Budget (12 ms) regelt mit Strömung die Teilschritte (höchstens `MODES[mode].flow.maxSubsteps` = 16), ohne Strömung wie bisher die Wärmeschritte. Δt je Teilschritt entsteht auf der GPU (CFL ½ Interaktiv, 0,3 Genau); die Uhr wird asynchron gelesen (32 B je Bild, höchstens ein Auftrag). **Temperatur und Strömung sind noch nicht gekoppelt** (Task_14): die Strömung hat ihre eigene Uhr (`RuntimeStats.flow.time`), die Zeitanzeige zeigt die Wärme-Zeit.
+- **Laufzeit:** `SimRuntime` baut den Strömungslöser, wenn die Szene `flow` hat (`flowProblemFromScene` aus den f64-Rasterfeldern des `SceneCompiler`), behält ihn bei gleichem Gitter (`setProblem`: Geometrie/Ränder neu, u, v, p bleiben). Je Bild: Wärmeschritte wie bisher plus `flowSub` Strömungsteilschritte im selben Command-Buffer; das Frame-Budget (12 ms) regelt mit Strömung die Teilschritte (höchstens `MODES[mode].flow.maxSubsteps` = 16), ohne Strömung wie bisher die Wärmeschritte. Δt je Teilschritt entsteht auf der GPU (CFL ½ Interaktiv, 0,3 Genau); die Uhr wird asynchron gelesen (32 B je Bild, höchstens ein Auftrag). Seit Task_14 gekoppelt (Abschnitt „Konvektion“).
 - **Darstellung:** Feld „Geschwindigkeit“ (`Visual.field = "speed"`): `encodeSpeed` schreibt |u| in einen Zell-Buffer, `FieldRenderer.setField(flow.speedSource)`, Bereich 0 … nice(Schranke aus der CFL-Reduktion), Viridis. Stromlinien/Tracer folgen in Task_15.
 - **CPU-Modus:** rechnet keine Strömung (f64-Referenz in Node: ≈ 4,6 ms je Teilschritt bei 64², ≈ 16 ms bei 128² – mehr als das ganze 12-ms-Bildbudget, zusammen mit der Wärme höchstens ein Teilschritt je Bild; Freischaltung im Worker ist ein Folgepunkt); `RuntimeStats.flow.unsupported`, Hinweis in Statusleiste und Feldwahl.
 

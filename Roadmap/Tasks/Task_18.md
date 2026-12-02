@@ -20,6 +20,7 @@ Alle Editor- und Simulationsaktionen sind als dokumentierte, typisierte Kommando
 - **Aus Task_09 (Sensoren):** Kommandos `addSensor`/`updateSensor`/`deleteSensor` (reine Daten mit Inversen) und die Sensortypen sind fertig; Abfragen: letzte Werte über `RuntimeStats.sensors`, Verlauf über `SimRuntime.log` (`SensorLog`), CSV über `sensorCsv`, Bilanz/Ampel über `summarizeBalance`/`accuracyVerdict`. Sensoränderungen setzen weder Rasterung noch Bilanz zurück (`physicsUnchanged`).
 
 - **Aus Task_12 (CPU-Modus):** Die Kommando-API muss beide Laufzeiten bedienen – nur über die Schnittstelle `Runtime` (`src/ui/runtime.ts`) und `RuntimeStats` (neu `backend`, `framesPerSecond`) gehen, nie direkt auf `SimRuntime`/GPU-Objekte. Abfrage „Rechenwerk“ (gpu/cpu) und die CPU-Gittergrenze (`src/sim/cpu/limits.ts`) anbieten.
+- **Aus Task_14 (Konvektion):** Neue Kommandos/Felder für die API: `updateScene` mit `flow` (null = aus; `src/ui/editor/flow.ts` `defaultFlow`, `flowBoundaryWithType`), Rolle `{ kind: "fan", speed }` an Formen, Material-Feld `beta`. Kennzahlen (Ra, Re, Pr, Regime, Nu) als Abfrage: `classifyRegime`/`nusselt` in `src/sim/regime.ts`.
 
 ## Umfang
 

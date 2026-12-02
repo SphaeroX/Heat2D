@@ -7,6 +7,8 @@ const WG_X: u32 = 16u;
 const WG_Y: u32 = 16u;
 const MODE_FIRST: u32 = 1u;
 const MODE_LAST: u32 = 2u;
+/// Kopplung (Task_14): dp2 trägt die advektive Netto-Zufuhr A_p (W/m) statt Y_{j−2}; ν wird nicht benutzt
+const MODE_ADV: u32 = 4u;
 
 struct Stage {
   nx: u32,
@@ -43,6 +45,16 @@ struct Stage {
 
 @group(2) @binding(0) var<uniform> st: Stage;
 
+/// Faktor auf μ̃τ, γ̃τ, βτ: 1 im Normalbetrieb; in der Kopplung (Task_14) der Strömungsschritt Δt aus der
+/// GPU-Uhr (Kopie in diesen Puffer), die Stufenwerte sind dann je Sekunde angegeben.
+struct TauScale {
+  tau: f32,
+  _p0: f32,
+  _p1: f32,
+  _p2: f32,
+}
+@group(2) @binding(1) var<uniform> ts: TauScale;
+
 /// Fehlerfreie Summe (Knuth TwoSum): a + b = s + e exakt. Ohne den Faktor st.one (= 1, zur Laufzeit
 /// unbekannt) vereinfacht FXC (s − a) zu b und der Fehlerterm wird immer 0 (gemessen, Task_05).
 fn two_sum(a: f32, b: f32) -> vec2f {
@@ -68,7 +80,7 @@ fn boundary(f: u32, p: u32, first: bool) -> f32 {
     d = dp[p];
   }
   let q = b.x * ((b.y - t0[p]) - d) + b.z;
-  bnd[f].w = b.w + st.bt * q;
+  bnd[f].w = b.w + (st.bt * ts.tau) * q;
   return q;
 }
 
@@ -111,7 +123,7 @@ fn stage(@builtin(global_invocation_id) gid: vec3u) {
         f = f + c.w * dif(p, p + nx, first);
       }
     }
-    m0[p] = m0[p] + st.bt * f;
+    m0[p] = m0[p] + (st.bt * ts.tau) * f;
     if (last) {
       dst[p] = t0[p];
       lo[p] = 0.0;
@@ -143,16 +155,23 @@ fn stage(@builtin(global_invocation_id) gid: vec3u) {
   } else {
     r = r + boundary(2u * ny + nx + i, p, first);
   }
+  let adv = (st.mode & MODE_ADV) != 0u;
+  if (adv) {
+    r = r + dp2[p];
+  }
   let m = r * c.x;
+  let mt = st.mt * ts.tau;
 
   var d: f32;
   if (first) {
     if (!last) {
       m0[p] = m; // nur RKL2 braucht M(Y_0) in späteren Stufen
     }
-    d = st.mt * m;
+    d = mt * m;
+  } else if (adv) {
+    d = st.mu * dp[p] + mt * m;
   } else {
-    d = st.mu * dp[p] + st.nu * dp2[p] + st.mt * m + st.gt * m0[p];
+    d = st.mu * dp[p] + st.nu * dp2[p] + mt * m + (st.gt * ts.tau) * m0[p];
   }
   if (last) {
     // θⁿ⁺¹ = (hi + lo) + d mit Übertrag des Rundungsfehlers in lo (Aufarbeitung 3.1)

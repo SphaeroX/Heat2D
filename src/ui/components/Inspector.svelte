@@ -5,6 +5,7 @@
 import type { Command } from "../../core/scene/commands";
 import {
   type BoundarySpec,
+  type FlowBoundary,
   type SceneDocument,
   type Sensor,
   type Shape,
@@ -13,6 +14,12 @@ import {
 } from "../../core/scene/types";
 import type { DisplayUnits } from "../display-units";
 import { ambientChanges, BOUNDARY_TYPES, type BoundaryType, boundaryWithType } from "../editor/boundary";
+import {
+  defaultFlow,
+  FLOW_BOUNDARY_TYPES,
+  type FlowBoundaryType,
+  flowBoundaryWithType,
+} from "../editor/flow";
 import type { MaterialTarget } from "../editor/materials";
 import { localBox } from "../editor/shape-ops";
 import type { MessageKey } from "../i18n/de";
@@ -121,6 +128,24 @@ function setBoundary(side: Side, b: BoundarySpec) {
   onCommand({ type: "updateScene", changes: { boundary: { [side]: b } } });
 }
 
+// Strömung (Task_13/14): an/aus und Ränder je Seite
+const FLOW_KEY: Record<FlowBoundaryType, MessageKey> = {
+  wall: "flow.wall",
+  slip: "flow.slip",
+  inlet: "flow.inlet",
+  outlet: "flow.outlet",
+};
+const flowOptions = $derived(FLOW_BOUNDARY_TYPES.map((b) => ({ value: b, label: t(FLOW_KEY[b]) })));
+const sceneFluidKey = $derived(
+  [doc.background.material, ...doc.shapes.map((s) => s.material)].find(
+    (k) => doc.materials[k]?.phase === "fluid",
+  ),
+);
+function setFlowBoundary(side: Side, b: FlowBoundary) {
+  if (!doc.flow) return;
+  onCommand({ type: "updateScene", changes: { flow: { boundary: { ...doc.flow.boundary, [side]: b } } } });
+}
+
 const KIND: Record<Shape["geometry"]["kind"], { icon: IconName; key: MessageKey }> = {
   rect: { icon: "rect", key: "shape.rect" },
   ellipse: { icon: "ellipse", key: "shape.ellipse" },
@@ -191,8 +216,12 @@ function setRole(kind: Shape["role"]["kind"]) {
       ? { kind, power: 10 }
       : kind === "fixed"
         ? { kind, temperature: selected.initialTemperature ?? doc.initialTemperature + 50 }
-        : { kind: "none" };
-  onCommand({ type: "updateShape", id: selected.id, changes: { role } });
+        : kind === "fan"
+          ? { kind, speed: 0.5 }
+          : { kind: "none" };
+  // Ventilator: das Gebiet muss durchströmbar sein → Fluid der Szene als Material (ein Kommando, ein Undo)
+  const fluid = kind === "fan" && sceneFluidKey && selected.material !== sceneFluidKey ? sceneFluidKey : null;
+  onCommand({ type: "updateShape", id: selected.id, changes: fluid ? { role, material: fluid } : { role } });
 }
 function roleValue(v: number, preview = false) {
   if (!selected) return;
@@ -202,7 +231,9 @@ function roleValue(v: number, preview = false) {
       ? { kind: "heater", power: v }
       : r.kind === "fixed"
         ? { kind: "fixed", temperature: v }
-        : r;
+        : r.kind === "fan"
+          ? { kind: "fan", speed: v }
+          : r;
   const cmd: Command = { type: "updateShape", id: selected.id, changes: { role } };
   preview ? onPreview(cmd) : onCommand(cmd);
 }
@@ -317,6 +348,49 @@ function domain(axis: "width" | "height", v: number) {
               </div>
             {/if}
           {/each}
+        </div>
+      </div>
+      <div class="section" data-testid="flow-section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.flow")}
+        </button>
+        <div class="section-body">
+          <div class="field-row">
+            <span class="label">{t("inspector.flow")}</span>
+            <div class="segmented" role="group" aria-label={t("inspector.flow")}>
+              <button type="button" aria-pressed={!doc.flow} data-testid="flow-off" onclick={() => doc.flow && onCommand({ type: "updateScene", changes: { flow: null } })}>{t("inspector.flowOff")}</button>
+              <button type="button" aria-pressed={!!doc.flow} data-testid="flow-on" disabled={!sceneFluidKey} onclick={() => !doc.flow && onCommand({ type: "updateScene", changes: { flow: defaultFlow() } })}>{t("inspector.flowOn")}</button>
+            </div>
+          </div>
+          {#if !sceneFluidKey}
+            <p class="help" data-testid="flow-no-fluid">{t("inspector.flowNoFluid")}</p>
+          {:else if doc.flow}
+            {@const fb = doc.flow.boundary}
+            {#each SIDE_ORDER as side (side)}
+              {@const b = fb[side]}
+              {@const sideName = t(SIDE_KEY[side])}
+              <div class="field-row">
+                <span class="label">{sideName}</span>
+                <Select
+                  value={b.type}
+                  options={flowOptions.map((o) => (o.value === b.type && b.type === "inlet" ? { ...o, trail: formatQuantity(b.velocity, "m/s", locale, 2) } : o))}
+                  label={`${t("inspector.flow")} ${sideName}`}
+                  testid={`flow-${side}`}
+                  onchange={(type) => setFlowBoundary(side, flowBoundaryWithType(type, b))}
+                />
+              </div>
+              {#if b.type === "inlet"}
+                <div class="bnd-params">
+                  <div class="field-row"><span class="label">{t("flow.velocity")}</span>
+                    <UnitInput value={b.velocity} kind="velocity" {locale} digits={2} min={1e-6} label={`${sideName} ${t("flow.velocity")}`} testid={`flow-${side}-velocity`} onCommit={(v) => setFlowBoundary(side, { ...b, velocity: v })} />
+                  </div>
+                </div>
+              {/if}
+            {/each}
+            <p class="help">{t("inspector.flowHint")}</p>
+          {:else}
+            <p class="help">{t("inspector.flowOffHint")}</p>
+          {/if}
         </div>
       </div>
       <div class="section">
@@ -480,6 +554,7 @@ function domain(axis: "width" | "height", v: number) {
             <button type="button" aria-pressed={selected.role.kind === "none"} data-testid="role-none" onclick={() => setRole("none")}>{t("inspector.roleNone")}</button>
             <button type="button" aria-pressed={selected.role.kind === "heater"} data-testid="role-heater" onclick={() => setRole("heater")}>{t("inspector.roleHeater")}</button>
             <button type="button" aria-pressed={selected.role.kind === "fixed"} data-testid="role-fixed" onclick={() => setRole("fixed")}>{t("inspector.roleFixed")}</button>
+            <button type="button" aria-pressed={selected.role.kind === "fan"} data-testid="role-fan" onclick={() => setRole("fan")}>{t("inspector.roleFan")}</button>
           </div>
           {#if selected.role.kind === "heater"}
             <div class="field-row">
@@ -496,6 +571,12 @@ function domain(axis: "width" | "height", v: number) {
               <span class="label">{t("inspector.temperature")}</span>
               <UnitInput value={selected.role.temperature} kind="temperature" unit={units.temperature} {locale} label={t("inspector.temperature")} testid="fixed-temp" onCommit={(v) => roleValue(v)} />
             </div>
+          {:else if selected.role.kind === "fan"}
+            <div class="field-row">
+              <span class="label">{t("inspector.fanSpeed")}</span>
+              <UnitInput value={selected.role.speed} kind="velocity" {locale} digits={2} label={t("inspector.fanSpeed")} testid="fan-speed" onCommit={(v) => roleValue(v)} />
+            </div>
+            <p class="help">{doc.flow ? t("inspector.fanHint") : t("inspector.fanNoFlow")}</p>
           {/if}
           <div class="field-row">
             <span class="label">{t("inspector.initialTemp")}</span>

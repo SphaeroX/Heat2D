@@ -33,7 +33,7 @@ export const S = {
 } as const;
 
 export const KIND = { rect: 0, ellipse: 1, polygon: 2 } as const;
-export const ROLE = { none: 0, heater: 1, fixed: 2 } as const;
+export const ROLE = { none: 0, heater: 1, fixed: 2, fan: 0 } as const;
 
 export interface RasterHeater {
   id: string;

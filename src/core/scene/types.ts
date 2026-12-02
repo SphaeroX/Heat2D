@@ -18,6 +18,8 @@ export interface Material {
   phase: "solid" | "fluid";
   /** dynamische Viskosität, Pa·s, > 0 (optional, seit Task_13; nur für Fluide in Strömungsszenen) */
   mu?: number;
+  /** Wärmeausdehnungskoeffizient β, 1/K, > 0 (optional, seit Task_14; Auftrieb im Fluid, fehlt: kein Auftrieb) */
+  beta?: number;
 }
 
 /**
@@ -59,7 +61,13 @@ export type Role =
   /** Wärmequelle: Gesamtleistung je Meter Tiefe, W/m (gleichmäßig über die sichtbare Fläche verteilt) */
   | { kind: "heater"; power: number }
   /** Körper fester Temperatur (Dirichlet-Zellen), K */
-  | { kind: "fixed"; temperature: number };
+  | { kind: "fixed"; temperature: number }
+  /**
+   * Ventilator (Task_14): weiche Geschwindigkeitsvorgabe im Gebiet der Form, m/s entlang der lokalen +x-Achse
+   * (Drehung der Form = Blasrichtung). Die Form sollte aus dem Fluid der Szene bestehen; für die Leitung
+   * wirkt sie wie eine Form ohne Rolle. Ellipsen und Polygone wirken über ihr umschreibendes Rechteck.
+   */
+  | { kind: "fan"; speed: number };
 
 export interface Shape {
   /** stabile, eindeutige ID (bleibt über alle Kommandos und Speichern/Laden erhalten) */

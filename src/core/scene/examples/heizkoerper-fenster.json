@@ -1,0 +1,197 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Heizkörper unter dem Fenster",
+    "domain": {
+      "width": 1.2,
+      "height": 1.2
+    },
+    "grid": {
+      "nx": 256,
+      "ny": 256
+    },
+    "initialTemperature": 293.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "adiabatic"
+      },
+      "east": {
+        "type": "adiabatic"
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "adiabatic"
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "concrete": {
+        "name": "Normalbeton",
+        "k": 2.15,
+        "rho": 2400,
+        "cp": 900,
+        "phase": "solid"
+      },
+      "soda-lime-glass": {
+        "name": "Kalk-Natron-Floatglas",
+        "k": 0.937,
+        "rho": 2500,
+        "cp": 880,
+        "phase": "solid"
+      },
+      "iron": {
+        "name": "Eisen (rein)",
+        "k": 80.4,
+        "rho": 7870,
+        "cp": 449,
+        "phase": "solid"
+      },
+      "stone-wool": {
+        "name": "Steinwolle",
+        "k": 0.034,
+        "rho": 60,
+        "cp": 840,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "wand",
+        "name": "Außenwand",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.08,
+          "height": 1.2
+        },
+        "transform": {
+          "x": 0.04,
+          "y": 0.6,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "fixed",
+          "temperature": 278.15
+        }
+      },
+      {
+        "id": "fenster",
+        "name": "Fenster",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.03,
+          "height": 0.6
+        },
+        "transform": {
+          "x": 0.095,
+          "y": 0.85,
+          "rotation": 0
+        },
+        "material": "soda-lime-glass",
+        "role": {
+          "kind": "fixed",
+          "temperature": 283.15
+        }
+      },
+      {
+        "id": "bruestung",
+        "name": "Brüstung",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.03,
+          "height": 0.53
+        },
+        "transform": {
+          "x": 0.095,
+          "y": 0.285,
+          "rotation": 0
+        },
+        "material": "stone-wool",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "heizkoerper",
+        "name": "Heizkörper (55 °C)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.03,
+          "height": 0.4
+        },
+        "transform": {
+          "x": 0.16,
+          "y": 0.3,
+          "rotation": 0
+        },
+        "material": "iron",
+        "role": {
+          "kind": "fixed",
+          "temperature": 328.15
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Raumluft",
+        "kind": "thermometer",
+        "x": 0.7,
+        "y": 0.9
+      },
+      {
+        "id": "Q1",
+        "name": "Fenster",
+        "kind": "heatFlux",
+        "x": 0.115,
+        "y": 0.85,
+        "length": 0.5,
+        "angle": 3.141592653589793
+      }
+    ],
+    "flow": {
+      "boundary": {
+        "west": {
+          "type": "wall"
+        },
+        "east": {
+          "type": "wall"
+        },
+        "south": {
+          "type": "wall"
+        },
+        "north": {
+          "type": "wall"
+        }
+      }
+    }
+  }
+}

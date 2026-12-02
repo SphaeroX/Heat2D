@@ -42,8 +42,6 @@ Temperatur- und Strömungsfeld sind über Boussinesq-Auftrieb gekoppelt; die Wä
 
 Vom Nutzer für diesen Task gewählt. Vor dem ersten Code (aber nach der `RUN_`-Umbenennung) wird die Theorie aufgearbeitet. Erst wenn die Aufarbeitung steht, beginnen die Umsetzungsschritte.
 
-<!-- RESEARCH-OFFEN: Nach Abschluss der Aufarbeitung Link eintragen und diese Zeile löschen. -->
-
 - **Zu klärende Fragen:** Boussinesq-Kopplung und Gültigkeit, Referenztemperatur und hydrostatischer Druck, konjugierte Wärmeübertragung auf einem Gitter, Operator-Splitting und Zeitskalen, Kennzahlen (Ra, Nu, Re) und Regime-Schwellen, Benchmarks (de Vahl Davis, Hortmann, Rayleigh-Bénard).
 - **Vorgegebene Quellen / Normen / Referenzwerte:** Gjesdal et al. (arXiv physics/0305049), Le Quéré et al. 2005, Barletta (arXiv 2206.03046), Boffetta & Ecke 2012; `research_notes/physik_stand_der_technik.md`
 - **Ausgangspunkt – vorhandene Recherche:** Zuerst den Bericht `reports/Energy2D Nachfolger Recherche und Plan.md` und die Notizen unter `research_notes/Energy2D Nachfolger Recherche und Plan/` (physik_stand_der_technik.md, numerik_und_solver.md, gpu_technik_und_architektur.md, energy2d_bestandsaufnahme.md, vergleichbare_tools_und_features.md) zu diesem Thema auswerten. Was dort belegt ist, wird übernommen und nur zitiert; neu recherchiert wird nur, was fehlt, dort als ungeprüft/Lehrbuchwissen/Schätzung markiert ist oder sich widerspricht. Die Aufarbeitung verweist auf die genutzten Stellen statt sie zu kopieren.
@@ -55,7 +53,7 @@ Vorgehen:
 2. Die Theorie in `docs/research/Task_14-<thema>.md` aufarbeiten: Modell und Formeln mit Einheiten, betrachtete Varianten mit Vor- und Nachteilen, gewählter Ansatz mit Begründung, Gültigkeitsgrenzen und Annahmen, numerische Fallstricke.
 3. **Testorakel ableiten:** Referenzwerte, analytische Lösungen, Grenzfälle oder Erhaltungsgrößen festhalten, gegen die die Tests in `tests/` prüfen. Die Tests prüfen gegen diese Werte, nicht gegen die eigene Implementierung.
 4. Weicht das Ergebnis vom Plan dieses Tasks ab, Umsetzungsschritte und Akzeptanzkriterien anpassen und den Nutzer informieren, bevor Code entsteht. Ist oben eine Freigabe verlangt, die Aufarbeitung dem Nutzer vorlegen und erst nach seiner ausdrücklichen Zustimmung mit der Umsetzung beginnen.
-5. Link auf die Aufarbeitung hier eintragen: **Aufarbeitung:** `docs/research/…`
+5. Link auf die Aufarbeitung hier eintragen: **Aufarbeitung:** [`docs/research/Task_14-konvektion-kopplung.md`](../../docs/research/Task_14-konvektion-kopplung.md)
 
 ## Umsetzungsschritte
 
@@ -93,24 +91,28 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
+**Umsetzung (2026-12-02, alle Entscheidungen per Delegation des Nutzers):**
+
+- **Schema:** Heun ungesplittet über Leitung + Advektion je Strömungsteilschritt (Fixpunkt = exakter stationärer Zustand), Δt = min(CFL, viskos, 0,8·Δt_pos); Auftrieb und Ventilatorkraft als Kraftfeld in beiden Strömungsstufen; Advektion der Temperatur in Flussform (MUSCL/van Leer wie Task_13), innere Flüsse heben sich exakt auf; Enthalpie über Ränder und aus festen Zellen in denselben Bilanzpuffern wie die Leitung. Abweichung vom Plan: kein „Splitting pro Frame mit Diffusion über das Intervall“ (Lie-Splitting hat keinen exakten stationären Zustand, und das Bildintervall entsteht auf der GPU) – Begründung Aufarbeitung 3.2.
+- **Testorakel (alle grün):** f64 – Erhaltung exakt (geschlossen und mit Einlass/Auslass, < 1e-10), TVD, Hydrostatik (|u| klingt auf 2·10⁻¹¹ m/s ab); GPU ↔ f64 3,5·10⁻⁸ (T) / 1,1·10⁻⁷ (u); Bilanz geschlossene Box 1,5·10⁻⁷; de Vahl Davis Genau +0,25/+0,22/+0,19 %, Interaktiv +1,00/+0,83/+0,71 % (Toleranzen 1 %/5 %); Rayleigh-Bénard 1600 ×0,13, 1800 ×7,4; Konjugation West/Wand/Ost auf 10⁻⁵; Ventilator GPU ↔ f64 1,3·10⁻⁷; Regime 10-cm-Spalt laminar, 2,5-m-Raum turbulent; Abnahmeszenen stabil (Bilanz ≤ 2,5·10⁻⁵).
+- **Befunde unterwegs:** (1) Rasterungssplitter (θ ≈ 10⁻¹⁵) ließen den f32-Drucklöser divergieren → `MIN_OPEN_FRACTION` = 10⁻³; (2) abgeschlossene Fluidtaschen → `anchorClosedPockets`; (3) Drucktoleranz 10⁻⁷ liefert im geschlossenen Kasten falsche GPU-Felder (README „Auffälligkeiten“). Die Heizkörperszene wurde auf einen Heizkörper fester Oberflächentemperatur (55 °C) umgestellt: 300 W/m erwärmen einen gusseisernen Heizkörper in 20 s nur um ≈ 0,15 K, dann dominiert der Kaltluftabfall am Fenster (physikalisch richtig, aber kein Abnahmebild).
+- **TDD:** f64-Kern (`convection.ts`) und GPU-Kern wurden vor ihren Tests geschrieben (nicht streng test-first); Kennzahlen, β, Strömungsränder, Taschen-Verankerung und Splitter-Fix test-first.
+- **Nicht umgesetzt / offen:** Beispielszenen nicht im Datei-Menü (Task_21); kein Anemometer, keine Stromlinien (Task_15); Leitungs-Zeitraffer mit eingefrorener Strömung (Task_15); CPU-Modus ohne Strömung (wie Task_13).
+
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Aufarbeitung `docs/research/Task_14-konvektion-kopplung.md`; f64-Orakel `src/sim/ref/convection.ts` (+ `stepFlow`-Option `force`); GPU `src/sim/gpu/convection.ts` + `convection.wgsl` (force, faceflux, advect), `heat.wgsl` mit `MODE_ADV` und τ-Uniform, `GpuHeatSolver.encodeCoupledStage/finishCoupledStep/setExternalClock/couplingBuffers`, `GpuFlowSolver.encodeSubstep/buffers`, `Node.force`; Laufzeit immer gekoppelt bei Strömung; β in Bibliothek/Szene (`Material.beta`, Einheit `expansion`), `prandtl`; Rolle `fan`; `SceneChanges.flow`; Einheit `velocity`; Kennzahlen `src/sim/regime.ts`; UI Szenen-Tab „Strömung“, Rolle Ventilator, Kennzahlen im Messbereich, „Stationär lösen“ gesperrt; Beispielszenen `heizkoerper-fenster.json`, `kuehlkoerper-ventilator.json`. Abweichung: Heun ungesplittet statt Splitting pro Frame (Notizen).
+- **Learnings & Stolpersteine:** (1) Rasterungssplitter θ ≈ 10⁻¹⁵ an Kanten auf Zellgrenzen machen den f32-Druck-Operator unbrauchbar (η > 1) – immer `MIN_OPEN_FRACTION` beachten; (2) mehrere geschlossene Fluidgebiete brauchen je einen Anker; (3) Uniform-Puffer können per `copyBufferToBuffer` aus Storage-Puffern gefüllt werden – so kommt ein GPU-berechnetes Δt ohne Readback in die Stufenkoeffizienten (Faktor 1 im Normalbetrieb hält alte Pfade bitgleich); (4) die Rollenwahl Ventilator muss das Material auf das Fluid setzen, sonst blockiert der Ventilator die Strömung; (5) Tests mit Drucktoleranz < 10⁻⁶ meiden; (6) gemischte Zeilenenden in Svelte-Dateien: Ersetzungsskripte müssen LF und CRLF je Stelle prüfen (`multi_edit.py`-Muster).
+- **Wichtige Entscheidungen und ihre Gründe:** Heun ungesplittet (exakter stationärer Zustand, gleiche Uhr, exakte Bilanz) statt RKL2-Splitting; T_b = Szenen-Anfangstemperatur (Druck nimmt jede Konstante auf; bei Auslässen = Umgebung); Ventilator als weiche Vorgabe (κ = ½/Δt) über Formrolle, damit Zeichnen/Drehen/Inspector wiederverwendet werden; Bilanzbuchung der Advektion in die vorhandenen Akkumulatoren (keine neuen Reduktionen).
+- **Auswirkungen auf Folge-Tasks:** Task_15 (Zeitraffer muss Kopplung abschalten; Anemometer aus `GpuFlowSolver.buffers`), Task_16/17 (Quellen in beiden Pfaden, Bilanzzeit extern), Task_18 (API-Felder flow/fan/beta, Kennzahlen), Task_21 (Benchmarks + Beispielszenen in die Galerie) – Hinweise in den Task-Dateien.
+- **Hinweise zu Tests und Befehlen:** Unit `npx vitest run tests/unit/sim/ref/convection.test.ts tests/unit/sim/ref/flow-pockets.test.ts tests/unit/sim/regime.test.ts tests/unit/core/materials/expansion.test.ts tests/unit/core/scene/flow-edit.test.ts`; GPU `npx vitest run --project browser tests/browser/sim/gpu/convection.test.ts --silent=false` (GPU↔f64, Bilanz, Ventilator, ≈ 5 s); Benchmarks `convection-benchmarks.bench.test.ts` (≈ 10 min, `-t "64²|32²|Rayleigh"` für die schnellen Fälle) und `convection-scenes.bench.test.ts` (≈ 1 min); App `tests/browser/ui/convection.test.ts`.

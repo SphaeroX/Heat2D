@@ -554,6 +554,15 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Konvektion (Task_14, per Delegation)
+
+Ergänzt als Ansicht „Konvektion“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (Beschreibung). **Kein neues CSS, keine neue Komponente.** **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Szenen-Tab „Strömung“:** `.segmented` Aus | An (An deaktiviert ohne Fluid, mit Hilfetext); je Seite Design-Dropdown Haftwand / Gleitwand / Einlass / Auslass, Einlass mit `UnitInput` Geschwindigkeit (Einheiten m/s, cm/s, km/h).
+- **Rolle „Ventilator“:** vierter Knopf im Rollen-`.segmented`; `UnitInput` Geschwindigkeit, Hilfetext zur Blasrichtung (lokale +x-Achse = Drehung der Form).
+- **Kennzahlen** im Messbereich unter der Energiebilanz (`.ed-balance`): Regime-Badge (ok/warn/error = laminar / unteraufgelöst / turbulent; immer Form + Text), Ra, Re, Pr, Nu je Wärmestromsensor, Boussinesq-Warnung als `badge--warn`.
+- **„Stationär lösen“** mit Strömung deaktiviert, Begründung als Tooltip.
+
 ### Strömung (Task_13, per Delegation)
 
 Ergänzt als Ansicht „Strömung“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (nur als Beschreibung; das Bild zeigt den Grundrahmen mit Viridis, die echte Ansicht liefert `tests/e2e/flow.spec.ts` als `app-stroemung.png`). **Kein neues CSS, keine neue Komponente** – `.segmented`, `.badge`, Legende und Statusleiste wie vorhanden. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**

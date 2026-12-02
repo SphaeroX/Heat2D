@@ -3,6 +3,7 @@
 // und Wert, Live-Graph mit Zeitraum/Pause/CSV, Energiebilanz mit Genauigkeitskriterien.
 import type { Sensor } from "../../core/scene/types";
 import type { AccuracyLevel, AccuracyVerdict, BalanceSummary } from "../../sim/balance";
+import type { RegimeKind, RegimeResult } from "../../sim/regime";
 import type { SensorLog } from "../../sim/sensors/log";
 import { formatInteger, formatNumber } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
@@ -28,6 +29,7 @@ let {
   onExportCsv = () => {},
   collapsible = false,
   collapsed = $bindable(false),
+  numbers = null,
 }: {
   t: Translate;
   locale: Locale;
@@ -45,7 +47,27 @@ let {
   onExportCsv?: () => void;
   collapsible?: boolean;
   collapsed?: boolean;
+  /** Kennzahlen der Strömung (Task_14); null ohne gekoppelte Strömung */
+  numbers?: { regime: RegimeResult; nu: { name: string; value: number }[] } | null;
 } = $props();
+
+const REGIME: Record<
+  RegimeKind,
+  { cls: string; key: "regime.laminar" | "regime.underresolved" | "regime.turbulent" }
+> = {
+  laminar: { cls: "badge--ok", key: "regime.laminar" },
+  underresolved: { cls: "badge--warn", key: "regime.underresolved" },
+  turbulent: { cls: "badge--error", key: "regime.turbulent" },
+};
+const sci = (v: number) => {
+  if (!Number.isFinite(v)) return "–";
+  if (v === 0) return "0";
+  const e = Math.floor(Math.log10(Math.abs(v)));
+  if (e >= -1 && e < 4) return formatNumber(v, locale, e >= 2 ? 0 : 2);
+  return `${formatNumber(v / 10 ** e, locale, 2)}·10${String(e)
+    .replace(/-/g, "⁻")
+    .replace(/\d/g, (d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(d)] as string)}`;
+};
 
 let range = $state<GraphRange>("all");
 let frozen = $state<[number, number] | null>(null);
@@ -222,6 +244,25 @@ const bar = $derived.by(() => {
               <span class="badge {LEVEL_CLASS[rs.level]}"><span class="dot"></span><span class="num">{t("balance.resolutionValue", { v: formatInteger(rs.value, locale) })}</span></span>
             {:else}<span class="num">{t("balance.noBodies")}</span>{/if}
           </div>
+        </div>
+      {/if}
+      {#if numbers}
+        {@const rg = REGIME[numbers.regime.regime]}
+        <div class="ed-balance" data-testid="numbers">
+          <div class="row"><span class="label">{t("measure.numbers")}</span></div>
+          <div class="row row--crit">
+            <span>{t("regime.label")}</span>
+            <span class="badge {rg.cls}" data-testid="regime" data-regime={numbers.regime.regime}><span class="dot"></span>{t(rg.key)}</span>
+          </div>
+          <div class="row"><span class="label">Ra</span><span class="num" data-testid="num-ra">{sci(numbers.regime.ra)}</span></div>
+          <div class="row"><span class="label">Re</span><span class="num" data-testid="num-re">{sci(numbers.regime.re)}</span></div>
+          <div class="row"><span class="label">Pr</span><span class="num">{formatNumber(numbers.regime.pr, locale, 2)}</span></div>
+          {#each numbers.nu as n (n.name)}
+            <div class="row"><span class="label">{t("regime.nu", { name: n.name })}</span><span class="num">{Number.isFinite(n.value) ? formatNumber(n.value, locale, 2) : "–"}</span></div>
+          {/each}
+          {#if numbers.regime.boussinesqWarning}
+            <div class="row row--crit"><span class="badge badge--warn" data-testid="boussinesq"><span class="dot"></span>{t("regime.boussinesq")}</span></div>
+          {/if}
         </div>
       {/if}
     {/if}

@@ -5,6 +5,7 @@
 import { sceneSensors } from "./sensors";
 import type {
   BoundarySpec,
+  FlowSettings,
   Geometry,
   Material,
   Role,
@@ -34,6 +35,8 @@ export interface SceneChanges {
   depth?: number | null;
   background?: SceneDocument["background"];
   boundary?: Partial<Record<Side, BoundarySpec>>;
+  /** Strömung (Task_13/14); `null` schaltet sie aus */
+  flow?: FlowSettings | null;
 }
 
 /** Änderbare Felder eines Sensors (nur die zum Typ passenden; das Ergebnis wird streng geprüft). */
@@ -201,6 +204,11 @@ function applyRaw(doc: SceneDocument, cmd: Command): CommandResult {
         for (const side of Object.keys(c.boundary) as Side[]) b[side] = doc.boundary[side];
         back.boundary = b;
         next.boundary = { ...doc.boundary, ...c.boundary };
+      }
+      if (c.flow !== undefined) {
+        back.flow = doc.flow ?? null;
+        if (c.flow === null) delete next.flow;
+        else next.flow = c.flow;
       }
       return { doc: next, inverse: { type: "updateScene", changes: back } };
     }

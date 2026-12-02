@@ -90,7 +90,7 @@ function intIn(o: Obj, key: string, path: string, lo: number, hi: number): numbe
 }
 
 function material(v: unknown, path: string): Material {
-  const o = obj(v, path, ["name", "k", "rho", "cp", "phase"], ["mu"]);
+  const o = obj(v, path, ["name", "k", "rho", "cp", "phase"], ["mu", "beta"]);
   const phase = field(o, "phase", path);
   if (phase !== "solid" && phase !== "fluid") fail(join(path, "phase"), 'muss "solid" oder "fluid" sein');
   const m: Material = {
@@ -101,6 +101,7 @@ function material(v: unknown, path: string): Material {
     phase: phase as Material["phase"],
   };
   if (o.mu !== undefined) m.mu = num(o, "mu", path, "positive");
+  if (o.beta !== undefined) m.beta = num(o, "beta", path, "positive");
   return m;
 }
 
@@ -212,8 +213,12 @@ function role(v: unknown, path: string): Role {
       const o = obj(v, path, ["kind", "temperature"]);
       return { kind, temperature: kelvin(o, "temperature", path) };
     }
+    case "fan": {
+      const o = obj(v, path, ["kind", "speed"]);
+      return { kind, speed: num(o, "speed", path) };
+    }
     default:
-      return fail(join(path, "kind"), 'muss "none", "heater" oder "fixed" sein');
+      return fail(join(path, "kind"), 'muss "none", "heater", "fixed" oder "fan" sein');
   }
 }
 

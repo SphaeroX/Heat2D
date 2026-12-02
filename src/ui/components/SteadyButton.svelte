@@ -9,12 +9,15 @@ let {
   t,
   locale,
   ready,
+  blockedReason = null,
   steady = null,
   onSteady,
 }: {
   t: Translate;
   locale: Locale;
   ready: boolean;
+  /** Grund, warum der Knopf gesperrt ist (Tooltip; z. B. Strömung an, Task_14) */
+  blockedReason?: string | null;
   /** läuft: Fortschritt 0…1 */
   steady?: { progress: number } | null;
   /** Start bzw. Abbruch */
@@ -40,7 +43,7 @@ const pct = $derived(
     <span class="steady-bar" style:width="{Math.round(steady.progress * 100)}%"></span>
   </button>
 {:else}
-  <button class="btn" type="button" data-testid="steady" disabled={!ready} title="{t('time.steady')} ({locale === 'de' ? 'Strg' : 'Ctrl'}+Enter)" onclick={onSteady}>
+  <button class="btn" type="button" data-testid="steady" disabled={!ready || !!blockedReason} title={blockedReason ?? `${t("time.steady")} (${locale === "de" ? "Strg" : "Ctrl"}+Enter)`} onclick={onSteady}>
     <Icon name="steady" />{t("time.steady")}
   </button>
 {/if}

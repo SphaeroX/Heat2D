@@ -42,7 +42,9 @@ const RING = 3;
 /** Diagnosepuffer: 0 E, 1 West, 2 Ost, 3 Süd, 4 Nord, 5 feste Zellen. */
 const DIAG_FLOATS = 8;
 /** Staging je Diagnose: Diagnosepuffer, danach die Löserstatistik des Mehrgitters (ab Float 8). */
-const STAGING_FLOATS = 16;
+const STAGING_FLOATS = 20;
+/** Platz der externen Uhr (thi, tlo) im Staging-Puffer (Kopplung, Task_14) */
+const EXT_CLOCK_AT = 16;
 /** Standard: CG-Iterationen je implizitem Schritt (eingefroren nach Konvergenz; Aufarbeitung Task_11, 4.1). */
 export const IMPLICIT_ITERATIONS = 16;
 /** CG-Iterationen je Auftrag beim stationären Lösen (dazwischen Fortschritt und Abbruch). */
@@ -91,9 +93,23 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     staticGroup: GPUBindGroup;
     /** stateGroups[cur][j % 3][last ? 1 : 0] */
     stateGroups: GPUBindGroup[][][];
+    /** advektive Netto-Zufuhr je Zelle (W/m) für die gekoppelten Stufen (Task_14) */
+    adv: GPUBuffer;
+    /** coupledGroups[cur][stage − 1] */
+    coupledGroups: GPUBindGroup[][];
     reduceJobs: { energy: [ReduceJob, ReduceJob]; others: ReduceJob[] };
   };
   private uniform: GPUBuffer | null = null;
+  /** Faktor 1 auf die Stufenwerte (Normalbetrieb) */
+  private readonly tauOne: GPUBuffer;
+  /** Stufenwerte je Sekunde und τ aus der Strömungsuhr (Kopplung, Task_14) */
+  private readonly coupledUniform: GPUBuffer;
+  private readonly tauCoupled: GPUBuffer;
+  private readonly coupledUniformGroup: GPUBindGroup;
+  private coupledWritten = "";
+  /** externe GPU-Uhr für die Bilanzzeit (Kopplung): Puffer und Byte-Offset von (thi, tlo) */
+  private extClock: { buffer: GPUBuffer; offset: number } | null = null;
+  private extT0 = 0;
   private uniformGroup: GPUBindGroup | null = null;
   private uniformSlots = 0;
 
@@ -157,6 +173,21 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
           visibility: GPUShaderStage.COMPUTE,
           buffer: { type: "uniform", hasDynamicOffset: true },
         },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
+      ],
+    });
+    const ubuf = (label: string, size: number) =>
+      device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.tauOne = ubuf("heat-tau-one", 16);
+    device.queue.writeBuffer(this.tauOne, 0, new Float32Array([1, 0, 0, 0]));
+    this.tauCoupled = ubuf("heat-tau-coupled", 16);
+    device.queue.writeBuffer(this.tauCoupled, 0, new Float32Array([0, 0, 0, 0]));
+    this.coupledUniform = ubuf("heat-coupled-stages", 2 * UNIFORM_STRIDE);
+    this.coupledUniformGroup = device.createBindGroup({
+      layout: this.uniformLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.coupledUniform, size: 48 } },
+        { binding: 1, resource: { buffer: this.tauCoupled } },
       ],
     });
     const module = device.createShaderModule({ label: "heat.wgsl", code: shaderCode });
@@ -257,6 +288,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     const cell = buf("cell-coef", n * 16);
     const bnd = buf("boundary", nb * 16);
     const diag = buf("diag", DIAG_FLOATS * 4);
+    const adv = buf("heat-adv", n * 4);
     const staticGroup = device.createBindGroup({
       layout: this.staticLayout,
       entries: [
@@ -282,6 +314,23 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
         }),
       ),
     );
+    // Kopplung (Task_14): Heun-Stufe 1 schreibt d₁ nach D[1], Stufe 2 liest d₁ und schreibt T[1 − c];
+    // Bindung 2 trägt A_p (MODE_ADV)
+    const coupledGroups = [0, 1].map((c) =>
+      [1, 2].map((stage) =>
+        device.createBindGroup({
+          layout: this.stateLayout,
+          entries: [
+            { binding: 0, resource: { buffer: T[c] as GPUBuffer } },
+            { binding: 1, resource: { buffer: (stage === 1 ? D[0] : D[1]) as GPUBuffer } },
+            { binding: 2, resource: { buffer: adv } },
+            { binding: 3, resource: { buffer: m0 } },
+            { binding: 4, resource: { buffer: (stage === 1 ? D[1] : T[1 - c]) as GPUBuffer } },
+            { binding: 5, resource: { buffer: lo } },
+          ],
+        }),
+      ),
+    );
     const red = this.reducer;
     const reduceJobs = {
       energy: [0, 1].map((k) =>
@@ -295,7 +344,23 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
         red.createJob({ kind: "fixedOnly", src: m0, cell, length: n }, diag, 5),
       ],
     };
-    this.res = { nx, ny, T, D, m0, lo, cell, bnd, diag, staticGroup, stateGroups, reduceJobs };
+    this.res = {
+      nx,
+      ny,
+      T,
+      D,
+      m0,
+      lo,
+      cell,
+      bnd,
+      diag,
+      staticGroup,
+      stateGroups,
+      adv,
+      coupledGroups,
+      reduceJobs,
+    };
+    this.coupledWritten = "";
   }
 
   private freeGridResources(): void {
@@ -303,7 +368,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     this.mg = null;
     this.impGroups = null;
     const r = this.res;
-    for (const b of [...r.T, ...r.D, r.m0, r.lo, r.cell, r.bnd, r.diag]) b.destroy();
+    for (const b of [...r.T, ...r.D, r.m0, r.lo, r.cell, r.bnd, r.diag, r.adv]) b.destroy();
     for (const j of [...r.reduceJobs.energy, ...r.reduceJobs.others]) j.destroy();
   }
 
@@ -645,7 +710,10 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
       });
       this.uniformGroup = this.device.createBindGroup({
         layout: this.uniformLayout,
-        entries: [{ binding: 0, resource: { buffer: this.uniform, size: 48 } }],
+        entries: [
+          { binding: 0, resource: { buffer: this.uniform, size: 48 } },
+          { binding: 1, resource: { buffer: this.tauOne } },
+        ],
       });
     }
     const k = rkl2Coefficients(s);
@@ -708,6 +776,82 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     pass.end();
     this._steps += count;
     this._time += count * plan.dt;
+  }
+
+  /**
+   * Puffer für die Kopplung mit der Strömung (Task_14): aktueller Zustand θ, Zuwachs d₁ der Heun-Stufe 1,
+   * advektive Zufuhr A_p, Bilanzpuffer (m0 fester Zellen, Randflächen), Zellkoeffizienten und τ-Ziel.
+   * Gilt bis zum nächsten `finishCoupledStep` bzw. Gitterwechsel.
+   */
+  couplingBuffers(): {
+    theta: GPUBuffer;
+    d1: GPUBuffer;
+    adv: GPUBuffer;
+    m0: GPUBuffer;
+    bnd: GPUBuffer;
+    cell: GPUBuffer;
+    tau: GPUBuffer;
+  } {
+    const r = this.res;
+    return {
+      theta: r.T[this.cur],
+      d1: r.D[1],
+      adv: r.adv,
+      m0: r.m0,
+      bnd: r.bnd,
+      cell: r.cell,
+      tau: this.tauCoupled,
+    };
+  }
+
+  /**
+   * Eine Heun-Stufe des gekoppelten Schritts (Aufarbeitung Task_14, 3.2): Leitung + A_p aus `adv`, τ aus
+   * dem τ-Puffer (vorher aus der Strömungsuhr kopiert). Stufe 1: Y₁ = Y₀ + τ M(Y₀); Stufe 2:
+   * Yⁿ⁺¹ = ½(Y₀ + Y₁) + ½τ M(Y₁). Bilanzgewichte je ½τ.
+   */
+  encodeCoupledStage(pass: GPUComputePassEncoder, stage: 1 | 2): void {
+    const { nx, ny, staticGroup, coupledGroups } = this.res;
+    this.writeCoupledUniforms();
+    pass.setPipeline(this.stagePipeline);
+    pass.setBindGroup(0, staticGroup);
+    pass.setBindGroup(1, coupledGroups[this.cur]?.[stage - 1] as GPUBindGroup);
+    pass.setBindGroup(2, this.coupledUniformGroup, [(stage - 1) * UNIFORM_STRIDE]);
+    pass.dispatchWorkgroups(Math.ceil(nx / WG), Math.ceil(ny / WG));
+  }
+
+  private writeCoupledUniforms(): void {
+    const key = `${this.c.grid.nx}x${this.c.grid.ny}`;
+    if (key === this.coupledWritten) return;
+    this.coupledWritten = key;
+    const data = new ArrayBuffer(2 * UNIFORM_STRIDE);
+    const MODE_ADV = 4;
+    new Uint32Array(data, 0, 4).set([this.c.grid.nx, this.c.grid.ny, 1 | MODE_ADV, 0]);
+    // μ, ν, μ̃ (je s), γ̃, β (je s), one
+    new Float32Array(data, 16, 8).set([0, 0, 1, 0, 0.5, 1, 0, 0]);
+    new Uint32Array(data, UNIFORM_STRIDE, 4).set([this.c.grid.nx, this.c.grid.ny, 2 | MODE_ADV, 0]);
+    new Float32Array(data, UNIFORM_STRIDE + 16, 8).set([0.5, 0, 0.5, 0, 0.5, 1, 0, 0]);
+    this.device.queue.writeBuffer(this.coupledUniform, 0, data);
+  }
+
+  /** Abschluss eines gekoppelten Schritts (Zustand wechselt den Puffer). Die Zeit führt die externe Uhr. */
+  finishCoupledStep(): void {
+    this.cur = this.cur === 0 ? 1 : 0;
+    this._steps++;
+  }
+
+  /**
+   * Externe GPU-Uhr für die Bilanzzeit (Kopplung): bei jeder Diagnose wird (thi, tlo) ab `offset` (Byte)
+   * mitkopiert; die Bilanz (Quellenergie, Zeit) nutzt dann diese Zeit. null = CPU-Zeit wie bisher.
+   */
+  setExternalClock(clock: { buffer: GPUBuffer; offset: number } | null): void {
+    if (this.destroyed) return;
+    if (clock?.buffer === this.extClock?.buffer && clock?.offset === this.extClock?.offset) return;
+    this.extClock = clock;
+    this.resetBalance();
+  }
+
+  get externalClock(): boolean {
+    return this.extClock !== null;
   }
 
   /**
@@ -808,6 +952,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     pass.dispatchWorkgroups(Math.ceil(Math.max(r.nx * r.ny, 2 * (r.nx + r.ny)) / 256));
     pass.end();
     enc.copyBufferToBuffer(r.diag, 0, slot.buf, 0, DIAG_FLOATS * 4);
+    if (this.extClock)
+      enc.copyBufferToBuffer(this.extClock.buffer, this.extClock.offset, slot.buf, EXT_CLOCK_AT * 4, 8);
     if (this.mg) this.mg.copyAndClearStats(enc, slot.buf, DIAG_FLOATS * 4);
     device.queue.submit([enc.finish()]);
     const seq = this.seq++;
@@ -835,6 +981,11 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
 
   private consume(seq: number, time: number, steps: number, d: Float32Array): void {
     const stored = d[0] as number;
+    if (this.extClock) {
+      const t = (d[EXT_CLOCK_AT] as number) + (d[EXT_CLOCK_AT + 1] as number);
+      if (this.e0 === null) this.extT0 = t;
+      time = t - this.extT0;
+    }
     if (this.e0 === null) {
       this.e0 = stored;
     } else {
@@ -911,6 +1062,9 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     this.destroyed = true;
     this.freeGridResources();
     this.uniform?.destroy();
+    this.tauOne.destroy();
+    this.tauCoupled.destroy();
+    this.coupledUniform.destroy();
     this.imp?.uniform.destroy();
     this.mg?.destroy();
     this.reducer.destroy();

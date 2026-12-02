@@ -20,10 +20,11 @@ export const SCENE_UNITS = {
   heatFlux: "W/m²",
   viscosity: "Pa·s",
   velocity: "m/s",
+  expansion: "1/K",
 } as const;
 
-/** Einheiten, die erst später hinzukamen (Task_13): dürfen in älteren Dateien fehlen. */
-const UNITS_ADDED_LATER: ReadonlySet<string> = new Set(["viscosity", "velocity"]);
+/** Einheiten, die erst später hinzukamen (Task_13/14): dürfen in älteren Dateien fehlen. */
+const UNITS_ADDED_LATER: ReadonlySet<string> = new Set(["viscosity", "velocity", "expansion"]);
 
 /** Fehler beim Laden: `path` zeigt auf das fehlerhafte Feld (leer = ganze Datei). */
 export class SceneFormatError extends SceneValidationError {

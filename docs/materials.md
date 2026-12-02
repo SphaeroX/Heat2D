@@ -2,7 +2,7 @@
 
 > Wann lesen: bevor du Stoffwerte änderst oder ergänzt. **Generiert** aus `src/core/materials/materials.json` – nicht von Hand bearbeiten; aktualisieren mit `HEAT2D_WRITE_DOCS=1 npx vitest run tests/unit/core/materials/materials-doc.test.ts`.
 
-69 Stoffe in 9 Kategorien, 81 Quellen. Konstante Stoffwerte (keine Temperaturabhängigkeit in v1) in SI: λ in W/(m·K), ρ in kg/m³, c_p in J/(kg·K), μ (dynamische Viskosität, nur Fluide, für die Strömung ab Task_13) in Pa·s. Jeder Wert trägt eine Quelle mit Fundstelle (Spalte „Quellen“ verweist auf die nummerierte Liste unten; Fundstelle und Originalangabe stehen in der JSON-Datei). Emissionsgrade sind nur angegeben, wo eine Quelle sie nennt (für die Strahlung ab Task_16).
+69 Stoffe in 9 Kategorien, 83 Quellen. Konstante Stoffwerte (keine Temperaturabhängigkeit in v1) in SI: λ in W/(m·K), ρ in kg/m³, c_p in J/(kg·K), μ (dynamische Viskosität, nur Fluide, für die Strömung ab Task_13) in Pa·s, β (Wärmeausdehnungskoeffizient, nur Fluide, für den Auftrieb ab Task_14) in 1/K. Jeder Wert trägt eine Quelle mit Fundstelle (Spalte „Quellen“ verweist auf die nummerierte Liste unten; Fundstelle und Originalangabe stehen in der JSON-Datei). Emissionsgrade sind nur angegeben, wo eine Quelle sie nennt (für die Strahlung ab Task_16).
 
 Regeln: nur Einzelwerte mit Quellenangabe, keine Normtabellen kopieren (DIN EN ISO 10456 u. a. sind kostenpflichtig); Herstellerdatenblätter und offene Datenbanken (NIST WebBook, Ioffe, EnergyPlus/ASHRAE, USDA Wood Handbook) bevorzugt, Engineering ToolBox nur als letzte Wahl. Werte gelten für den Gültigkeitsbereich der Spalte „Gültig für“ (Originaltext der Quelle, englisch).
 
@@ -110,15 +110,15 @@ Regeln: nur Einzelwerte mit Quellenangabe, keine Normtabellen kopieren (DIN EN I
 
 ## Fluide
 
-| ID | Name | λ | ρ | c_p | μ | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|---|
-| `air-dry` | Luft (trocken) | 0,02587 | 1,204 | 1006 | 0,00001813 | – | 20 °C, ~101.325 kPa (cp at 1 bar, 15.6-26.9 °C) | [31] [33] [30] [32] |
-| `water` | Wasser | 0,59801 | 998,21 | 4184,1 | 0,0010016 | – | 293.15 K, 0.101325 MPa, liquid | [58] |
-| `argon` | Argon | 0,017496 | 1,6618 | 521,61 | – | – | 293.15 K, 0.101325 MPa, vapor | [58] |
-| `nitrogen` | Stickstoff | 0,025473 | 1,1648 | 1041,3 | – | – | 293.15 K, 0.101325 MPa, vapor | [58] |
-| `carbon-dioxide` | Kohlendioxid | 0,016251 | 1,8393 | 846,06 | – | – | 293.15 K, 0.101325 MPa, vapor | [58] |
-| `ethylene-glycol` | Ethylenglykol (rein) | 0,2452 | 1113,3 | 2379 | – | – | 20 °C (k at 23.9 °C), 101.325 kPa | [15] [55] |
-| `engine-oil` | Motoröl (neu) | 0,137 | 888 | 1883 | – | – | ~20 °C, atmospheric pressure | [76] [35] |
+| ID | Name | λ | ρ | c_p | μ | β | ε | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `air-dry` | Luft (trocken) | 0,02587 | 1,204 | 1006 | 0,00001813 | 0,00341122 | – | 20 °C, ~101.325 kPa (cp at 1 bar, 15.6-26.9 °C) | [31] [33] [30] [32] [82] |
+| `water` | Wasser | 0,59801 | 998,21 | 4184,1 | 0,0010016 | 0,000207 | – | 293.15 K, 0.101325 MPa, liquid | [58] [83] |
+| `argon` | Argon | 0,017496 | 1,6618 | 521,61 | – | – | – | 293.15 K, 0.101325 MPa, vapor | [58] |
+| `nitrogen` | Stickstoff | 0,025473 | 1,1648 | 1041,3 | – | – | – | 293.15 K, 0.101325 MPa, vapor | [58] |
+| `carbon-dioxide` | Kohlendioxid | 0,016251 | 1,8393 | 846,06 | – | – | – | 293.15 K, 0.101325 MPa, vapor | [58] |
+| `ethylene-glycol` | Ethylenglykol (rein) | 0,2452 | 1113,3 | 2379 | – | – | – | 20 °C (k at 23.9 °C), 101.325 kPa | [15] [55] |
+| `engine-oil` | Motoröl (neu) | 0,137 | 888 | 1883 | – | – | – | ~20 °C, atmospheric pressure | [76] [35] |
 
 ## Quellen
 
@@ -203,3 +203,5 @@ Regeln: nur Einzelwerte mit Quellenangabe, keine Normtabellen kopieren (DIN EN I
 79. Wacker Chemie AG: Solid and Liquid Silicone Rubber - Material and Processing Guidelines, 6709en/10.25. <https://www.wacker.com/h/en-bg/medias/6709-EN.pdf> (abgerufen 2026-12-02; ID `wacker-6709`)
 80. Wikipedia (primary: Ho/Powell/Liley 1974, JPCRD; Dean (ed.), Lange's Handbook, McGraw-Hill): Thermal conductivities of the elements (data page) – column citing Ho, Powell & Liley, J. Phys. Chem. Ref. Data 3, Suppl. 1 (1974) and Lange's Handbook of Chemistry 15th ed. (1999), Table 4.1; values at 300 K. <https://en.wikipedia.org/wiki/Thermal_conductivities_of_the_elements_(data_page)> (abgerufen 2026-12-02; ID `wiki-k-elements`)
 81. Xella Deutschland GmbH: Ytong ThermStandard Planblock PP 2-0,35 (0,09) - Produktdatenblatt, Stand 02/2023. <https://res.cloudinary.com/baywa-ag-p/raw/upload/A33134878.pdf> (abgerufen 2026-12-02; ID `xella-ytong-thermstandard`)
+82. Wikipedia: Thermal expansion – section 'Expansion in gases' (ideal gas: volumetric coefficient α_V = 1/T at constant pressure). <https://en.wikipedia.org/wiki/Thermal_expansion> (abgerufen 2026-12-02; ID `ideal-gas-beta`)
+83. The Engineering ToolBox: Water Density, Specific Weight and Thermal Expansion Coefficients - Temperature and Pressure Dependence (table 'Water - Density, Specific Weight and Thermal Expansion Coefficients', degree Celsius). <https://www.engineeringtoolbox.com/water-density-specific-weight-d_595.html> (abgerufen 2026-12-02; ID `etb-water-beta`)

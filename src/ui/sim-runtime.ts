@@ -3,7 +3,8 @@ import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
 import { FieldOverlay, type OverlayTicket } from "../render/overlay";
 import { summarizeBalance } from "../sim/balance";
-import { FlowSceneError, flowProblemFromScene } from "../sim/flow-scene";
+import { FlowSceneError, flowProblemFromScene, sceneFans, sceneFluid } from "../sim/flow-scene";
+import { type ConvectionGpuParams, fanNodes, GpuConvection } from "../sim/gpu/convection";
 import { type FlowClock, GpuFlowSolver } from "../sim/gpu/flow";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { GpuHeatSolver } from "../sim/gpu/heat-solver";
@@ -13,6 +14,7 @@ import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SceneCompiler } from "../sim/raster/compiler";
 import { GpuRasterizer } from "../sim/raster/raster-gpu";
+import { COUPLED_DT_FACTOR, GRAVITY } from "../sim/ref/convection";
 import { SensorLog } from "../sim/sensors/log";
 import { compileSensors, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
@@ -68,8 +70,10 @@ export interface RuntimeStats {
 
 /** Zustand der Strömung (Task_13). */
 export interface FlowRuntimeStats {
-  /** simulierte Strömungszeit, s (eigene Uhr; Kopplung an die Wärme folgt in Task_14) */
+  /** simulierte Strömungszeit, s (Uhr der Strömung; seit Task_14 auch die Uhr der gekoppelten Wärme) */
   time: number;
+  /** Strömung und Temperatur gekoppelt (Auftrieb, Advektion; Task_14) */
+  coupled: boolean;
   /** letzter CFL-Teilschritt, s */
   dt: number;
   /** Strömungsteilschritte je Bild (Frame-Budget, höchstens die Obergrenze des Modus) */
@@ -180,6 +184,10 @@ export class SimRuntime implements Runtime {
   private flowError: string | null = null;
   private flowStaging: GPUBuffer | null = null;
   private flowReading = false;
+  /** Kopplung Strömung ↔ Temperatur (Task_14), solange Strömung und Wärmelöser existieren */
+  private conv: GpuConvection | null = null;
+  /** Strömungszeit beim Einschalten der Kopplung (Zeitbuchhaltung) */
+  private convFlowT0 = 0;
   /** Feld, das der Renderer gerade zeichnet, und der Renderer, an dem es gesetzt ist */
   private rendered: "temperature" | "speed" = "temperature";
   private renderedBy: FieldRenderer | null = null;
@@ -297,6 +305,7 @@ export class SimRuntime implements Runtime {
       if (r.update.kind === "region") s.updateRegion(r.problem, r.update.region);
       else s.setProblem(r.problem);
     } else {
+      this.disposeConv(false);
       this.timeBase = 0;
       this.stepBase = 0;
       this.busy = false; // ausstehende Bild-Rückmeldung gehört zum alten Löser
@@ -316,6 +325,8 @@ export class SimRuntime implements Runtime {
     const solver = this.solver as GpuHeatSolver;
     solver.setLinearTolerance(this.modeCfg.linearTol);
     solver.setTimeStep(solver.dtPos * this.modeCfg.stepFactor);
+    this.updateConvection(doc);
+    this.applyFlowMode();
     // Anfangsfeld der aktuellen Szene (der Compiler hält es bei Teiländerungen an Ort und Stelle aktuell)
     this.T0 = r.T0;
     this.heaters = r.heaters;
@@ -362,13 +373,51 @@ export class SimRuntime implements Runtime {
     this.syncRenderedField();
   }
 
+  /**
+   * Kopplung an Strömung und Wärmelöser anpassen (Task_14): neu bei neuem Löser, sonst nur Parameter und
+   * Ventilatoren. Ohne Strömung keine Kopplung.
+   */
+  private updateConvection(doc: SceneDocument): void {
+    const s = this.solver;
+    const f = this.flow;
+    if (!s || !f) {
+      this.disposeConv(true);
+      return;
+    }
+    const fl = sceneFluid(doc);
+    const params: ConvectionGpuParams = {
+      cf: fl.rho * fl.cp,
+      gBeta: GRAVITY * fl.beta,
+      tb: doc.initialTemperature,
+    };
+    if (!this.conv || this.conv.heat !== s || this.conv.flow !== f) {
+      this.disposeConv(true);
+      this.conv = GpuConvection.create(this.ctx.device, s, f, params);
+      this.convFlowT0 = this.flowClock?.time ?? 0;
+    } else {
+      this.conv.setParams(params);
+    }
+    this.conv.setFans(fanNodes(f.problem.grid, sceneFans(doc)));
+  }
+
+  /** Kopplung beenden; `keepTime`: bisher gekoppelt verstrichene Zeit in die Zeitbasis übernehmen. */
+  private disposeConv(keepTime: boolean): void {
+    if (!this.conv) return;
+    if (keepTime) this.timeBase += Math.max(0, (this.flowClock?.time ?? this.convFlowT0) - this.convFlowT0);
+    this.conv.destroy();
+    this.conv = null;
+  }
+
   private applyFlowMode(): void {
     const c = this.modeCfg.flow;
-    this.flow?.setTimeControl({ cfl: c.cfl });
+    // gekoppelt: expliziter Leitungsschritt je Strömungsteilschritt → Δt ≤ 0,8·Δt_pos (Aufarbeitung Task_14, 3.2)
+    const dtMax = this.solver ? COUPLED_DT_FACTOR * this.solver.dtPos : undefined;
+    this.flow?.setTimeControl(dtMax !== undefined ? { cfl: c.cfl, dtMax } : { cfl: c.cfl });
     this.flow?.setPressureSolver({ tol: c.pressureTol, iterations: c.pressureIterations });
   }
 
   private disposeFlow(): void {
+    this.disposeConv(true);
     this.flow?.destroy();
     if (!this.flowReading) this.flowStaging?.destroy();
     this.flow = null;
@@ -594,6 +643,7 @@ export class SimRuntime implements Runtime {
     this.flowStaging = null;
     this.flowClock = null;
     this.flowReading = false;
+    this.conv = null;
     this.renderedBy = null;
     this.rendered = "temperature";
   }
@@ -608,9 +658,11 @@ export class SimRuntime implements Runtime {
     this.rtf = Number.NaN;
   }
 
-  /** simulierte Zeit seit dem letzten Reset bzw. Gitterwechsel, s */
+  /** simulierte Zeit seit dem letzten Reset bzw. Gitterwechsel, s (gekoppelt: Uhr der Strömung) */
   get simTime(): number {
-    return this.timeBase + (this.solver?.time ?? 0);
+    const base = this.timeBase + (this.solver?.time ?? 0);
+    if (!this.conv) return base;
+    return base + Math.max(0, (this.flowClock?.time ?? this.convFlowT0) - this.convFlowT0);
   }
 
   private emit(): void {
@@ -650,6 +702,7 @@ export class SimRuntime implements Runtime {
     const h = f ? Math.max(f.problem.grid.dx, f.problem.grid.dy) : Number.NaN;
     return {
       time: c?.time ?? 0,
+      coupled: this.conv !== null,
       dt: c?.dt ?? Number.NaN,
       substepsPerFrame: this.flowSub,
       maxSpeed: c ? c.maxRate * h : Number.NaN,
@@ -666,17 +719,21 @@ export class SimRuntime implements Runtime {
     const renderer = this.renderer;
     const cc = this.canvasCtx;
     if (!solver || !renderer || !cc || this.busy || this.steadyCtl) return;
-    const steps = this.running ? this.stepsPerFrame : 0;
+    const conv = this.conv;
+    const steps = this.running && !conv ? this.stepsPerFrame : 0;
     const flow = this.flow;
     const fsteps = this.running && flow && !this.flowClock?.failed ? this.flowSub : 0;
     if (steps === 0 && fsteps === 0 && !this.dirty) return;
     const device = this.ctx.device;
     const enc = device.createCommandEncoder({ label: "frame" });
-    solver.encodeSteps(enc, steps);
-    if (flow) {
-      flow.encodeSteps(enc, fsteps);
-      if (this.rendered === "speed") flow.encodeSpeed(enc);
+    if (conv) {
+      // gekoppelt (Task_14): Strömung + Temperatur je Teilschritt gemeinsam
+      conv.encodeSteps(enc, fsteps);
+    } else {
+      solver.encodeSteps(enc, steps);
+      flow?.encodeSteps(enc, fsteps);
     }
+    if (flow && this.rendered === "speed") flow.encodeSpeed(enc);
     const startClockRead = this.readFlowClock(enc);
     renderer.encode(enc, cc.getCurrentTexture().createView());
     // Isothermen/Pfeile und Feldstatistik (Zustand nach den Schritten)
@@ -710,8 +767,9 @@ export class SimRuntime implements Runtime {
         this.flowSub = adaptStepsPerFrame(fsteps, now - t0, FRAME_BUDGET_MS, this.modeCfg.flow.maxSubsteps);
       else if (steps > 0)
         this.stepsPerFrame = adaptStepsPerFrame(steps, now - t0, FRAME_BUDGET_MS, this.maxStepsPerFrame);
-      this.winSteps += steps;
-      if (steps > 0) this.winFrames++;
+      const counted = conv ? fsteps : steps;
+      this.winSteps += counted;
+      if (counted > 0) this.winFrames++;
       if (now - this.winStart >= STATS_INTERVAL_MS) {
         this.sps = this.running ? (this.winSteps * 1000) / (now - this.winStart) : Number.NaN;
         this.fps = this.running ? (this.winFrames * 1000) / (now - this.winStart) : Number.NaN;
@@ -763,7 +821,8 @@ export class SimRuntime implements Runtime {
    */
   async solveSteady(): Promise<SteadyResult | null> {
     const s = this.solver;
-    if (!s || this.steadyCtl || this.pumping || this.applied !== this.scene) return null;
+    // mit Strömung gibt es kein „stationär lösen“ (nur Leitung, Task_11); die Oberfläche sperrt den Knopf
+    if (!s || this.conv || this.steadyCtl || this.pumping || this.applied !== this.scene) return null;
     const ctl = new AbortController();
     this.steadyCtl = ctl;
     this.steadyState = { progress: 0, eta: 1 };
@@ -820,6 +879,7 @@ export class SimRuntime implements Runtime {
     this.solver.setTemperature(this.T0);
     this.flow?.reset();
     this.flowClock = null;
+    this.convFlowT0 = 0;
     this.timeBase = 0;
     this.stepBase = 0;
     this.dirty = true;
@@ -829,8 +889,12 @@ export class SimRuntime implements Runtime {
 
   stepOnce(): void {
     if (!this.solver) return;
-    this.solver.step(1);
-    if (this.flow && !this.flowClock?.failed) this.flow.step(1);
+    if (this.conv) {
+      if (!this.flowClock?.failed) this.conv.step(1);
+    } else {
+      this.solver.step(1);
+      if (this.flow && !this.flowClock?.failed) this.flow.step(1);
+    }
     this.dirty = true;
     this.emit();
   }

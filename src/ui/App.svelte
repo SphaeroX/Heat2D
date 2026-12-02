@@ -23,10 +23,12 @@ import {
   fitGridForCpu,
   type GridSize,
 } from "../sim/cpu/limits";
+import { FlowSceneError, sceneFluid } from "../sim/flow-scene";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
 import { type AccuracyMode, MODES } from "../sim/modes";
 import { SingularProblemError } from "../sim/ref/implicit";
+import { classifyRegime, nusselt, type RegimeResult } from "../sim/regime";
 import { sensorCsv } from "../sim/sensors/csv";
 import { SensorLog } from "../sim/sensors/log";
 import FieldView from "./components/FieldView.svelte";
@@ -917,10 +919,46 @@ $effect(() => {
   const e = stats.energy;
   if (e && e.time > 0) balance = summarizeBalance(e);
 });
+// Kennzahlen der gekoppelten Strömung (Task_14): L = Gebietshöhe, ΔT = Feldspanne, U = |u|max, h = Zellweite
+const flowNumbers = $derived.by(
+  (): { regime: RegimeResult; nu: { name: string; value: number }[] } | null => {
+    const f = stats.flow;
+    if (!f?.coupled || !shown.flow) return null;
+    let fluid: ReturnType<typeof sceneFluid>;
+    try {
+      fluid = sceneFluid(shown);
+    } catch (e) {
+      if (e instanceof FlowSceneError) return null;
+      throw e;
+    }
+    const L = shown.domain.height;
+    const dT = stats.field ? stats.field.maxK - stats.field.minK : 0;
+    const h = Math.min(shown.domain.width / shown.grid.nx, shown.domain.height / shown.grid.ny);
+    const regime = classifyRegime({ fluid, L, dT, U: Number.isFinite(f.maxSpeed) ? f.maxSpeed : 0, h });
+    const nu = sensors
+      .filter((s) => s.kind === "heatFlux")
+      .map((s) => ({
+        name: s.name,
+        value: nusselt({
+          q: Math.abs(sensorValues.get(s.id) ?? Number.NaN),
+          length: s.kind === "heatFlux" ? s.length : 1,
+          L,
+          k: fluid.k,
+          dT,
+        }),
+      }));
+    return { regime, nu };
+  },
+);
 const verdict = $derived<AccuracyVerdict>(
   accuracyVerdict({
     balance: stats.plan ? balance : null,
-    dtRatio: stats.plan ? stats.plan.dt / stats.plan.dtPos : null,
+    // gekoppelt (Task_14): Strömungsteilschritt statt Leitungs-Superschritt
+    dtRatio: stats.plan
+      ? stats.flow?.coupled && Number.isFinite(stats.flow.dt)
+        ? stats.flow.dt / stats.plan.dtPos
+        : stats.plan.dt / stats.plan.dtPos
+      : null,
     minCells: minCellsAcrossBodies(shown),
     thresholds: MODES[mode].thresholds,
     // implizite Schritte: relative Änderung je Schritt statt τ/Δt_pos (Aufarbeitung Task_11, 7)
@@ -1043,6 +1081,7 @@ function openProps(id: string | null) {
     {layout}
     running={running && ready}
     {ready}
+    steadyBlocked={stats.flow?.coupled ? t("steady.flowDisabled") : null}
     simTime={stats.simTime}
     realtimeFactor={stats.realtimeFactor}
     onToggleTheme={toggleTheme}
@@ -1079,7 +1118,7 @@ function openProps(id: string | null) {
         onStep={() => runtime?.stepOnce()}
       />
       <span class="ed-spacer"></span>
-      <SteadyButton {t} {locale} {ready} steady={stats.steady} onSteady={() => void steady()} />
+      <SteadyButton {t} {locale} {ready} blockedReason={stats.flow?.coupled ? t("steady.flowDisabled") : null} steady={stats.steady} onSteady={() => void steady()} />
     </div>
   {:else}
     <ToolBar {t} {tool} onTool={setTool} {sensorKind} />
@@ -1304,6 +1343,7 @@ function openProps(id: string | null) {
       units={measureUnits}
       {balance}
       {verdict}
+      numbers={flowNumbers}
       selectedSensor={selectedSensorId}
       onSelectSensor={selectSensorFromList}
       onAddSensor={addSensorFromPanel}
@@ -1463,6 +1503,7 @@ function openProps(id: string | null) {
               units={measureUnits}
               {balance}
               {verdict}
+              numbers={flowNumbers}
               selectedSensor={selectedSensorId}
               onSelectSensor={selectSensorFromList}
               onAddSensor={addSensorFromPanel}

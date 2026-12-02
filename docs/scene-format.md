@@ -58,6 +58,7 @@
 | `cp` | J/(kg·K) | > 0 (die Rasterung nutzt `ρ·c_p`) |
 | `phase` | – | `"solid"` oder `"fluid"` (offene Flächen für die Strömung ab Task_13) |
 | `mu` | Pa·s | optional, > 0: dynamische Viskosität (seit Task_13; nur für Fluide in Strömungsszenen). Fehlt sie und ist das Material ein unverändertes Bibliotheksmaterial, gilt μ der Bibliothek |
+| `beta` | 1/K | optional, > 0: Wärmeausdehnungskoeffizient (seit Task_14; Auftrieb g β (T − T_b) im Fluid). Fehlt er, gilt β der Bibliothek bei unverändertem Bibliotheksmaterial, sonst 0 (kein Auftrieb) |
 
 Fluid der Strömung: das Material des Hintergrunds, wenn es ein Fluid ist, sonst das erste Fluid unter den Formen (ein Fluid je Szene, `src/sim/flow-scene.ts`). Fehlt μ (weder in der Datei noch über die Bibliothek), meldet die App den Fehler in der Statusleiste und rechnet ohne Strömung.
 
@@ -81,7 +82,9 @@ Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibli
 | `"inlet"` | `velocity` (m/s, > 0), `profile` (optional `"uniform"` \| `"parabolic"`) | Geschwindigkeitseinlass: mittlere Geschwindigkeit in das Gebiet; parabolisch = Spitze 1,5 × Mittel |
 | `"outlet"` | – | offener Auslass: Druck 0, Rückströmung zugelassen (Gesamtdruck-Bedingung) |
 
-Schema und Randformeln: [`research/Task_13-stroemung-projektion.md`](research/Task_13-stroemung-projektion.md), Abschnitt 3.6. Die Einheiten `viscosity` („Pa·s“) und `velocity` („m/s“) stehen seit Task_13 im Kopf `units`; ältere Dateien ohne sie bleiben gültig.
+Schema und Randformeln: [`research/Task_13-stroemung-projektion.md`](research/Task_13-stroemung-projektion.md), Abschnitt 3.6. Die Einheiten `viscosity` („Pa·s“) und `velocity` („m/s“) stehen seit Task_13 im Kopf `units`, `expansion` („1/K“) seit Task_14; ältere Dateien ohne sie bleiben gültig.
+
+Kopplung (seit Task_14): Mit `flow` sind Strömung und Temperatur gekoppelt – Auftrieb mit β des Fluids, Bezugstemperatur und Temperatur einströmenden Fluids = `scene.initialTemperature`; Advektion der Temperatur mit dem Fluid. Aufarbeitung: [`research/Task_14-konvektion-kopplung.md`](research/Task_14-konvektion-kopplung.md).
 
 ### Form (`shapes[i]`)
 
@@ -92,7 +95,7 @@ Schema und Randformeln: [`research/Task_13-stroemung-projektion.md`](research/Ta
 | `geometry` | Objekt | `{ "kind": "rect", "width", "height" }` bzw. `{ "kind": "ellipse", "width", "height" }` (volle Achsen, m, > 0) oder `{ "kind": "polygon", "points": [[x, y], …] }` (≥ 3 Punkte, lokal in m, einfaches Polygon ohne Selbstüberschneidung, Umlaufsinn beliebig; keine Bézier-Kanten in v1) |
 | `transform` | Objekt | `x`, `y` (m): Position = Mittelpunkt bei Rechteck/Ellipse, Ursprung der Punkte beim Polygon; `rotation` (rad, gegen den Uhrzeigersinn) |
 | `material` | string | Schlüssel in `materials` |
-| `role` | Objekt | `{ "kind": "none" }`, `{ "kind": "heater", "power": P }` (W/m, endlich; negativ = Senke; gleichmäßig über die sichtbare Fläche verteilt, eingespeist wird genau P) oder `{ "kind": "fixed", "temperature": T }` (K, > 0; Körper fester Temperatur, Zellen mit Anteil ≥ ½ werden Dirichlet-Zellen) |
+| `role` | Objekt | `{ "kind": "none" }`, `{ "kind": "heater", "power": P }` (W/m, endlich; negativ = Senke; gleichmäßig über die sichtbare Fläche verteilt, eingespeist wird genau P) oder `{ "kind": "fixed", "temperature": T }` (K, > 0; Körper fester Temperatur, Zellen mit Anteil ≥ ½ werden Dirichlet-Zellen) oder `{ "kind": "fan", "speed": U }` (m/s, endlich; seit Task_14: Ventilator, weiche Geschwindigkeitsvorgabe entlang der lokalen +x-Achse der Form, d. h. Blasrichtung = Drehung; Ellipsen/Polygone wirken über ihr umschreibendes Rechteck; die Form sollte aus dem Fluid bestehen, für die Leitung wirkt sie wie ohne Rolle) |
 | `initialTemperature` | Zahl, optional | K, > 0; fehlt es, gilt `scene.initialTemperature` |
 
 Wie Formen auf das Gitter kommen (Teilzellen-Anteile, Mischungsregel): `docs/research/Task_06-szenenmodell-rasterung.md`.

@@ -63,7 +63,16 @@ struct Node {
   theta: f32,
   kind: f32,
   fix: f32,
-  _p: f32,
+  /// Volumenkraft je Masse an freien Knoten, m/s² (Auftrieb, Ventilatoren; Task_14 schreibt sie je Teilschritt)
+  force: f32,
+}
+
+/// Kraft nur an freien Knoten (Auslassknoten sind konvektiv)
+fn nforce(nd: Node) -> f32 {
+  if (nd.kind == KIND_FREE) {
+    return nd.force;
+  }
+  return 0.0;
 }
 
 @group(0) @binding(0) var<storage, read_write> U: array<f32>;
@@ -444,7 +453,7 @@ fn stage1(@builtin(global_invocation_id) gid: vec3u) {
     let nd = GU[k];
     var r = 0.0;
     if (nd.kind == KIND_FREE || nd.kind == KIND_OUTLET) {
-      r = U[k] + dt * (rate_u(0u, i, j) - ir * grad_u(i, j, nd.kind));
+      r = U[k] + dt * (rate_u(0u, i, j) - ir * grad_u(i, j, nd.kind) + nforce(nd));
     } else if (nd.kind == KIND_FIXED) {
       r = nd.fix;
     }
@@ -455,7 +464,7 @@ fn stage1(@builtin(global_invocation_id) gid: vec3u) {
     let nd = GV[k];
     var r = 0.0;
     if (nd.kind == KIND_FREE || nd.kind == KIND_OUTLET) {
-      r = V[k] + dt * (rate_v(0u, i, j) - ir * grad_v(i, j, nd.kind));
+      r = V[k] + dt * (rate_v(0u, i, j) - ir * grad_v(i, j, nd.kind) + nforce(nd));
     } else if (nd.kind == KIND_FIXED) {
       r = nd.fix;
     }
@@ -475,7 +484,7 @@ fn stage2(@builtin(global_invocation_id) gid: vec3u) {
     let nd = GU[k];
     var r = 0.0;
     if (nd.kind == KIND_FREE || nd.kind == KIND_OUTLET) {
-      r = 0.5 * (U[k] + U1[k] + dt * (rate_u(1u, i, j) - ir * grad_u(i, j, nd.kind)));
+      r = 0.5 * (U[k] + U1[k] + dt * (rate_u(1u, i, j) - ir * grad_u(i, j, nd.kind) + nforce(nd)));
     } else if (nd.kind == KIND_FIXED) {
       r = nd.fix;
     }
@@ -486,7 +495,7 @@ fn stage2(@builtin(global_invocation_id) gid: vec3u) {
     let nd = GV[k];
     var r = 0.0;
     if (nd.kind == KIND_FREE || nd.kind == KIND_OUTLET) {
-      r = 0.5 * (V[k] + V1[k] + dt * (rate_v(1u, i, j) - ir * grad_v(i, j, nd.kind)));
+      r = 0.5 * (V[k] + V1[k] + dt * (rate_v(1u, i, j) - ir * grad_v(i, j, nd.kind) + nforce(nd)));
     } else if (nd.kind == KIND_FIXED) {
       r = nd.fix;
     }

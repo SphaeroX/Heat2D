@@ -337,37 +337,54 @@ export class GpuFlowSolver {
   encodeSteps(encoder: GPUCommandEncoder, n: number): void {
     if (n <= 0 && !this.rebuildPending) return;
     const pass = encoder.beginComputePass({ label: "flow-steps" });
+    this.encodeRebuildIfPending(pass);
+    for (let s = 0; s < n; s++) this.encodeSubstep(pass);
+    pass.end();
+  }
+
+  /** Grobe Druckebenen neu aufbauen, falls die Geometrie sich geändert hat (vor dem ersten Teilschritt). */
+  encodeRebuildIfPending(pass: GPUComputePassEncoder): void {
     if (this.rebuildPending) {
       this.mg.encodeRebuild(pass);
       this.rebuildPending = false;
     }
+  }
+
+  /**
+   * Ein Teilschritt in einen offenen Pass. `afterDt` läuft nach der Δt-Bestimmung und vor den Stufen
+   * (Task_14: Kraftfeld in die Knoten schreiben).
+   */
+  encodeSubstep(pass: GPUComputePassEncoder, afterDt?: (pass: GPUComputePassEncoder) => void): void {
     const gx2 = Math.ceil((this.nx + 1) / WG2);
     const gy2 = Math.ceil((this.ny + 1) / WG2);
     const cx = Math.ceil(this.nx / WG2);
     const cy = Math.ceil(this.ny / WG2);
     const n1 = Math.ceil((this.nx * this.ny) / WG1);
     const singular = this._geo.singular;
-    for (let s = 0; s < n; s++) {
-      this.disp(pass, "cfl_partial", this.nGroups);
-      this.disp(pass, "cfl_final", 1);
-      this.disp(pass, "stage1", gx2, gy2);
-      this.disp(pass, "stage2", gx2, gy2);
-      this.disp(pass, "divergence", cx, cy);
-      if (singular) {
-        this.disp(pass, "sum_b", this.nGroups);
-        this.disp(pass, "mean_final", 1);
-        this.disp(pass, "sub_b", n1);
-      }
-      this.mg.encodeSolve(pass, 0, this.pressure.iterations);
-      if (singular) {
-        this.disp(pass, "sum_x", this.nGroups);
-        this.disp(pass, "mean_final", 1);
-        this.disp(pass, "sub_x", n1);
-      }
-      this.disp(pass, "correct", gx2, gy2);
-      this.disp(pass, "clock", 1);
+    this.disp(pass, "cfl_partial", this.nGroups);
+    this.disp(pass, "cfl_final", 1);
+    afterDt?.(pass);
+    this.disp(pass, "stage1", gx2, gy2);
+    this.disp(pass, "stage2", gx2, gy2);
+    this.disp(pass, "divergence", cx, cy);
+    if (singular) {
+      this.disp(pass, "sum_b", this.nGroups);
+      this.disp(pass, "mean_final", 1);
+      this.disp(pass, "sub_b", n1);
     }
-    pass.end();
+    this.mg.encodeSolve(pass, 0, this.pressure.iterations);
+    if (singular) {
+      this.disp(pass, "sum_x", this.nGroups);
+      this.disp(pass, "mean_final", 1);
+      this.disp(pass, "sub_x", n1);
+    }
+    this.disp(pass, "correct", gx2, gy2);
+    this.disp(pass, "clock", 1);
+  }
+
+  /** Puffer für die Kopplung (Task_14): Geschwindigkeiten, Knotendaten (mit Kraftfeld) und Uhr. */
+  get buffers(): { u: GPUBuffer; v: GPUBuffer; gu: GPUBuffer; gv: GPUBuffer; clock: GPUBuffer } {
+    return { u: this.u, v: this.v, gu: this.gu, gv: this.gv, clock: this.clk };
   }
 
   /** Geschwindigkeitsbetrag in den Zellmitten berechnen (für `speedSource`). */

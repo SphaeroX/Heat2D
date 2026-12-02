@@ -51,6 +51,8 @@ export interface LibraryMaterial {
   cp: number;
   /** dynamische Viskosität, Pa·s (nur Fluide, optional; Task_13) */
   mu?: number;
+  /** Wärmeausdehnungskoeffizient, 1/K (nur Fluide, optional; Task_14) */
+  beta?: number;
   /** Gesamt-Emissionsgrad (für die Strahlung ab Task_16), null = unbekannt */
   emissivity: number | null;
   /** Kennfarbe für die Liste (Datenwert, keine UI-Farbe) */
@@ -58,7 +60,7 @@ export interface LibraryMaterial {
   /** Gültigkeitsbereich (Temperatur, Zustand, Feuchte) */
   validity: string;
   note: string;
-  refs: { k: ValueRef; rho: ValueRef; cp: ValueRef; emissivity?: ValueRef; mu?: ValueRef };
+  refs: { k: ValueRef; rho: ValueRef; cp: ValueRef; emissivity?: ValueRef; mu?: ValueRef; beta?: ValueRef };
 }
 
 export interface MaterialLibrary {
@@ -157,6 +159,12 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
       if (phase !== "fluid") fail(`${p}.mu`, "Viskosität nur für Fluide");
       refs.mu = ref("mu");
     }
+    let beta: number | undefined;
+    if (x.beta !== undefined) {
+      beta = pos(x, "beta", p);
+      if (phase !== "fluid") fail(`${p}.beta`, "Ausdehnungskoeffizient nur für Fluide");
+      refs.beta = ref("beta");
+    }
     const entry: LibraryMaterial = {
       id,
       name: { de: str(name, "de", `${p}.name`), en: str(name, "en", `${p}.name`) },
@@ -172,6 +180,7 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
       refs,
     };
     if (mu !== undefined) entry.mu = mu;
+    if (beta !== undefined) entry.beta = beta;
     return entry;
   });
   return { version: LIBRARY_VERSION, categories: CATEGORIES, sources, materials };
@@ -190,6 +199,7 @@ export function libraryMaterial(id: string): LibraryMaterial | undefined {
 export function toSceneMaterial(m: LibraryMaterial, locale: LibraryLocale): Material {
   const s: Material = { name: m.name[locale], k: m.k, rho: m.rho, cp: m.cp, phase: m.phase };
   if (m.mu !== undefined) s.mu = m.mu;
+  if (m.beta !== undefined) s.beta = m.beta;
   return s;
 }
 
@@ -205,9 +215,15 @@ export function matchLibrary(key: string, m: Material, lib = LIBRARY): LibraryMa
     e.rho === m.rho &&
     e.cp === m.cp &&
     e.phase === m.phase &&
-    (m.mu === undefined || m.mu === e.mu)
+    (m.mu === undefined || m.mu === e.mu) &&
+    (m.beta === undefined || m.beta === e.beta)
     ? e
     : undefined;
+}
+
+/** Prandtl-Zahl Pr = μ c_p / k (undefined ohne μ). */
+export function prandtl(m: { k: number; cp: number; mu?: number }): number | undefined {
+  return m.mu === undefined ? undefined : (m.mu * m.cp) / m.k;
 }
 
 /** Für die Suche: Kleinbuchstaben, Umlaute ausgeschrieben, Akzente entfernt. */

@@ -52,6 +52,12 @@ export const GHOST_OUTLET = 5;
 export const MIN_WALL_DISTANCE = 0.25;
 /** Stabilitätsfaktor der expliziten Viskosität: Δt ≤ C_ν h²/ν (Aufarbeitung 3.4) */
 export const VISCOUS_DT_FACTOR = 0.2;
+/**
+ * Kleinste offene Flächen- bzw. Fluidanteile; kleinere gelten als geschlossen (Task_14). Die Rasterung liefert
+ * an Kanten auf Zellgrenzen Splitter von ≈ 10⁻¹⁵, die im f32-Drucklöser Koeffizientensprünge von 10¹⁵ erzeugen
+ * und ihn divergieren lassen. 10⁻³ einer Zellfläche ist physikalisch vernachlässigbar.
+ */
+export const MIN_OPEN_FRACTION = 1e-3;
 
 export interface FlowGeometry {
   nx: number;
@@ -122,7 +128,9 @@ export function buildFlowGeometry(pr: FlowProblem): FlowGeometry {
   const { nx, ny, dx, dy } = pr.grid;
   const nU = (nx + 1) * ny;
   const nV = nx * (ny + 1);
-  const fl = (i: number, j: number) => (pr.fluid[j * nx + i] as number) > 0;
+  // Splitter unter MIN_OPEN_FRACTION gelten als geschlossen (Rundungsrauschen der Rasterung, Task_14)
+  const fl = (i: number, j: number) => (pr.fluid[j * nx + i] as number) >= MIN_OPEN_FRACTION;
+  const snap = (t: number) => (t >= MIN_OPEN_FRACTION ? Math.min(1, t) : 0);
   const tu = new Float64Array(nU);
   const tv = new Float64Array(nV);
   for (let j = 0; j < ny; j++) {
@@ -131,7 +139,7 @@ export function buildFlowGeometry(pr: FlowProblem): FlowGeometry {
       const R = i < nx && fl(i, j);
       const ok = i === 0 ? R : i === nx ? L : L && R;
       const k = uIndex(nx, i, j);
-      tu[k] = ok ? Math.min(1, Math.max(0, pr.thetaU[k] as number)) : 0;
+      tu[k] = ok ? snap(pr.thetaU[k] as number) : 0;
     }
   }
   for (let j = 0; j <= ny; j++) {
@@ -140,7 +148,7 @@ export function buildFlowGeometry(pr: FlowProblem): FlowGeometry {
       const N = j < ny && fl(i, j);
       const ok = j === 0 ? N : j === ny ? S : S && N;
       const k = vIndex(nx, i, j);
-      tv[k] = ok ? Math.min(1, Math.max(0, pr.thetaV[k] as number)) : 0;
+      tv[k] = ok ? snap(pr.thetaV[k] as number) : 0;
     }
   }
   const outlet = {
@@ -293,6 +301,7 @@ export function buildFlowGeometry(pr: FlowProblem): FlowGeometry {
         add(tv[vIndex(nx, i, ny)] as number, ((tv[vIndex(nx, i, ny)] as number) * dx) / (dy / 2));
     }
   }
+  singular = anchorClosedPockets(nx, ny, active, wx, wy, s0, singular);
   return {
     nx,
     ny,
@@ -312,6 +321,78 @@ export function buildFlowGeometry(pr: FlowProblem): FlowGeometry {
     singular,
     outlet,
   };
+}
+
+/**
+ * Abgeschlossene Fluidtaschen verankern (Task_14): Jedes zusammenhängende Teilgebiet ohne Auslass macht den
+ * Druckoperator für sich singulär (Konstante je Teilgebiet). Die globale Mittelwertkorrektur (Task_13) deckt
+ * nur ein einziges solches Gebiet ab; weitere – typisch winzige Taschen zwischen anstoßenden Formen in
+ * Teilzellen – würden in f32 auseinanderlaufen. Jedes geschlossene Teilgebiet bekommt an seiner am stärksten
+ * verbundenen Zelle einen Diagonalanteil s0 = max(w) (wie eine Druckvorgabe φ = 0); ausgenommen bleibt das
+ * größte geschlossene Gebiet, wenn das ganze Problem keinen Auslass hat (dann gilt weiter die
+ * Mittelwertkorrektur). @returns ob das Problem singulär bleibt
+ */
+export function anchorClosedPockets(
+  nx: number,
+  ny: number,
+  active: Uint8Array,
+  wx: Float64Array,
+  wy: Float64Array,
+  s0: Float64Array,
+  singular: boolean,
+): boolean {
+  const n = nx * ny;
+  const comp = new Int32Array(n).fill(-1);
+  const comps: { cells: number[]; outlet: boolean }[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < n; start++) {
+    if (!active[start] || comp[start] !== -1) continue;
+    const id = comps.length;
+    const c = { cells: [] as number[], outlet: false };
+    comps.push(c);
+    comp[start] = id;
+    stack.push(start);
+    while (stack.length > 0) {
+      const p = stack.pop() as number;
+      c.cells.push(p);
+      if ((s0[p] as number) > 0) c.outlet = true;
+      const i = p % nx;
+      const visit = (q: number, w: number) => {
+        if (w > 0 && comp[q] === -1) {
+          comp[q] = id;
+          stack.push(q);
+        }
+      };
+      if (i < nx - 1) visit(p + 1, wx[p] as number);
+      if (i > 0) visit(p - 1, wx[p - 1] as number);
+      if (p + nx < n) visit(p + nx, wy[p] as number);
+      if (p - nx >= 0) visit(p - nx, wy[p - nx] as number);
+    }
+  }
+  const closed = comps.filter((c) => !c.outlet);
+  if (closed.length === 0) return false;
+  let keep: (typeof closed)[number] | null = null;
+  if (singular) keep = closed.reduce((a, b) => (b.cells.length > a.cells.length ? b : a));
+  for (const c of closed) {
+    if (c === keep) continue;
+    let best = -1;
+    let bestW = -1;
+    for (const p of c.cells) {
+      const i = p % nx;
+      const w = Math.max(
+        i < nx - 1 ? (wx[p] as number) : 0,
+        i > 0 ? (wx[p - 1] as number) : 0,
+        p + nx < n ? (wy[p] as number) : 0,
+        p - nx >= 0 ? (wy[p - nx] as number) : 0,
+      );
+      if (w > bestW) {
+        bestW = w;
+        best = p;
+      }
+    }
+    if (best >= 0) s0[best] = (s0[best] as number) + Math.max(bestW, 1e-300);
+  }
+  return keep !== null;
 }
 
 /** Ruhezustand mit gesetzten Randwerten. */
@@ -671,6 +752,11 @@ export function project(
 export interface FlowStepOptions {
   /** Toleranz des Druckzuwachses (Rückwärtsfehler des f64-PCG), Standard 1e-12 */
   tol?: number;
+  /**
+   * Volumenkraft je Masse (m/s²) an freien Knoten, konstant über den Schritt und in beiden Heun-Stufen
+   * (Auftrieb, Ventilatoren – Task_14, Aufarbeitung 3.3).
+   */
+  force?: { u: Float64Array; v: Float64Array };
 }
 
 /** Ein Zeitschritt (Aufarbeitung 3.2): Heun für Advektion/Viskosität, inkrementelle Projektion. */
@@ -691,6 +777,14 @@ export function stepFlow(
   const gv = new Float64Array(nV);
   pressureGradient(geo, st, gu, gv);
   const ir = 1 / pr.rho;
+  // Kraft wie ein konstanter Zusatz zu den Raten freier Knoten: G·p/ρ − f in einem Term
+  if (opts.force) {
+    const { u: fu, v: fv } = opts.force;
+    for (let k = 0; k < nU; k++)
+      if (geo.uKind[k] === NODE.free) gu[k] = (gu[k] as number) - pr.rho * (fu[k] as number);
+    for (let k = 0; k < nV; k++)
+      if (geo.vKind[k] === NODE.free) gv[k] = (gv[k] as number) - pr.rho * (fv[k] as number);
+  }
   flowRates(pr, geo, st.u, st.v, r0u, r0v);
   const u1 = new Float64Array(nU);
   const v1 = new Float64Array(nV);

@@ -1,0 +1,274 @@
+// Konvektion: Kopplung von Strömung und Temperatur in f64 (Orakel für die GPU, Task_14).
+// Aufarbeitung: docs/research/Task_14-konvektion-kopplung.md – Advektion in Flussform (3.1), Heun über
+// Advektion + Leitung (3.2), Auftrieb in beiden Strömungsstufen (3.3), Bilanz (3.4).
+// Temperaturen in K (oder beliebig verschoben), Flüsse je Meter Tiefe.
+
+import type { Coefficients } from "./coefficients";
+import { type FlowGeometry, type FlowProblem, type FlowState, muscl, stepFlow, uIndex, vIndex } from "./flow";
+import { netHeatInflow } from "./operator";
+import { SIDES, type Side } from "./problem";
+
+/** Normfallbeschleunigung, m/s² (wirkt in −y). */
+export const GRAVITY = 9.80665;
+
+/** Zeitschritt der Kopplung höchstens dieser Bruchteil der expliziten Leitungsgrenze (Aufarbeitung 3.2). */
+export const COUPLED_DT_FACTOR = 0.8;
+
+export interface ConvectionParams {
+  /** volumetrische Wärmekapazität des Fluids ρ c_p, J/(m³·K) */
+  cf: number;
+  /** g·β, m/(s²·K) (0 = kein Auftrieb) */
+  gBeta: number;
+  /** Bezugstemperatur des Auftriebs und Temperatur einströmenden Fluids, K (bzw. gleich verschoben wie T) */
+  tb: number;
+}
+
+/** Volumenströme je MAC-Fläche (m²/s je m Tiefe): fu = θ_u u Δy, fv = θ_v v Δx. */
+export function faceFluxes(
+  geo: FlowGeometry,
+  u: Float64Array,
+  v: Float64Array,
+  fu: Float64Array = new Float64Array(u.length),
+  fv: Float64Array = new Float64Array(v.length),
+): { fu: Float64Array; fv: Float64Array } {
+  for (let k = 0; k < u.length; k++) fu[k] = (geo.tu[k] as number) * (u[k] as number) * geo.dy;
+  for (let k = 0; k < v.length; k++) fv[k] = (geo.tv[k] as number) * (v[k] as number) * geo.dx;
+  return { fu, fv };
+}
+
+/**
+ * Auftrieb g β (T_v − T_b) an freien v-Knoten (T_v = Mittel der beiden Zellen), m/s². Andere Knoten 0.
+ * Addiert in `out` (vorher füllen).
+ */
+export function addBuoyancy(
+  geo: FlowGeometry,
+  T: Float64Array,
+  gBeta: number,
+  tb: number,
+  out: Float64Array,
+): void {
+  if (gBeta === 0) return;
+  const { nx, ny } = geo;
+  for (let j = 1; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = vIndex(nx, i, j);
+      if (geo.vKind[k] !== 0) continue;
+      const tv = 0.5 * ((T[(j - 1) * nx + i] as number) + (T[j * nx + i] as number));
+      out[k] = (out[k] as number) + gBeta * (tv - tb);
+    }
+  }
+}
+
+/**
+ * Ventilatoren als weiche Geschwindigkeitsvorgabe: f = w κ (U_soll − u), κ = 1/(2Δt) (Aufarbeitung 2).
+ * `target`/`weight` je Knoten (u-Knoten bzw. v-Knoten); addiert in `out` an freien Knoten.
+ */
+export function addFanForce(
+  kind: Uint8Array,
+  vel: Float64Array,
+  target: Float64Array,
+  weight: Float64Array,
+  dt: number,
+  out: Float64Array,
+): void {
+  if (!(dt > 0)) return;
+  const kappa = 0.5 / dt;
+  for (let k = 0; k < vel.length; k++) {
+    const w = weight[k] as number;
+    if (w === 0 || kind[k] !== 0) continue;
+    out[k] = (out[k] as number) + w * kappa * ((target[k] as number) - (vel[k] as number));
+  }
+}
+
+/** Advektive Zufuhr über die Ränder (Enthalpie, W/m) und aus festen Zellen in freie (W/m). */
+export interface AdvectionPower extends Record<Side, number> {
+  fixed: number;
+}
+
+export function emptyAdvectionPower(): AdvectionPower {
+  return { west: 0, east: 0, south: 0, north: 0, fixed: 0 };
+}
+
+/**
+ * Netto-Zufuhr durch Advektion je Zelle A_p (W/m) für das Temperaturfeld T bei den Flächenflüssen
+ * (fu, fv). Gebietsrand: einströmend mit `tin`, ausströmend mit T_p. Jede Fläche wird von beiden Seiten
+ * mit derselben Funktion berechnet → innere Flüsse heben sich exakt auf. Feste Zellen bekommen ihren
+ * Wert ebenfalls (der Aufrufer ignoriert ihn); `power` erhält die Randterme freier Zellen und den
+ * Fluss aus festen in freie Zellen.
+ */
+export function advectionRate(
+  nx: number,
+  ny: number,
+  fixed: Uint8Array,
+  T: Float64Array,
+  fu: Float64Array,
+  fv: Float64Array,
+  cf: number,
+  tin: number,
+  out: Float64Array = new Float64Array(T.length),
+  power?: AdvectionPower,
+): Float64Array {
+  const t = (i: number, j: number) => T[j * nx + i] as number;
+  const tOr = (i: number, j: number) => (i >= 0 && i < nx && j >= 0 && j < ny ? t(i, j) : Number.NaN);
+  // Wärmestrom durch die x-Fläche (i, j) zwischen Zelle (i−1, j) und (i, j), positiv in +x
+  const hx = (i: number, j: number): number => {
+    const F = fu[uIndex(nx, i, j)] as number;
+    if (F === 0) return 0;
+    if (i === 0) return cf * F * (F > 0 ? tin : t(0, j));
+    if (i === nx) return cf * F * (F > 0 ? t(nx - 1, j) : tin);
+    return cf * F * muscl(F, tOr(i - 2, j), t(i - 1, j), t(i, j), tOr(i + 1, j));
+  };
+  const hy = (i: number, j: number): number => {
+    const F = fv[vIndex(nx, i, j)] as number;
+    if (F === 0) return 0;
+    if (j === 0) return cf * F * (F > 0 ? tin : t(i, 0));
+    if (j === ny) return cf * F * (F > 0 ? t(i, ny - 1) : tin);
+    return cf * F * muscl(F, tOr(i, j - 2), t(i, j - 1), t(i, j), tOr(i, j + 1));
+  };
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const p = j * nx + i;
+      const w = hx(i, j);
+      const e = hx(i + 1, j);
+      const s = hy(i, j);
+      const n = hy(i, j + 1);
+      out[p] = w - e + s - n;
+      if (!power) continue;
+      if (fixed[p] === 1) {
+        // nur innere Flächen; Fluss aus der festen Zelle in freie Nachbarn = −(Zufuhr in die feste Zelle)
+        let a = 0;
+        if (i > 0 && fixed[p - 1] !== 1) a += w;
+        if (i < nx - 1 && fixed[p + 1] !== 1) a -= e;
+        if (j > 0 && fixed[p - nx] !== 1) a += s;
+        if (j < ny - 1 && fixed[p + nx] !== 1) a -= n;
+        power.fixed -= a;
+        continue;
+      }
+      if (i === 0) power.west += w;
+      if (i === nx - 1) power.east -= e;
+      if (j === 0) power.south += s;
+      if (j === ny - 1) power.north -= n;
+    }
+  }
+  return out;
+}
+
+/** Zustand der gekoppelten f64-Rechnung. */
+export interface CoupledState {
+  flow: FlowState;
+  /** Temperatur je Zelle, K */
+  T: Float64Array;
+  time: number;
+  steps: number;
+}
+
+/** Ventilator-Vorgaben je Knoten (Zielgeschwindigkeit und Gewicht), optional. */
+export interface FanNodes {
+  uTarget: Float64Array;
+  uWeight: Float64Array;
+  vTarget: Float64Array;
+  vWeight: Float64Array;
+}
+
+/** Bilanz eines gekoppelten Schritts (J/m): Zufuhr Leitung + Advektion, Quelle, ΔE der freien Zellen. */
+export interface CoupledStepResult {
+  /** Leitung über die Ränder je Seite + Advektion über die Ränder, J/m */
+  boundary: Record<Side, number>;
+  /** Wärmestrom aus festen Zellen (Leitung + Advektion), J/m */
+  fixed: number;
+  source: number;
+  supplied: number;
+}
+
+/**
+ * Ein gekoppelter Teilschritt (Aufarbeitung 3.2/3.3): Kräfte (Auftrieb aus Tⁿ, Ventilatoren), Strömungsschritt,
+ * Flächenflüsse aus uⁿ⁺¹, dann Heun für T mit Leitung + Advektion. Feste Zellen bleiben auf ihrem Wert.
+ */
+export function stepCoupled(
+  coef: Coefficients,
+  pr: FlowProblem,
+  geo: FlowGeometry,
+  st: CoupledState,
+  dt: number,
+  params: ConvectionParams,
+  opts: { tol?: number; fans?: FanNodes } = {},
+): CoupledStepResult {
+  const { nx, ny } = coef.grid;
+  const n = nx * ny;
+  const fu0 = new Float64Array(st.flow.u.length);
+  const fv0 = new Float64Array(st.flow.v.length);
+  addBuoyancy(geo, st.T, params.gBeta, params.tb, fv0);
+  if (opts.fans) {
+    addFanForce(geo.uKind, st.flow.u, opts.fans.uTarget, opts.fans.uWeight, dt, fu0);
+    addFanForce(geo.vKind, st.flow.v, opts.fans.vTarget, opts.fans.vWeight, dt, fv0);
+  }
+  stepFlow(pr, geo, st.flow, dt, { tol: opts.tol, force: { u: fu0, v: fv0 } });
+  const { fu, fv } = faceFluxes(geo, st.flow.u, st.flow.v);
+  const fixed = coef.fixed;
+  const rate = (T: Float64Array, w: number, acc: CoupledStepResult): Float64Array => {
+    const r = netHeatInflow(coef, T);
+    const pw = emptyAdvectionPower();
+    const a = advectionRate(nx, ny, fixed, T, fu, fv, params.cf, params.tb, undefined, pw);
+    // Leitung über Ränder und aus festen Zellen (wie energy.ts powerTerms)
+    for (const side of SIDES) {
+      const { A, Tb, B } = coef.sides[side];
+      let s = 0;
+      for (let f = 0; f < A.length; f++) {
+        const p =
+          side === "west"
+            ? f * nx
+            : side === "east"
+              ? f * nx + nx - 1
+              : side === "south"
+                ? f
+                : (ny - 1) * nx + f;
+        if (fixed[p] === 1) continue;
+        s += (A[f] as number) * ((Tb[f] as number) - (T[p] as number)) + (B[f] as number);
+      }
+      acc.boundary[side] += w * dt * (s + pw[side]);
+    }
+    let fx = 0;
+    const face = (pa: number, pb: number, g: number) => {
+      const fa = fixed[pa] === 1;
+      if (fa === (fixed[pb] === 1)) return;
+      fx += fa ? g * ((T[pa] as number) - (T[pb] as number)) : g * ((T[pb] as number) - (T[pa] as number));
+    };
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx - 1; i++) face(j * nx + i, j * nx + i + 1, coef.gx[j * (nx - 1) + i] as number);
+    for (let j = 0; j < ny - 1; j++)
+      for (let i = 0; i < nx; i++) face(j * nx + i, (j + 1) * nx + i, coef.gy[j * nx + i] as number);
+    acc.fixed += w * dt * (fx + pw.fixed);
+    for (let p = 0; p < n; p++) r[p] = (r[p] as number) + (a[p] as number);
+    return r;
+  };
+  const acc: CoupledStepResult = {
+    boundary: { west: 0, east: 0, south: 0, north: 0 },
+    fixed: 0,
+    source: 0,
+    supplied: 0,
+  };
+  const T0 = st.T;
+  const r0 = rate(T0, 0.5, acc);
+  const T1 = new Float64Array(n);
+  for (let p = 0; p < n; p++)
+    T1[p] =
+      fixed[p] === 1
+        ? (T0[p] as number)
+        : (T0[p] as number) + (dt * (r0[p] as number)) / (coef.cap[p] as number);
+  const r1 = rate(T1, 0.5, acc);
+  const T2 = new Float64Array(n);
+  for (let p = 0; p < n; p++)
+    T2[p] =
+      fixed[p] === 1
+        ? (T0[p] as number)
+        : (T0[p] as number) + (0.5 * dt * ((r0[p] as number) + (r1[p] as number))) / (coef.cap[p] as number);
+  let q = 0;
+  for (let p = 0; p < n; p++) if (fixed[p] !== 1) q += coef.source[p] as number;
+  acc.source = q * dt;
+  acc.supplied =
+    acc.boundary.west + acc.boundary.east + acc.boundary.south + acc.boundary.north + acc.fixed + acc.source;
+  st.T = T2;
+  st.time += dt;
+  st.steps++;
+  return acc;
+}

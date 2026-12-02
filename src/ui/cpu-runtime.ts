@@ -479,6 +479,7 @@ export class CpuRuntime implements Runtime {
       flow: (this.applied ?? this.scene).flow
         ? {
             time: 0,
+            coupled: false,
             dt: Number.NaN,
             substepsPerFrame: 0,
             maxSpeed: Number.NaN,

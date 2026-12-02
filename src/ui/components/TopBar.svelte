@@ -17,6 +17,7 @@ let {
   layout = "desktop",
   running,
   ready,
+  steadyBlocked = null,
   simTime = 0,
   realtimeFactor = Number.NaN,
   onToggleTheme,
@@ -45,6 +46,8 @@ let {
   layout?: EditorLayout;
   running: boolean;
   ready: boolean;
+  /** Grund, warum „Stationär lösen“ gesperrt ist (Task_14: Strömung an) */
+  steadyBlocked?: string | null;
   simTime?: number;
   realtimeFactor?: number;
   onToggleTheme: () => void;
@@ -138,7 +141,7 @@ const moreEntries = $derived<MenuEntry[]>([
   <span class="ed-spacer"></span>
   {#if layout !== "tablet-p"}
     <TimeControls {t} {locale} {running} {ready} {simTime} {realtimeFactor} {onTogglePlay} {onReset} {onStep} />
-    <SteadyButton {t} {locale} {ready} {steady} {onSteady} />
+    <SteadyButton {t} {locale} {ready} blockedReason={steadyBlocked} {steady} {onSteady} />
     <span class="ed-spacer"></span>
   {/if}
   <div class="segmented" role="group" aria-label={t("mode.label")} data-testid="mode">
