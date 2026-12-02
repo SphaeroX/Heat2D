@@ -30,6 +30,7 @@ let {
   collapsible = false,
   collapsed = $bindable(false),
   numbers = null,
+  directions = undefined,
 }: {
   t: Translate;
   locale: Locale;
@@ -49,6 +50,8 @@ let {
   collapsed?: boolean;
   /** Kennzahlen der Strömung (Task_14); null ohne gekoppelte Strömung */
   numbers?: { regime: RegimeResult; nu: { name: string; value: number }[] } | null;
+  /** Richtungen der Anemometer je Sensor-ID (rad, Task_15) */
+  directions?: ReadonlyMap<string, number>;
 } = $props();
 
 const REGIME: Record<
@@ -87,7 +90,8 @@ const rangeOptions = $derived(
             : t("graph.last1h"),
   })),
 );
-const value = (s: Sensor) => formatSensorValue(s.kind, values.get(s.id) ?? Number.NaN, units, locale);
+const value = (s: Sensor) =>
+  formatSensorValue(s.kind, values.get(s.id) ?? Number.NaN, units, locale, directions?.get(s.id));
 const LEVEL_CLASS: Record<AccuracyLevel, string> = {
   ok: "badge--ok",
   warn: "badge--warn",

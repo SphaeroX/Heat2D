@@ -92,7 +92,7 @@ export type BoundarySpec =
   | { type: "robin"; h: number; Tinf: number };
 
 /** Sensortypen (Task_09); Anemometer folgt mit der Strömung (Task_15). */
-export type SensorKind = "thermometer" | "heatFlux" | "areaMean";
+export type SensorKind = "thermometer" | "heatFlux" | "areaMean" | "anemometer";
 
 /**
  * Messfühler in der Szene. Sensoren beeinflussen die Rechnung nicht. Lage in m (Gebietskoordinaten).
@@ -105,7 +105,9 @@ export type SensorKind = "thermometer" | "heatFlux" | "areaMean";
 export type Sensor =
   | { id: string; name: string; kind: "thermometer"; x: number; y: number }
   | { id: string; name: string; kind: "heatFlux"; x: number; y: number; length: number; angle: number }
-  | { id: string; name: string; kind: "areaMean"; x: number; y: number; width: number; height: number };
+  | { id: string; name: string; kind: "areaMean"; x: number; y: number; width: number; height: number }
+  /** Anemometer (Task_15): Geschwindigkeitsbetrag (m/s) und Richtung am Punkt (x, y), bilinear aus dem MAC-Feld */
+  | { id: string; name: string; kind: "anemometer"; x: number; y: number };
 
 type WithoutIdName<T> = T extends unknown ? Omit<T, "id" | "name"> : never;
 /** Sensor-Geometrie ohne ID und Namen (je Typ). */

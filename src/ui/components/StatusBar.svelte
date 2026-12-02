@@ -55,6 +55,8 @@ const flowItem = $derived.by(() => {
     return { cls: "badge--error", text: t("status.flowError", { msg: flow.error }), title: flow.error };
   if (flow.failed)
     return { cls: "badge--error", text: t("status.flowFailed"), title: t("status.flowFailed") };
+  if (flow.frozen)
+    return { cls: "badge--outline", text: t("status.flowFrozen"), title: t("time.frozenHint") };
   const dtText = Number.isFinite(flow.dt)
     ? formatQuantity(flow.dt * 1000, "ms", locale, flow.dt < 0.001 ? 3 : 2)
     : "–";

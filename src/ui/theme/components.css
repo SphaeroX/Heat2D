@@ -211,6 +211,7 @@
 .time .play[aria-pressed="true"] { background: var(--bg-raised); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-control); }
 .time-readout { display: grid; padding: 0 var(--space-2); min-width: 112px; }
 .time-readout .t { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text-primary); }
+.time-select .select { width: auto; gap: var(--space-1); }
 .time-readout .sub { font-size: var(--fs-xs); line-height: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* Mini-Graph */

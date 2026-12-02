@@ -10,6 +10,8 @@
 //   Im stationären Zustand ist der Flächenfluss einer 1D-Wand überall gleich → Linie misst ihn exakt.
 //   Stützstellen außerhalb des Gebiets zählen nicht.
 // - Bereichsmittel: Σ w_p T_p / Σ w_p mit dem Überlappungsanteil w_p jeder Zelle mit dem Rechteck.
+// - Anemometer (Task_15): u und v je bilinear auf ihrem MAC-Gitter (u an x-Flächen, v an y-Flächen),
+//   Betrag √(u² + v²) in m/s und Richtung atan2(v, u) (Zusatzwert `aux`); ohne Strömungsfeld 0.
 
 import type { SensorGeometry } from "../../core/scene/types";
 import type { Coefficients } from "../ref/coefficients";
@@ -18,7 +20,7 @@ import type { Grid } from "../ref/problem";
 /** Sensor-Geometrie ohne ID/Name (auch für Hilfsfühler wie „T unter dem Zeiger“). */
 export type SensorSpec = SensorGeometry;
 
-export const SENSOR_KIND = { thermometer: 0, heatFlux: 1, areaMean: 2 } as const;
+export const SENSOR_KIND = { thermometer: 0, heatFlux: 1, areaMean: 2, anemometer: 3 } as const;
 /** Gleitkommaparameter je Sensor (GPU-Struktur: 4 × u32 + 8 × f32 = 48 Byte). */
 export const SENSOR_PARAMS = 8;
 /** Höchstzahl Stützstellen einer Wärmestromlinie. */
@@ -52,6 +54,7 @@ export function compileSensors(sensors: readonly SensorSpec[], grid: Grid): Sens
     kinds[k] = SENSOR_KIND[s.kind];
     switch (s.kind) {
       case "thermometer":
+      case "anemometer":
         params[o] = s.x / dx;
         params[o + 1] = s.y / dy;
         break;
@@ -158,13 +161,66 @@ export function fluxSampler(
   return { qxAt, qyAt, cellT };
 }
 
+/** Sensorwerte mit Zusatzwert je Sensor (Anemometer: Richtung in rad, sonst NaN). */
+export type SensorValues = Float64Array & { aux?: Float64Array };
+
+/** Richtungen der Anemometer (rad, gegen +x) eines Auswertungsergebnisses; undefined ohne Zusatzwerte. */
+export function sensorDirections(values: Float64Array): Float64Array | undefined {
+  return (values as SensorValues).aux;
+}
+
+/** Geschwindigkeit (u, v) am Punkt (fx, fy) in Zellkoordinaten, bilinear auf dem MAC-Gitter. */
+export function velocityAt(
+  nx: number,
+  ny: number,
+  u: ArrayLike<number>,
+  v: ArrayLike<number>,
+  fx: number,
+  fy: number,
+): [number, number] {
+  const ui = (i: number, j: number) => u[j * (nx + 1) + i] as number;
+  const vi = (i: number, j: number) => v[j * nx + i] as number;
+  // u-Gitter: (nx + 1) × ny Knoten bei (i, j + ½)
+  const a = clamp(fx, 0, nx);
+  const i0 = Math.min(Math.floor(a), nx - 1);
+  const tx = a - i0;
+  const b = clamp(fy - 0.5, 0, ny - 1);
+  const j0 = Math.min(Math.floor(b), Math.max(0, ny - 2));
+  const j1 = Math.min(j0 + 1, ny - 1);
+  const ty = j1 > j0 ? b - j0 : 0;
+  const uu =
+    (1 - ty) * ((1 - tx) * ui(i0, j0) + tx * ui(i0 + 1, j0)) +
+    ty * ((1 - tx) * ui(i0, j1) + tx * ui(i0 + 1, j1));
+  // v-Gitter: nx × (ny + 1) Knoten bei (i + ½, j)
+  const c2 = clamp(fx - 0.5, 0, nx - 1);
+  const k0 = Math.min(Math.floor(c2), Math.max(0, nx - 2));
+  const k1 = Math.min(k0 + 1, nx - 1);
+  const sx = k1 > k0 ? c2 - k0 : 0;
+  const d = clamp(fy, 0, ny);
+  const l0 = Math.min(Math.floor(d), ny - 1);
+  const sy = d - l0;
+  const vv =
+    (1 - sy) * ((1 - sx) * vi(k0, l0) + sx * vi(k1, l0)) +
+    sy * ((1 - sx) * vi(k0, l0 + 1) + sx * vi(k1, l0 + 1));
+  return [uu, vv];
+}
+
 /**
  * Wertet das Programm auf dem f64-Feld T (K) aus. Rückgabe je Sensor: Thermometer und Bereichsmittel
- * in K, Wärmestrom in W/m (je Meter Tiefe, positiv in Richtung der Normalen); NaN, wenn nichts im Gebiet liegt.
+ * in K, Wärmestrom in W/m (je Meter Tiefe, positiv in Richtung der Normalen), Anemometer in m/s (Richtung
+ * als `aux`, siehe `sensorDirections`); NaN, wenn nichts im Gebiet liegt. `vel`: MAC-Geschwindigkeiten
+ * (ohne: ruhendes Fluid).
  */
-export function evaluateSensorsCpu(prog: SensorProgram, c: Coefficients, T: ArrayLike<number>): Float64Array {
+export function evaluateSensorsCpu(
+  prog: SensorProgram,
+  c: Coefficients,
+  T: ArrayLike<number>,
+  vel?: { u: ArrayLike<number>; v: ArrayLike<number> },
+): SensorValues {
   const { nx, ny } = c.grid;
-  const out = new Float64Array(prog.count);
+  const out: SensorValues = new Float64Array(prog.count);
+  const aux = new Float64Array(prog.count).fill(Number.NaN);
+  out.aux = aux;
   const { qxAt, qyAt, cellT } = fluxSampler(c, T);
   for (let k = 0; k < prog.count; k++) {
     const o = k * SENSOR_PARAMS;
@@ -173,6 +229,17 @@ export function evaluateSensorsCpu(prog: SensorProgram, c: Coefficients, T: Arra
       case SENSOR_KIND.thermometer:
         out[k] = bilinearCells(cellT, nx, ny, (p[o] as number) - 0.5, (p[o + 1] as number) - 0.5);
         break;
+      case SENSOR_KIND.anemometer: {
+        if (!vel) {
+          out[k] = 0;
+          aux[k] = 0;
+          break;
+        }
+        const [uu, vv] = velocityAt(nx, ny, vel.u, vel.v, p[o] as number, p[o + 1] as number);
+        out[k] = Math.hypot(uu, vv);
+        aux[k] = Math.atan2(vv, uu);
+        break;
+      }
       case SENSOR_KIND.heatFlux: {
         const m = prog.samples[k] as number;
         const [ax, ay, bx, by, nX, nY, ds] = [0, 1, 2, 3, 4, 5, 6].map((d) => p[o + d] as number) as [

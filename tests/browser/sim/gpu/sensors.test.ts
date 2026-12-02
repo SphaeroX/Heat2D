@@ -179,3 +179,73 @@ describe("GPU-Sensoren gegen analytische Orakel", () => {
     solver.destroy();
   });
 });
+
+describe("GPU-Anemometer (Task_15)", () => {
+  it("stimmt mit der f64-Referenz überein (Betrag und Richtung), ohne Strömung 0", async () => {
+    const nx = 24;
+    const ny = 16;
+    const problem = createProblem({
+      nx,
+      ny,
+      dx: 0.01,
+      dy: 0.01,
+      k: new Float64Array(nx * ny).fill(1),
+      rhoCp: new Float64Array(nx * ny).fill(1),
+    });
+    // glattes Wirbelfeld auf dem MAC-Gitter
+    const u = Float32Array.from({ length: (nx + 1) * ny }, (_, k) => {
+      const i = k % (nx + 1);
+      const j = Math.floor(k / (nx + 1));
+      return 0.3 * Math.sin((Math.PI * i) / nx) * Math.cos((Math.PI * (j + 0.5)) / ny);
+    });
+    const v = Float32Array.from({ length: nx * (ny + 1) }, (_, k) => {
+      const i = k % nx;
+      const j = Math.floor(k / nx);
+      return -0.2 * Math.cos((Math.PI * (i + 0.5)) / nx) * Math.sin((Math.PI * j) / ny);
+    });
+    const mk = (d: Float32Array) => {
+      const b = device.createBuffer({
+        size: d.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(b, 0, d);
+      return b;
+    };
+    const ub = mk(u);
+    const vb = mk(v);
+    const sensors: Sensor[] = [
+      { id: "U1", name: "", kind: "anemometer", x: 0.05, y: 0.04 },
+      { id: "U2", name: "", kind: "anemometer", x: 0.173, y: 0.121 },
+      { id: "U3", name: "", kind: "anemometer", x: 0.002, y: 0.159 },
+    ];
+    const solver = GpuHeatSolver.create(device, problem, { tRef: 293.15 });
+    const probe = new GpuSensorProbe(device);
+    const prog = compileSensors(sensors, problem.grid);
+    probe.setProgram(prog);
+    const run = async (withFlow: boolean) => {
+      const enc = device.createCommandEncoder();
+      const src = solver.sensorSource();
+      const ticket = probe.encode(enc, withFlow ? { ...src, u: ub, v: vb } : src);
+      device.queue.submit([enc.finish()]);
+      if (!ticket) throw new Error("kein Auftrag");
+      const out = await probe.collect(ticket);
+      if (!out) throw new Error("kein Ergebnis");
+      return out;
+    };
+    const g = await run(true);
+    const ref = evaluateSensorsCpu(prog, buildCoefficients(problem), new Float64Array(nx * ny), {
+      u: Float64Array.from(u),
+      v: Float64Array.from(v),
+    });
+    for (let k = 0; k < sensors.length; k++) {
+      expect(Math.abs((g[k] as number) - (ref[k] as number))).toBeLessThan(1e-6);
+      expect(Math.abs((g.aux?.[k] as number) - (ref.aux?.[k] as number))).toBeLessThan(1e-5);
+    }
+    const z = await run(false);
+    expect([...z].slice(0, 3)).toEqual([0, 0, 0]);
+    probe.destroy();
+    solver.destroy();
+    ub.destroy();
+    vb.destroy();
+  });
+});

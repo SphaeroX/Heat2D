@@ -156,4 +156,26 @@ describe("CPU-Modus", () => {
     expect(q(el, "gpu-badge").textContent).toContain(de["status.cpuForced"]);
     expect(q(el, "cpu-toast").textContent).toContain(de["cpu.forced.title"]);
   });
+
+  it("Zeitraffer im CPU-Modus: Uhr läuft mit dem gewählten Faktor, keine Betriebsart ohne Strömung", async () => {
+    const el = start();
+    await waitFor(() => cpu !== null);
+    const simT = () => (cpu as unknown as { latest: { time: number } | null }).latest?.time ?? 0;
+    await waitFor(() => simT() > 0);
+    expect(el.querySelector("[data-testid=time-mode]")).toBeNull();
+    expect(q(el, "switch-tracers").getAttribute("aria-disabled")).toBe("true");
+    q(el, "speed").click();
+    flushSync();
+    el.querySelector<HTMLElement>('[role=option][data-value="100"]')?.click();
+    flushSync();
+    expect(q(el, "speed").textContent).toContain("× 100");
+    await new Promise((r) => setTimeout(r, 300));
+    const t0 = simT();
+    const w0 = performance.now();
+    await new Promise((r) => setTimeout(r, 2500));
+    const dt = simT() - t0;
+    const wall = (performance.now() - w0) / 1000;
+    const stepDt = (cpu as unknown as { latest: { plan: { dt: number } | null } }).latest.plan?.dt ?? 0;
+    expect(Math.abs(dt - 100 * wall)).toBeLessThan(Math.max(0.25 * 100 * wall, 2 * stepDt));
+  });
 });

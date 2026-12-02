@@ -2,7 +2,7 @@
 // einen kleinen Buffer; die Kopie geht in einen freien Staging-Buffer eines Rings und wird asynchron
 // gelesen (kein Stocken, kein Readback pro Teilschritt). Formeln: `src/sim/sensors/program.ts`. Kein DOM.
 
-import { SENSOR_PARAMS, type SensorProgram } from "../sensors/program";
+import { SENSOR_KIND, SENSOR_PARAMS, type SensorProgram, type SensorValues } from "../sensors/program";
 import faceFlux from "./face-flux.wgsl?raw";
 import sensorsCode from "./sensors.wgsl?raw";
 
@@ -20,7 +20,13 @@ export interface SensorSource {
   lo: GPUBuffer;
   cell: GPUBuffer;
   bnd: GPUBuffer;
+  /** MAC-Geschwindigkeiten der Strömung (Anemometer, Task_15); fehlen sie, ruht das Fluid */
+  u?: GPUBuffer;
+  v?: GPUBuffer;
 }
+
+/** Verschiebung der Anemometer-Richtung im Gewichtskanal (sensors.wgsl DIR_SHIFT) */
+const DIR_SHIFT = 4;
 
 /** Anzahl Staging-Buffer im Ring (Werte laufen höchstens so viele Bilder nach). */
 export const SENSOR_RING = 3;
@@ -47,6 +53,8 @@ export class GpuSensorProbe {
   private readonly pipeline: GPUComputePipeline;
   private readonly layout: GPUBindGroupLayout;
   private readonly uniform: GPUBuffer;
+  /** Platzhalter für u/v ohne Strömung */
+  private readonly zero: GPUBuffer;
   private desc: GPUBuffer | null = null;
   private out: GPUBuffer | null = null;
   private prog: SensorProgram | null = null;
@@ -72,7 +80,14 @@ export class GpuSensorProbe {
         entry(4, "read-only-storage"),
         entry(5, "read-only-storage"),
         entry(6, "storage"),
+        entry(7, "read-only-storage"),
+        entry(8, "read-only-storage"),
       ],
+    });
+    this.zero = device.createBuffer({
+      label: "sensors-zero-velocity",
+      size: 16,
+      usage: GPUBufferUsage.STORAGE,
     });
     this.pipeline = device.createComputePipeline({
       label: "sensors",
@@ -160,7 +175,16 @@ export class GpuSensorProbe {
   }
 
   private bindGroup(src: SensorSource): GPUBindGroup {
-    const key = [src.cell, src.bnd, src.theta, src.lo, this.desc as GPUBuffer, this.out as GPUBuffer];
+    const key = [
+      src.cell,
+      src.bnd,
+      src.theta,
+      src.lo,
+      this.desc as GPUBuffer,
+      this.out as GPUBuffer,
+      src.u ?? this.zero,
+      src.v ?? this.zero,
+    ];
     const g = this.group;
     if (g?.key.every((b, i) => b === key[i])) return g.bg;
     const bg = this.device.createBindGroup({
@@ -187,7 +211,7 @@ export class GpuSensorProbe {
     const s = this.ring[slot] as Slot;
     s.busy = true;
     const u = new ArrayBuffer(32);
-    new Uint32Array(u, 0, 4).set([src.nx, src.ny, prog.count, 0]);
+    new Uint32Array(u, 0, 4).set([src.nx, src.ny, prog.count, src.u && src.v ? 1 : 0]);
     new Float32Array(u, 16, 4).set([src.dx, src.dy, 0, 0]);
     this.device.queue.writeBuffer(this.uniform, 0, u);
     const pass = encoder.beginComputePass({ label: "sensors" });
@@ -203,7 +227,7 @@ export class GpuSensorProbe {
    * Liest einen übermittelten Auftrag asynchron. Thermometer/Bereichsmittel in K (absolut), Wärmestrom
    * in W/m; NaN, wenn der Sensor ganz außerhalb liegt. null, wenn das Programm inzwischen gewechselt hat.
    */
-  async collect(t: SensorTicket): Promise<Float64Array | null> {
+  async collect(t: SensorTicket): Promise<SensorValues | null> {
     const ring = this.ring;
     const s = t.gen === this.gen ? ring[t.slot] : undefined;
     if (!s) return null;
@@ -220,10 +244,17 @@ export class GpuSensorProbe {
       if (!ring.includes(s) || this.destroyed) s.buf.destroy();
       return null;
     }
-    const out = new Float64Array(t.count);
+    const out: SensorValues = new Float64Array(t.count);
+    const aux = new Float64Array(t.count).fill(Number.NaN);
+    out.aux = aux;
     for (let k = 0; k < t.count; k++) {
       const v = raw[2 * k] as number;
       const w = raw[2 * k + 1] as number;
+      if (t.kinds[k] === SENSOR_KIND.anemometer) {
+        out[k] = v;
+        aux[k] = w - DIR_SHIFT;
+        continue;
+      }
       out[k] = !(w > 0) ? Number.NaN : t.kinds[k] === 1 ? v : v + t.tRef;
     }
     return out;
@@ -233,6 +264,7 @@ export class GpuSensorProbe {
     if (this.destroyed) return;
     this.destroyed = true;
     this.uniform.destroy();
+    this.zero.destroy();
     this.desc?.destroy();
     this.out?.destroy();
     for (const s of this.ring) if (!s.busy) s.buf.destroy();

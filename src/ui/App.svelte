@@ -43,7 +43,7 @@ import SensorGraph from "./components/SensorGraph.svelte";
 import StatusBar from "./components/StatusBar.svelte";
 import SteadyButton from "./components/SteadyButton.svelte";
 import Switch from "./components/Switch.svelte";
-import TimeControls from "./components/TimeControls.svelte";
+import TimeControls, { type Timing } from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
@@ -79,6 +79,13 @@ import {
   THEME_STORAGE_KEY,
   type ThemePreference,
 } from "./theme/theme";
+import {
+  parseSpeedSetting,
+  parseTimeMode,
+  type SpeedSetting,
+  TIME_SETTINGS_STORAGE_KEY,
+  type TimeMode,
+} from "./time-control";
 import {
   parseViewSettings,
   resolveVisual,
@@ -178,6 +185,19 @@ function setMode(m: AccuracyMode) {
   saveMode(storage, m);
   runtime?.setMode(m);
 }
+/** Zeitraffer und Zeit-Betriebsart (Task_15) – Einstellung, nicht Teil der Szene */
+const timeStored = (() => {
+  try {
+    return JSON.parse(read(TIME_SETTINGS_STORAGE_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+})();
+let speed = $state<SpeedSetting>(parseSpeedSetting(timeStored.speed));
+let timeMode = $state<TimeMode>(parseTimeMode(timeStored.timeMode));
+function saveTime() {
+  write(TIME_SETTINGS_STORAGE_KEY, JSON.stringify({ speed, timeMode }));
+}
 let optionsOpen = $state(false);
 let optsAnchor = $state<HTMLElement | null>(null);
 /** offener Materialbibliothek-Dialog und sein Ziel (Teil oder Hintergrund) */
@@ -246,6 +266,8 @@ let stats = $state<RuntimeStats>({
   framesPerSecond: Number.NaN,
   backend: "gpu",
   flow: null,
+  timeMode: "transient",
+  speed: "max",
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let overlayCanvas = $state<HTMLCanvasElement | null>(null);
@@ -332,9 +354,22 @@ let lastAuto: ColorRange | null = null;
 /** Strömung darstellbar (Task_13): Szene mit Strömung, GPU rechnet sie, kein Fehler */
 const flowView = $derived(
   shown.flow && stats.flow && !stats.flow.unsupported && !stats.flow.error
-    ? { maxSpeed: stats.flow.maxSpeed }
+    ? { maxSpeed: stats.flow.maxSpeed, maxVorticity: stats.flow.maxVorticity }
     : null,
 );
+const timing = $derived<Timing>({
+  speed,
+  timeMode,
+  flowScene: !!shown.flow && !stats.flow?.unsupported,
+  onSpeed: (s) => {
+    speed = s;
+    saveTime();
+  },
+  onTimeMode: (m) => {
+    timeMode = m;
+    saveTime();
+  },
+});
 const flowUnavailable = $derived(
   stats.flow?.unsupported
     ? t("flow.cpuUnsupported")
@@ -429,10 +464,14 @@ const host: EditorHost = {
     return { name: `${t(KIND_NAME[kind])} ${n}`, material: defaultMaterial(history.doc) };
   },
 };
-const SENSOR_NAME: Record<SensorKind, "sensor.thermometer" | "sensor.heatFlux" | "sensor.areaMean"> = {
+const SENSOR_NAME: Record<
+  SensorKind,
+  "sensor.thermometer" | "sensor.heatFlux" | "sensor.areaMean" | "sensor.anemometer"
+> = {
   thermometer: "sensor.thermometer",
   heatFlux: "sensor.heatFlux",
   areaMean: "sensor.areaMean",
+  anemometer: "sensor.anemometer",
 };
 const controller = new EditorController(host);
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
@@ -595,6 +634,12 @@ $effect(() => {
 $effect(() => {
   const k = stepsPerFrame;
   runtime?.setStepsPerFrame(k);
+});
+$effect(() => {
+  const s = speed;
+  const m = timeMode;
+  runtime?.setSpeed(s);
+  runtime?.setTimeMode(m);
 });
 
 /** Auflösung ist eine Eigenschaft der Szene → Kommando (rückgängig machbar); Seitenverhältnis bleibt. */
@@ -904,11 +949,28 @@ const sensorValues = $derived.by(() => {
   }
   return m;
 });
+/** Richtungen der Anemometer (rad, Task_15) */
+const sensorDirections = $derived.by(() => {
+  const m = new Map<string, number>();
+  const r = stats.sensors;
+  if (r?.directions) {
+    r.ids.forEach((id, k) => {
+      m.set(id, r.directions?.[k] as number);
+    });
+  }
+  return m;
+});
 const sensorText = $derived(
   new Map(
     sensors.map((s) => [
       s.id,
-      formatSensorValue(s.kind, sensorValues.get(s.id) ?? Number.NaN, measureUnits, locale),
+      formatSensorValue(
+        s.kind,
+        sensorValues.get(s.id) ?? Number.NaN,
+        measureUnits,
+        locale,
+        sensorDirections.get(s.id),
+      ),
     ]),
   ),
 );
@@ -1049,14 +1111,23 @@ function openProps(id: string | null) {
         title={flowView ? undefined : flowUnavailable}
         onclick={() => updateView({ field: "speed" })}
       >{t("view.fieldSpeed")}</button>
+      <button
+        type="button"
+        aria-pressed={visual.field === "vorticity"}
+        data-testid="field-vorticity"
+        disabled={!flowView}
+        title={flowView ? t("view.vorticityHint") : flowUnavailable}
+        onclick={() => updateView({ field: "vorticity" })}
+      >{t("view.fieldVorticity")}</button>
     </div>
   {/if}
 {/snippet}
 
 {#snippet overlaySwitches()}
-  <Switch checked={viewSettings.isotherms} disabled={visual.field === "speed"} title={visual.field === "speed" ? t("view.speedOverlayOff") : undefined} testid="switch-isotherms" onchange={(v) => updateView({ isotherms: v })}>{t("view.isotherms")}</Switch>
-  <Switch checked={viewSettings.arrows} disabled={visual.field === "speed"} title={visual.field === "speed" ? t("view.speedOverlayOff") : undefined} testid="switch-heatflow" onchange={(v) => updateView({ arrows: v })}>{t("view.heatFlow")}</Switch>
-  <Switch checked={false} disabled testid="switch-streamlines" title={t("view.streamlinesLater")}>{t("view.streamlines")}</Switch>
+  <Switch checked={viewSettings.isotherms} disabled={visual.field !== "temperature"} title={visual.field !== "temperature" ? t("view.speedOverlayOff") : undefined} testid="switch-isotherms" onchange={(v) => updateView({ isotherms: v })}>{t("view.isotherms")}</Switch>
+  <Switch checked={viewSettings.arrows} disabled={visual.field !== "temperature"} title={visual.field !== "temperature" ? t("view.speedOverlayOff") : undefined} testid="switch-heatflow" onchange={(v) => updateView({ arrows: v })}>{t("view.heatFlow")}</Switch>
+  <Switch checked={viewSettings.tracers} disabled={!flowView} title={flowView ? t("view.tracersHint") : flowUnavailable} testid="switch-tracers" onchange={(v) => updateView({ tracers: v })}>{t("view.tracers")}</Switch>
+  <Switch checked={viewSettings.streamlines} disabled={!flowView} title={flowView ? t("view.streamlinesHint") : flowUnavailable} testid="switch-streamlines" onchange={(v) => updateView({ streamlines: v })}>{t("view.streamlines")}</Switch>
 {/snippet}
 
 <div
@@ -1084,6 +1155,7 @@ function openProps(id: string | null) {
     steadyBlocked={stats.flow?.coupled ? t("steady.flowDisabled") : null}
     simTime={stats.simTime}
     realtimeFactor={stats.realtimeFactor}
+    {timing}
     onToggleTheme={toggleTheme}
     onToggleLocale={toggleLocale}
     onTogglePlay={togglePlay}
@@ -1113,6 +1185,7 @@ function openProps(id: string | null) {
         {ready}
         simTime={stats.simTime}
         realtimeFactor={stats.realtimeFactor}
+        {timing}
         onTogglePlay={togglePlay}
         onReset={() => runtime?.reset()}
         onStep={() => runtime?.stepOnce()}
@@ -1289,7 +1362,8 @@ function openProps(id: string | null) {
           arrows={visual.arrows}
           orientation={layout === "tablet-p" ? "h" : "v"}
           height={layout === "tablet-p" ? undefined : legendH}
-          speed={visual.field === "speed" ? visual.speedRange : null}
+          speed={visual.field !== "temperature" ? visual.speedRange : null}
+          flowKind={visual.field === "vorticity" ? "vorticity" : "speed"}
           onToggleFixed={toggleRangeFixed}
         />
         {#if shown.shapes.length === 0 && ready}
@@ -1344,6 +1418,7 @@ function openProps(id: string | null) {
       {balance}
       {verdict}
       numbers={flowNumbers}
+      directions={sensorDirections}
       selectedSensor={selectedSensorId}
       onSelectSensor={selectSensorFromList}
       onAddSensor={addSensorFromPanel}
@@ -1504,6 +1579,7 @@ function openProps(id: string | null) {
               {balance}
               {verdict}
               numbers={flowNumbers}
+              directions={sensorDirections}
               selectedSensor={selectedSensorId}
               onSelectSensor={selectSensorFromList}
               onAddSensor={addSensorFromPanel}

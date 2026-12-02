@@ -6,6 +6,7 @@ import type { AccuracyMode } from "../sim/modes";
 import type { SensorLog } from "../sim/sensors/log";
 import type { SteadyResult } from "../sim/solver";
 import type { OverlayLayout } from "./sim-runtime";
+import type { SpeedSetting, TimeMode } from "./time-control";
 import type { Visual } from "./view-settings";
 
 export type Backend = "gpu" | "cpu";
@@ -32,6 +33,10 @@ export interface Runtime {
   cancelSteady(): void;
   setRunning(running: boolean): void;
   setStepsPerFrame(k: number): void;
+  /** Zeit-Betriebsart (Task_15): transient oder Leitungs-Zeitraffer (Strömung angehalten) */
+  setTimeMode(m: TimeMode): void;
+  /** Ziel-Echtzeitfaktor (Task_15) */
+  setSpeed(s: SpeedSetting): void;
   /** „Reset auf t = 0“ */
   reset(): void;
   stepOnce(): void;

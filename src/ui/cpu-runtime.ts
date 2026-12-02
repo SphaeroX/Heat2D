@@ -13,6 +13,7 @@ import type { SteadyResult } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
 import type { Runtime } from "./runtime";
 import { FRAME_BUDGET_MS, type OverlayLayout, type RuntimeStats, type SensorReading } from "./sim-runtime";
+import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
 import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
 
 const STATS_INTERVAL_MS = 500;
@@ -41,6 +42,10 @@ export class CpuRuntime implements Runtime {
   private heaters: HeaterReport[] = [];
   private maxStepsPerFrame: number;
   private stepsPerFrame: number;
+  private timeMode: TimeMode = "transient";
+  private speed: SpeedSetting = "max";
+  private readonly governor = new SpeedGovernor();
+  private lastSendAt = Number.NaN;
   private running: boolean;
   private raf = 0;
   private frameNo = 0;
@@ -227,8 +232,25 @@ export class CpuRuntime implements Runtime {
     this.emit();
   }
 
+  /** Zeit-Betriebsart (Task_15): ohne Strömung (CPU-Modus) wirkungsgleich, nur angezeigt. */
+  setTimeMode(m: TimeMode): void {
+    if (m === this.timeMode) return;
+    this.timeMode = m;
+    this.emit();
+  }
+
+  /** Ziel-Echtzeitfaktor (Task_15). */
+  setSpeed(s: SpeedSetting): void {
+    if (s === this.speed) return;
+    this.speed = s;
+    this.governor.reset();
+    this.resetWindow();
+    this.emit();
+  }
+
   setRunning(running: boolean): void {
     this.running = running;
+    this.lastSendAt = Number.NaN;
     this.resetWindow();
     this.emit();
   }
@@ -292,7 +314,20 @@ export class CpuRuntime implements Runtime {
     if (this.latest && (this.latest !== this.drawn || this.redraw)) this.draw(this.latest);
     if (this.inflight || this.steadyBusy || !this.applied || this.applied !== this.scene) return;
     if (!this.running && !this.needData && this.stepPending === 0) return;
-    const steps = this.running ? this.stepsPerFrame : this.stepPending;
+    let steps = this.stepPending;
+    if (this.running) {
+      // Zeitraffer (Task_15): Schritte nach Ziel-Echtzeitfaktor, höchstens das Bildbudget
+      const now = performance.now();
+      const wallDt = Number.isFinite(this.lastSendAt) ? (now - this.lastSendAt) / 1000 : 1 / 60;
+      this.lastSendAt = now;
+      steps = this.governor.steps(
+        this.speed,
+        wallDt,
+        this.latest?.plan?.dt ?? Number.NaN,
+        this.stepsPerFrame,
+      );
+      if (steps === 0 && !this.needData && this.stepPending === 0) return;
+    }
     this.stepPending = 0;
     this.needData = false;
     const sentAt = this.frameNo;
@@ -312,7 +347,7 @@ export class CpuRuntime implements Runtime {
 
   private receive(f: CpuFrame, steps: number, sentAt: number): void {
     this.latest = f;
-    if (steps > 0 && this.running)
+    if (steps > 0 && steps >= this.stepsPerFrame && this.running)
       this.stepsPerFrame = adaptStepsPerFrame(steps, f.computeMs, FRAME_BUDGET_MS, this.maxStepsPerFrame);
     // Sensoren (letzter Eintrag: Fühler unter dem Zeiger)
     const doc = this.applied;
@@ -483,11 +518,15 @@ export class CpuRuntime implements Runtime {
             dt: Number.NaN,
             substepsPerFrame: 0,
             maxSpeed: Number.NaN,
+            maxVorticity: Number.NaN,
             failed: false,
             error: null,
             unsupported: true,
+            frozen: false,
           }
         : null,
+      timeMode: this.timeMode,
+      speed: this.speed,
     });
   }
 

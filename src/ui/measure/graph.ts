@@ -102,12 +102,16 @@ export function buildGraph(inp: GraphInput): GraphModel {
   type Raw = { id: string; color: number; axis: "left" | "right"; pts: [number, number][] };
   const raw: Raw[] = [];
   const range = { left: [Infinity, -Infinity], right: [Infinity, -Infinity] };
+  // rechte Achse: Leistung, sonst Geschwindigkeit (Task_15); Geschwindigkeit neben Leistung wird nicht gezeichnet
+  const hasPower = sensors.some((s) => sensorQuantity(s.kind) === "power");
+  const rightUnit = hasPower ? units.power : "m/s";
   sensors.forEach((s, i) => {
     const col = log.column(s.id);
     if (!col) return;
     const q = sensorQuantity(s.kind);
-    const axis = q === "power" ? "right" : "left";
-    const unit = q === "power" ? units.power : units.temperature;
+    if (q === "velocity" && hasPower) return;
+    const axis = q === "temperature" ? "left" : "right";
+    const unit = q === "power" ? units.power : q === "velocity" ? "m/s" : units.temperature;
     const pts = downsampleMinMax(t, col, t0, t1, buckets).map(([tt, v]): [number, number] => [
       tt,
       toUnit(v, q, unit, { depth: units.depth }),
@@ -129,7 +133,7 @@ export function buildGraph(inp: GraphInput): GraphModel {
     return { unit, ...niceTicks(a, b, 4) };
   };
   const left = axisOf("left", units.temperature);
-  const right = axisOf("right", units.power);
+  const right = axisOf("right", rightUnit);
   const x = (tt: number) => pad.left + ((tt - t0) / span) * plotW;
   const series = raw.map((r): GraphSeries => {
     const ax = (r.axis === "left" ? left : right) as GraphAxis;

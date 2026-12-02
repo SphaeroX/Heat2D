@@ -9,12 +9,16 @@ const WG: u32 = 64u;
 const KIND_THERMO: u32 = 0u;
 const KIND_FLUX: u32 = 1u;
 const KIND_AREA: u32 = 2u;
+const KIND_ANEMO: u32 = 3u;
+/// Anemometer: Richtung wird um diesen Wert verschoben im Gewicht abgelegt (Gewicht bleibt > 0)
+const DIR_SHIFT: f32 = 4.0;
 
 struct Params {
   nx: u32,
   ny: u32,
   count: u32,
-  _pad0: u32,
+  /// 1 = Strömungsfeld gebunden (Anemometer), 0 = ruhendes Fluid
+  flow: u32,
   dx: f32,
   dy: f32,
   _pad1: f32,
@@ -39,6 +43,9 @@ struct SensorDesc {
 @group(0) @binding(4) var<storage, read> lo: array<f32>;
 @group(0) @binding(5) var<storage, read> sensors: array<SensorDesc>;
 @group(0) @binding(6) var<storage, read_write> outv: array<vec2f>;
+/// MAC-Geschwindigkeiten (Task_15): u an x-Flächen j·(nx+1)+i, v an y-Flächen j·nx+i
+@group(0) @binding(7) var<storage, read> U: array<f32>;
+@group(0) @binding(8) var<storage, read> V: array<f32>;
 
 var<workgroup> acc: array<vec2f, WG>;
 
@@ -56,6 +63,48 @@ fn thermometer(fx: f32, fy: f32) -> f32 {
   return mix(a, b, ty);
 }
 
+/// (u, v) am Punkt (fx, fy) in Zellkoordinaten, bilinear je Komponente auf ihrem Gitter (wie program.ts `velocityAt`)
+fn velocity_at(fx: f32, fy: f32) -> vec2f {
+  let nx = prm.nx;
+  let ny = prm.ny;
+  let a = clamp(fx, 0.0, f32(nx));
+  let i0 = min(u32(floor(a)), nx - 1u);
+  let tx = a - f32(i0);
+  let b = clamp(fy - 0.5, 0.0, f32(ny - 1u));
+  var j0 = u32(floor(b));
+  if (ny >= 2u) {
+    j0 = min(j0, ny - 2u);
+  } else {
+    j0 = 0u;
+  }
+  let j1 = min(j0 + 1u, ny - 1u);
+  var ty = 0.0;
+  if (j1 > j0) {
+    ty = b - f32(j0);
+  }
+  let w = nx + 1u;
+  let uu = (1.0 - ty) * ((1.0 - tx) * U[j0 * w + i0] + tx * U[j0 * w + i0 + 1u])
+    + ty * ((1.0 - tx) * U[j1 * w + i0] + tx * U[j1 * w + i0 + 1u]);
+  let c = clamp(fx - 0.5, 0.0, f32(nx - 1u));
+  var k0 = u32(floor(c));
+  if (nx >= 2u) {
+    k0 = min(k0, nx - 2u);
+  } else {
+    k0 = 0u;
+  }
+  let k1 = min(k0 + 1u, nx - 1u);
+  var sx = 0.0;
+  if (k1 > k0) {
+    sx = c - f32(k0);
+  }
+  let d = clamp(fy, 0.0, f32(ny));
+  let l0 = min(u32(floor(d)), ny - 1u);
+  let sy = d - f32(l0);
+  let vv = (1.0 - sy) * ((1.0 - sx) * V[l0 * nx + k0] + sx * V[l0 * nx + k1])
+    + sy * ((1.0 - sx) * V[(l0 + 1u) * nx + k0] + sx * V[(l0 + 1u) * nx + k1]);
+  return vec2f(uu, vv);
+}
+
 @compute @workgroup_size(WG)
 fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid: u32) {
   let k = wid.x;
@@ -66,7 +115,16 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid:
   var part = vec2f(0.0, 0.0);
   let nxf = f32(prm.nx);
   let nyf = f32(prm.ny);
-  if (s.kind == KIND_THERMO) {
+  if (s.kind == KIND_ANEMO) {
+    if (lid == 0u) {
+      if (prm.flow != 0u) {
+        let q = velocity_at(s.p0.x, s.p0.y);
+        part = vec2f(length(q), atan2(q.y, q.x) + DIR_SHIFT);
+      } else {
+        part = vec2f(0.0, DIR_SHIFT);
+      }
+    }
+  } else if (s.kind == KIND_THERMO) {
     if (lid == 0u) {
       part = vec2f(thermometer(s.p0.x, s.p0.y), 1.0);
     }
@@ -114,6 +172,8 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid:
     let r = acc[0];
     if (s.kind == KIND_FLUX) {
       outv[k] = vec2f(r.x * s.p1.z, r.y);
+    } else if (s.kind == KIND_ANEMO) {
+      outv[k] = r;
     } else if (r.y > 0.0) {
       outv[k] = vec2f(r.x / r.y, r.y);
     } else {

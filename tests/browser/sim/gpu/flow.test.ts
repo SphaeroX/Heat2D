@@ -13,7 +13,12 @@ import {
   stepFlow,
   uIndex,
 } from "../../../../src/sim/ref/flow";
-import { divergenceStats, flowProblemFromFields, kineticEnergy } from "../../../../src/sim/ref/flow-analysis";
+import {
+  divergenceStats,
+  flowProblemFromFields,
+  kineticEnergy,
+  openFlowProblem,
+} from "../../../../src/sim/ref/flow-analysis";
 import type { Side } from "../../../../src/sim/ref/problem";
 import { requireDevice } from "../../helpers/gpu";
 
@@ -197,5 +202,51 @@ describe("GPU-Strömung", () => {
     expect(c2.dt / clk.dt).toBeGreaterThan(20);
     gpu.destroy();
     slow.destroy();
+  });
+});
+
+describe("Darstellungsfelder (Task_15)", () => {
+  it("Wirbelstärke einer Festkörperrotation ist 2Ω, Betragsmaximum in der Uhr", async () => {
+    const nx = 32;
+    const ny = 24;
+    const L = 1;
+    const dx = L / nx;
+    const dy = (0.75 * L) / ny;
+    const wall: FlowSideBc = { type: "slip" };
+    const pr = openFlowProblem({ nx, ny, dx, dy }, 1, 0.01, {
+      west: wall,
+      east: wall,
+      south: wall,
+      north: wall,
+    });
+    const gpu = GpuFlowSolver.create(device, pr);
+    const Om = 0.7;
+    const u = new Float64Array((nx + 1) * ny);
+    const v = new Float64Array(nx * (ny + 1));
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i <= nx; i++) u[j * (nx + 1) + i] = -Om * ((j + 0.5) * dy - 0.375);
+    for (let j = 0; j <= ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = Om * ((i + 0.5) * dx - 0.5);
+    gpu.setState(u, v);
+    const enc = device.createCommandEncoder();
+    gpu.encodeField(enc, "vorticity");
+    device.queue.submit([enc.finish()]);
+    const clk = await gpu.readClock();
+    expect(clk.fieldMax).toBeCloseTo(2 * Om, 5);
+    const enc2 = device.createCommandEncoder();
+    gpu.encodeField(enc2, "speed");
+    device.queue.submit([enc2.finish()]);
+    const c2 = await gpu.readClock();
+    // Orakel: |u| der Zellmitten aus denselben Flächenwerten; die Gleitwände setzen die Normalkomponente am Rand auf 0
+    let want = 0;
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const uw = i === 0 ? 0 : (u[j * (nx + 1) + i] as number);
+        const ue = i + 1 === nx ? 0 : (u[j * (nx + 1) + i + 1] as number);
+        const vs = j === 0 ? 0 : (v[j * nx + i] as number);
+        const vn = j + 1 === ny ? 0 : (v[(j + 1) * nx + i] as number);
+        want = Math.max(want, Math.hypot(0.5 * (uw + ue), 0.5 * (vs + vn)));
+      }
+    expect(c2.fieldMax).toBeCloseTo(want, 5);
+    gpu.destroy();
   });
 });

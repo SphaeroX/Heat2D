@@ -248,15 +248,15 @@ function sensor(v: unknown, path: string, ids: Set<string>): Sensor {
   const kind = (v as Obj).kind;
   const base = ["id", "name", "kind", "x", "y"];
   let o: Obj;
-  if (kind === "thermometer") o = obj(v, path, base);
+  if (kind === "thermometer" || kind === "anemometer") o = obj(v, path, base);
   else if (kind === "heatFlux") o = obj(v, path, [...base, "length", "angle"]);
   else if (kind === "areaMean") o = obj(v, path, [...base, "width", "height"]);
-  else return fail(join(path, "kind"), 'muss "thermometer", "heatFlux" oder "areaMean" sein');
+  else return fail(join(path, "kind"), 'muss "thermometer", "heatFlux", "areaMean" oder "anemometer" sein');
   const id = str(o, "id", path, true);
   if (ids.has(id)) fail(join(path, "id"), `ID „${id}“ ist doppelt vergeben`);
   ids.add(id);
   const common = { id, name: str(o, "name", path), x: num(o, "x", path), y: num(o, "y", path) };
-  if (kind === "thermometer") return { ...common, kind };
+  if (kind === "thermometer" || kind === "anemometer") return { ...common, kind };
   if (kind === "heatFlux") {
     return { ...common, kind, length: num(o, "length", path, "positive"), angle: num(o, "angle", path) };
   }

@@ -9,8 +9,13 @@ export function sceneSensors(doc: Pick<SceneDocument, "sensors">): readonly Sens
   return doc.sensors ?? NO_SENSORS;
 }
 
-/** Kennbuchstabe der Sensor-ID je Typ: T Thermometer, Q Wärmestrom, M Bereichsmittel. */
-export const SENSOR_PREFIX: Record<SensorKind, string> = { thermometer: "T", heatFlux: "Q", areaMean: "M" };
+/** Kennbuchstabe der Sensor-ID je Typ: T Thermometer, Q Wärmestrom, M Bereichsmittel, U Anemometer. */
+export const SENSOR_PREFIX: Record<SensorKind, string> = {
+  thermometer: "T",
+  heatFlux: "Q",
+  areaMean: "M",
+  anemometer: "U",
+};
 
 /** Kleinste freie ID des Typs (T1, T2, …), eindeutig gegen Sensoren und Formen. */
 export function nextSensorId(doc: SceneDocument, kind: SensorKind): string {
@@ -20,9 +25,11 @@ export function nextSensorId(doc: SceneDocument, kind: SensorKind): string {
   return `${SENSOR_PREFIX[kind]}${n}`;
 }
 
-/** Gemessene Größe eines Sensors (Temperatur in K oder Leistung je Meter Tiefe in W/m). */
-export function sensorQuantity(kind: SensorKind): "temperature" | "power" {
-  return kind === "heatFlux" ? "power" : "temperature";
+/** Gemessene Größe eines Sensors (Temperatur in K, Leistung je Meter Tiefe in W/m, Geschwindigkeit in m/s). */
+export function sensorQuantity(kind: SensorKind): "temperature" | "power" | "velocity" {
+  if (kind === "heatFlux") return "power";
+  if (kind === "anemometer") return "velocity";
+  return "temperature";
 }
 
 /** Felder, die nur Anzeige bzw. Messung betreffen und die Rechnung nicht verändern. */

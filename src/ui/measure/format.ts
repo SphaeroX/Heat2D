@@ -19,15 +19,24 @@ export function powerDigits(v: number): number {
   return Math.max(0, Math.min(3, 2 - Math.floor(Math.log10(a))));
 }
 
-/** Wert eines Sensors (SI: K bzw. W/m) als Text mit Einheit; „–“ ohne Wert. */
+/** Wert eines Sensors (SI: K, W/m bzw. m/s) als Text mit Einheit; „–“ ohne Wert. Anemometer mit Richtung. */
 export function formatSensorValue(
   kind: SensorKind,
   si: number,
   u: MeasureUnits,
   locale: NumberLocale,
+  direction?: number,
 ): string {
   if (!Number.isFinite(si)) return "–";
-  if (sensorQuantity(kind) === "temperature") {
+  const q = sensorQuantity(kind);
+  if (q === "velocity") {
+    const digits = si >= 1 ? 2 : si >= 0.1 ? 3 : 4;
+    const v = `${formatNumberLocale(si, locale, digits)}${NBSP}m/s`;
+    if (direction === undefined || !Number.isFinite(direction) || si === 0) return v;
+    const deg = Math.round(((direction * 180) / Math.PI + 360) % 360);
+    return `${v} · ${formatNumberLocale(deg, locale, 0)}°`;
+  }
+  if (q === "temperature") {
     return `${formatNumberLocale(toUnit(si, "temperature", u.temperature), locale, 1)}${NBSP}${u.temperature}`;
   }
   return formatPower(si, u, locale);

@@ -8,7 +8,7 @@ import Icon from "./Icon.svelte";
 import Logo from "./Logo.svelte";
 import MenuButton, { type MenuEntry } from "./MenuButton.svelte";
 import SteadyButton from "./SteadyButton.svelte";
-import TimeControls from "./TimeControls.svelte";
+import TimeControls, { type Timing } from "./TimeControls.svelte";
 
 let {
   t,
@@ -20,6 +20,7 @@ let {
   steadyBlocked = null,
   simTime = 0,
   realtimeFactor = Number.NaN,
+  timing = undefined,
   onToggleTheme,
   onToggleLocale,
   onTogglePlay,
@@ -50,6 +51,8 @@ let {
   steadyBlocked?: string | null;
   simTime?: number;
   realtimeFactor?: number;
+  /** Zeitraffer und Zeit-Betriebsart (Task_15) */
+  timing?: Timing | undefined;
   onToggleTheme: () => void;
   onToggleLocale: () => void;
   onTogglePlay: () => void;
@@ -140,7 +143,7 @@ const moreEntries = $derived<MenuEntry[]>([
   </div>
   <span class="ed-spacer"></span>
   {#if layout !== "tablet-p"}
-    <TimeControls {t} {locale} {running} {ready} {simTime} {realtimeFactor} {onTogglePlay} {onReset} {onStep} />
+    <TimeControls {t} {locale} {running} {ready} {simTime} {realtimeFactor} {timing} {onTogglePlay} {onReset} {onStep} />
     <SteadyButton {t} {locale} {ready} blockedReason={steadyBlocked} {steady} {onSteady} />
     <span class="ed-spacer"></span>
   {/if}

@@ -14,7 +14,7 @@ const PER_GROUP = 2 * WG1;
 const NODE_FLOATS = 12;
 const CLOCK_FLOATS = 8;
 /** Plätze in CLK (siehe flow.wgsl) */
-const C = { dt: 0, thi: 1, tlo: 2, rate: 3, status: 4, steps: 5 } as const;
+const C = { dt: 0, thi: 1, tlo: 2, rate: 3, status: 4, steps: 5, fmax: 7 } as const;
 const C_PART = 16;
 
 /** Druckzuwachs-Toleranz (Energienorm, relativ) und Iterationsbudget je Teilschritt. */
@@ -49,7 +49,12 @@ export interface FlowClock {
   steps: number;
   /** NaN/Inf im Feld erkannt: Simulation angehalten */
   failed: boolean;
+  /** größter Betrag des zuletzt berechneten Darstellungsfelds (|u| in m/s bzw. |ω| in 1/s), 0 ohne */
+  fieldMax: number;
 }
+
+/** Darstellungsfeld der Strömung (Task_13/15) */
+export type FlowDisplayField = "speed" | "vorticity";
 
 type Pipe =
   | "cfl_partial"
@@ -65,7 +70,10 @@ type Pipe =
   | "mean_final"
   | "sub_b"
   | "sub_x"
-  | "speed";
+  | "speed"
+  | "vorticity"
+  | "fmax_partial"
+  | "fmax_final";
 
 /** Benutzte Bindungen je Einstiegspunkt (auto-Layout, flow.wgsl) */
 const USES: Record<Pipe, number[]> = {
@@ -83,6 +91,9 @@ const USES: Record<Pipe, number[]> = {
   sub_b: [7, 8, 10],
   sub_x: [7, 8, 10],
   speed: [0, 1, 9],
+  vorticity: [0, 1, 9],
+  fmax_partial: [7, 9],
+  fmax_final: [7],
 };
 
 function packNodes(
@@ -389,8 +400,18 @@ export class GpuFlowSolver {
 
   /** Geschwindigkeitsbetrag in den Zellmitten berechnen (für `speedSource`). */
   encodeSpeed(encoder: GPUCommandEncoder): void {
-    const pass = encoder.beginComputePass({ label: "flow-speed" });
-    this.disp(pass, "speed", Math.ceil(this.nx / WG2), Math.ceil(this.ny / WG2));
+    this.encodeField(encoder, "speed");
+  }
+
+  /**
+   * Darstellungsfeld in die Zellmitten (`speedSource`): |u| (m/s) oder Wirbelstärke ω (1/s), samt
+   * Betragsmaximum in der Uhr (`FlowClock.fieldMax`, Task_15).
+   */
+  encodeField(encoder: GPUCommandEncoder, field: FlowDisplayField): void {
+    const pass = encoder.beginComputePass({ label: `flow-${field}` });
+    this.disp(pass, field, Math.ceil(this.nx / WG2), Math.ceil(this.ny / WG2));
+    this.disp(pass, "fmax_partial", this.nGroups);
+    this.disp(pass, "fmax_final", 1);
     pass.end();
   }
 
@@ -412,6 +433,7 @@ export class GpuFlowSolver {
       maxRate: d[o + C.rate] as number,
       steps: d[o + C.steps] as number,
       failed: (d[o + C.status] as number) !== 0,
+      fieldMax: d[o + C.fmax] as number,
     };
   }
 

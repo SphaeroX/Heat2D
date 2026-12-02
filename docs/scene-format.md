@@ -108,7 +108,7 @@ Sensoren messen nur, sie verändern die Rechnung nicht (Ändern eines Sensors ra
 |---|---|---|
 | `id` | string | nicht leer, eindeutig **gemeinsam mit den Form-IDs**, stabil; die App vergibt `T1…` (Thermometer), `Q1…` (Wärmestrom), `M1…` (Bereichsmittel) |
 | `name` | string | Anzeigename |
-| `kind` | string | `"thermometer"`, `"heatFlux"` oder `"areaMean"` |
+| `kind` | string | `"thermometer"`, `"heatFlux"`, `"areaMean"` oder `"anemometer"` (Task_15: Geschwindigkeitsbetrag in m/s am Punkt, Richtung als Zusatzwert; ID-Präfix U; ohne Strömung 0) |
 | `x`, `y` | Zahl | m; Punkt (Thermometer) bzw. Mittelpunkt (Linie, Rechteck); darf außerhalb des Gebiets liegen |
 | `length`, `angle` | Zahl | nur `heatFlux`: Linienlänge m (> 0) und Richtung der Normalen in rad (endlich). Gemessen wird die Leistung je Meter Tiefe (W/m) durch die Linie, positiv in Richtung `(cos angle, sin angle)`; `angle = 0` = senkrechte Linie, Fluss nach +x |
 | `width`, `height` | Zahl | nur `areaMean`: achsparalleles Rechteck um (x, y), m (> 0); gemessen wird das flächengewichtete Mittel der Temperatur |

@@ -85,6 +85,7 @@ const SENSOR_KIND: Record<Sensor["kind"], { icon: IconName; key: MessageKey; hin
   thermometer: { icon: "thermo", key: "sensor.thermometer", hint: "inspector.thermoHint" },
   heatFlux: { icon: "flux", key: "sensor.heatFlux", hint: "inspector.normalHint" },
   areaMean: { icon: "area", key: "sensor.areaMean", hint: "inspector.areaHint" },
+  anemometer: { icon: "anemo", key: "sensor.anemometer", hint: "inspector.anemoHint" },
 };
 function sensorChange(changes: Record<string, number | string>, preview = false) {
   if (!selectedSensor) return;

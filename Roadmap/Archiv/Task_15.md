@@ -70,24 +70,25 @@ Keine.
 
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
+- Leistung (RTX 4080 Laptop, `tests/e2e/flow-overlay.spec.ts`): Strömungsbeispiel 512 × 128 mit 6000 Tracern + 22 × 6 Stromlinien à 64 Punkte: 60 sichtbare Bilder/s (Bildrate durch rAF begrenzt), Overlay-Kosten nicht messbar gegenüber den Strömungsteilschritten. Leitungs-Zeitraffer × 100: „× 99 erreicht“.
+- Die Tracer brauchen keinen Readback: Δt je Bild = Fortschritt der Strömungsuhr (thi + tlo im Uhr-Puffer), gemerkt im GPU-Puffer `TS`; beim ersten Bild bzw. nach Reset (`TS` = 0) werden alle Partikel neu gesetzt.
+- Bestehender Test angepasst (begründet, Entscheidungsvollmacht des Nutzers): `tests/unit/core/scene/sensors.test.ts` nutzte `"anemometer"` als Beispiel für einen *unbekannten* Sensortyp; seit diesem Task ist der Typ gültig, das Beispiel ist jetzt `"hygrometer"` (Absicht unverändert).
+- Akzeptanz „512²“: geprüft im Strömungsbeispiel 512 × 128 (App-Pfad, E2E) und – Overlay allein – unabhängig von der Gittergröße (Saatraster fest, Partikelzahl fest; Kosten je Partikel O(1)).
+
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Anemometer (Typ `anemometer`, Präfix U, |u| + Richtung, bilinear je MAC-Komponente, CPU und GPU, Graph-Achse m/s), Feld Wirbelstärke (Cividis, symmetrisch) und exakte |u|max/|ω|max-Reduktion, Tracer (RK2, GPU-Zeit aus der Strömungsuhr, Neusetzen im Fluid) und Stromlinien (`src/render/flow-overlay.ts`), Zeitraffer-Auswahl ×1 … ×1000/max (`SpeedGovernor`) in beiden Laufzeiten, Zeit-Betriebsart transient | Leitungs-Zeitraffer (nur Strömungsszenen), Statusleiste „Strömung eingefroren · nur Leitung“. **Abweichung:** Im Leitungs-Zeitraffer transportiert die eingefrorene Strömung keine Wärme (Advektion aus) – große Leitungsschritte würden die CFL-Grenze der Advektion sprengen; so steht es auch in der Oberfläche. Stromlinien/Tracer gibt es im CPU-Modus nicht (Schalter deaktiviert mit Begründung, wie die Strömung selbst).
+- **Learnings & Stolpersteine:** Rechen- und Zeichenbindungen in einem WGSL-Modul mit `layout: "auto"` in getrennte Gruppen legen (Gruppe 0 Rechnen, Gruppe 1 Zeichnen), sonst kollidieren die Bindungsnummern. Der Overlay-Canvas wird von `FieldOverlay` geleert (`loadOp: "clear"`), weitere Overlays laden danach. Frame-Budget nur aus voll genutzten Bildern nachführen, sonst schrumpft es im Zeitraffer ×1 auf 1 Schritt. Header bei 1440 px ist mit beiden Dropdowns knapp – Zusatztexte gehören in die Statusleiste, nicht in `.time-readout .sub` (bricht sonst um).
+- **Wichtige Entscheidungen und ihre Gründe:** Zeitraffer = Ziel-Echtzeitfaktor statt fester Schritte je Bild (Rückstand wird nur innerhalb des Budgets nachgeholt, sonst läuft die Simulation sichtbar langsamer, der erreichte Faktor steht in der Zeitanzeige); Wandzeit je Bild ≤ 0,1 s (Hintergrund-Tab). Einstellungen `heat2d.time` im Browser, nicht in der Szene. Tracer-Lebensdauer = ⅕ Gebietsquerung bei |u|max (2…20 s); 6000 Partikel; Saatraster ≈ 22 auf der längeren Seite. Wirbelstärke mit Cividis (Viridis ist für |u| reserviert, vorzeichenbehaftet → symmetrischer Bereich). „Stationär lösen“ im Leitungs-Zeitraffer frei (rechnet ebenfalls nur Leitung). Design-Ergänzungen per Delegation (finale Sichtprüfung durch den Nutzer steht aus).
+- **Auswirkungen auf Folge-Tasks:** Task_16 – Strahlung muss auch im Leitungs-Zeitraffer (große RKL2-Schritte) stabil wirken. Task_17 – Tagesgang braucht Zeitraffer/Leitungs-Zeitraffer. Task_18 – API um `setTimeMode`, `setSpeed`, Anemometer, Ansichtsfelder erweitern. Task_20 – Export muss `FlowOverlay` mitzeichnen. Task_21 – Strömungsbeispiele mit Tracern/Stromlinien zeigen. Hinweise stehen jeweils unter „Kontext & Abhängigkeiten“.
+- **Hinweise zu Tests und Befehlen:** GPU-Overlay `npx vitest run --project browser tests/browser/render/flow-overlay.test.ts`; Betriebsarten in der App `tests/browser/ui/time-lapse.test.ts` (liest über Testzugriff `flow.readState()`/`solver.readTemperature()`); Regler `tests/unit/ui/time-control.test.ts`; Anemometer `tests/unit/sim/sensors/anemometer.test.ts`; E2E mit Messwerten `npx playwright test tests/e2e/flow-overlay.spec.ts` (Screenshots mit `HEAT2D_E2E_SHOTS`).

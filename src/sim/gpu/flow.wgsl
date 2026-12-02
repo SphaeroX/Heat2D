@@ -25,6 +25,8 @@ const C_RATE: u32 = 3u;
 const C_STATUS: u32 = 4u;
 const C_STEPS: u32 = 5u;
 const C_MEAN: u32 = 6u;
+/// größter Betrag des zuletzt berechneten Darstellungsfelds (|u| bzw. |ω|, Task_15)
+const C_FMAX: u32 = 7u;
 const C_PART: u32 = 16u;
 
 struct Prm {
@@ -704,6 +706,85 @@ fn sub_x(@builtin(global_invocation_id) gid: vec3u) {
 
 // ---------------------------------------------------------------------------------------------
 // Darstellung: Geschwindigkeitsbetrag in den Zellmitten
+
+fn vorticity_at(i: u32, j: u32) -> f32 {
+  // Zellmittelpunkt-Geschwindigkeiten der Nachbarn, zentrale Differenzen (einseitig am Rand)
+  let nx = prm.nx;
+  let ny = prm.ny;
+  let il = select(i - 1u, i, i == 0u);
+  let ir = min(i + 1u, nx - 1u);
+  let jb = select(j - 1u, j, j == 0u);
+  let jt = min(j + 1u, ny - 1u);
+  let vl = 0.5 * (V[vi(il, j)] + V[vi(il, j) + nx]);
+  let vr = 0.5 * (V[vi(ir, j)] + V[vi(ir, j) + nx]);
+  let ub = 0.5 * (U[ui(i, jb)] + U[ui(i, jb) + 1u]);
+  let ut = 0.5 * (U[ui(i, jt)] + U[ui(i, jt) + 1u]);
+  let ddx = f32(ir - il) * prm.dx;
+  let ddy = f32(jt - jb) * prm.dy;
+  var w = 0.0;
+  if (ddx > 0.0) {
+    w = w + (vr - vl) / ddx;
+  }
+  if (ddy > 0.0) {
+    w = w - (ut - ub) / ddy;
+  }
+  return w;
+}
+
+/// Wirbelstärke ω = ∂v/∂x − ∂u/∂y in den Zellmitten (Darstellungsfeld, Task_15), in SPD
+@compute @workgroup_size(WG2, WG2)
+fn vorticity(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  let j = gid.y;
+  if (i >= prm.nx || j >= prm.ny) {
+    return;
+  }
+  SPD[j * prm.nx + i] = vorticity_at(i, j);
+}
+
+/// Betragsmaximum des Darstellungsfelds SPD: Teilmaxima je Arbeitsgruppe
+@compute @workgroup_size(WG1)
+fn fmax_partial(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u) {
+  let base = wg.x * (2u * WG1);
+  var a = 0.0;
+  var b = 0.0;
+  if (base + t < n_cells()) {
+    a = abs(SPD[base + t]);
+  }
+  if (base + t + WG1 < n_cells()) {
+    b = abs(SPD[base + t + WG1]);
+  }
+  sh[t] = max(a, b);
+  workgroupBarrier();
+  for (var s = WG1 / 2u; s > 0u; s = s >> 1u) {
+    if (t < s) {
+      sh[t] = max(sh[t], sh[t + s]);
+    }
+    workgroupBarrier();
+  }
+  if (t == 0u) {
+    CLK[C_PART + wg.x] = sh[0];
+  }
+}
+
+@compute @workgroup_size(WG1)
+fn fmax_final(@builtin(local_invocation_index) t: u32) {
+  var acc = 0.0;
+  for (var k = t; k < prm.groups; k = k + WG1) {
+    acc = max(acc, CLK[C_PART + k]);
+  }
+  sh[t] = acc;
+  workgroupBarrier();
+  for (var s = WG1 / 2u; s > 0u; s = s >> 1u) {
+    if (t < s) {
+      sh[t] = max(sh[t], sh[t + s]);
+    }
+    workgroupBarrier();
+  }
+  if (t == 0u) {
+    CLK[C_FMAX] = sh[0];
+  }
+}
 
 @compute @workgroup_size(WG2, WG2)
 fn speed(@builtin(global_invocation_id) gid: vec3u) {

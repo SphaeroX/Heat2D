@@ -33,10 +33,11 @@ export const TOOLS: readonly Tool[] = [
   "thermometer",
   "heatFlux",
   "areaMean",
+  "anemometer",
   "hand",
   "zoom",
 ];
-export const SENSOR_TOOLS: readonly SensorKind[] = ["thermometer", "heatFlux", "areaMean"];
+export const SENSOR_TOOLS: readonly SensorKind[] = ["thermometer", "heatFlux", "areaMean", "anemometer"];
 export const isSensorTool = (t: Tool): t is SensorKind => (SENSOR_TOOLS as readonly string[]).includes(t);
 
 export interface PointerInput {
@@ -218,6 +219,7 @@ export class EditorController {
       case "thermometer":
       case "heatFlux":
       case "areaMean":
+      case "anemometer":
         return "crosshair";
       case "select": {
         if (this.sensorAt(p)) return "move";
@@ -282,6 +284,7 @@ export class EditorController {
       case "thermometer":
       case "heatFlux":
       case "areaMean":
+      case "anemometer":
         this.gesture = { kind: "pending", start, target: "sensor" };
         return;
       case "select": {
@@ -723,7 +726,7 @@ export class EditorController {
   private placeSensor(kind: SensorKind, at: Point): void {
     const px = 1 / this.host.view().scale;
     const geo: SensorGeometry =
-      kind === "thermometer"
+      kind === "thermometer" || kind === "anemometer"
         ? { kind, x: at[0], y: at[1] }
         : kind === "heatFlux"
           ? { kind, x: at[0], y: at[1], length: SENSOR_DEFAULT_PX.heatFlux * px, angle: 0 }

@@ -20,7 +20,10 @@ const num = (v: number) => (Number.isFinite(v) ? String(Number(v.toPrecision(10)
 
 export function sensorCsv(log: SensorLog, sensors: readonly Sensor[], units: CsvUnits): string {
   const cols = sensors.filter((s) => log.column(s.id) !== null);
-  const unitOf = (s: Sensor) => (sensorQuantity(s.kind) === "power" ? units.power : units.temperature);
+  const unitOf = (s: Sensor) => {
+    const q = sensorQuantity(s.kind);
+    return q === "power" ? units.power : q === "velocity" ? "m/s" : units.temperature;
+  };
   const head = ["t (s)", ...cols.map((s) => `${s.id} ${s.name} (${unitOf(s)})`)].map(quote).join(",");
   const t = log.times();
   const data = cols.map((s) => log.column(s.id) as Float64Array);

@@ -1,6 +1,6 @@
-# Heat2D – Kurzanleitung (Leitungs-MVP)
+# Heat2D – Kurzanleitung
 
-> Stand: 2026-12-02, Meilenstein **Leitungs-MVP** (Task_12). Heat2D simuliert derzeit **Wärmeleitung** in festen Körpern. Strömung (Konvektion) und Wärmestrahlung folgen in späteren Versionen.
+> Stand: 2026-12-02, nach Task_15. Heat2D simuliert **Wärmeleitung** in festen Körpern und **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU). Wärmestrahlung folgt in einer späteren Version.
 
 ## Starten
 
@@ -41,12 +41,15 @@
 
 **Bedienung**: Maus, Stift und Touch (Tablet quer und hoch), Deutsch und Englisch, dunkles und helles Theme.
 
-## Strömung (Vorschau, seit Task_13)
+## Strömung und Konvektion (seit Task_13/14/15)
 
 - **Datei → „Beispiel: Kanal mit Hindernis“** lädt eine Luftströmung (0,05 m/s Einlass links, Auslass rechts) um einen Zylinder und ein schräges Blech. Über „Feld: Geschwindigkeit“ in der Ansicht-Leiste wird der Geschwindigkeitsbetrag (m/s, Viridis) gezeigt; hinter dem Zylinder lösen sich periodisch Wirbel ab.
 - Der Strömungslöser (inkompressibel, Projektionsverfahren auf versetztem Gitter, zweite Ordnung) ist gegen Referenzfälle geprüft: deckelgetriebener Hohlraum Re = 1000 (0,6 % von Botella & Peyret) und DFG-Zylinder Re = 100 (Strouhal-Zahl 0,6 %, größter Widerstandsbeiwert 2,1 % von der Referenz).
 - Die Statusleiste zeigt den Strömungszeitschritt (CFL-gesteuert) und die Teilschritte je Bild; reicht die Rechenzeit nicht, läuft die Strömung langsamer, nie ungenauer. Bei numerischem Versagen (NaN) hält sie an und meldet das – „Reset“ startet neu.
-- **Noch nicht:** Wärmetransport durch die Strömung und Auftrieb (Konvektion, folgt), Stromlinien/Partikel und Anemometer (folgen), Einstellen der Strömungsränder in der Oberfläche (nur über die Szenendatei, Format: `docs/scene-format.md`). Im CPU-Modus gibt es keine Strömung.
+- Seit Task_14 transportiert die Strömung Wärme und Auftrieb treibt sie an (Konvektion); Strömungsränder, Ventilatoren und Kennzahlen (Ra, Re, Pr, Nu, Regime) lassen sich in der Oberfläche einstellen bzw. ablesen. Im CPU-Modus gibt es keine Strömung.
+- **Sichtbar machen (Task_15):** Schalter **Tracer** (Partikel treiben mit der Strömung) und **Stromlinien** in der Ansicht-Leiste; Feld **Wirbelstärke** (ω in 1/s, Cividis, Drehsinn positiv gegen den Uhrzeigersinn) neben Temperatur und Geschwindigkeit. Sensor **Anemometer** (S mehrfach drücken) misst Geschwindigkeitsbetrag und Richtung, auch im Graphen (m/s).
+- **Zeitraffer:** Dropdown neben der Zeitanzeige – × 1, × 10, × 100, × 1000 simulierte Sekunden je Sekunde oder „max“ (so schnell es geht); der erreichte Faktor steht unter der Zeit.
+- **Zeit-Betriebsarten** (nur mit Strömung): **Transient** – Strömung und Temperatur mit gemeinsamer Uhr. **Leitungs-Zeitraffer** – die Strömung wird angehalten (ihr Feld bleibt stehen und transportiert keine Wärme), die Temperatur läuft nur mit Wärmeleitung und großen Schritten; gedacht für langsame Wände (z. B. Stunden einer Betonwand). Die Statusleiste zeigt dann „Strömung eingefroren · nur Leitung“. **Stationär** – Knopf „Stationär lösen“ (nur Leitung, ohne Uhr).
 
 ## Wie belastbar sind die Zahlen?
 
@@ -57,7 +60,7 @@
 
 ## Grenzen des MVP
 
-- Wärme nur durch **Leitung**: Strömung läuft (siehe oben), transportiert aber noch keine Wärme (Luft wirkt für die Temperatur als ruhender Leiter); keine Wärmestrahlung, keine Sonne/Thermostate – folgen in späteren Versionen.
+- Keine Wärmestrahlung, keine Sonne/Thermostate – folgen in späteren Versionen. Im Leitungs-Zeitraffer transportiert die (eingefrorene) Strömung keine Wärme.
 - Keine Phasenwechsel, keine temperaturabhängigen Stoffwerte, keine Achsensymmetrie, keine bauphysikalischen Kennwerte (Ψ, U, f_Rsi) als Auswertung.
 - Noch nicht vorhanden: Skriptkonsole/Kommando-API, MCP-Server für KI-Modelle, Teilen per Link, Einbetten, PNG/Video-Export, Beispiel- und Validierungsgalerie, installierbare App bzw. Windows-Paket.
 - Die simulierte Zeit und das Temperaturfeld werden nicht in der Szenendatei gespeichert (nur die Szene selbst).

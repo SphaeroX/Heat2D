@@ -26,6 +26,7 @@ let {
   orientation = "v",
   height = undefined,
   speed = null,
+  flowKind = "speed",
   onToggleFixed,
 }: {
   t: Translate;
@@ -42,13 +43,20 @@ let {
   height?: number | undefined;
   /** Geschwindigkeitsbetrag statt Temperatur (Task_13): Bereich in m/s, immer automatisch */
   speed?: ColorRange | null;
+  /** Größe des Strömungsfelds (Task_15): Geschwindigkeitsbetrag oder Wirbelstärke */
+  flowKind?: "speed" | "vorticity";
   onToggleFixed: () => void;
 } = $props();
 
 const tempModel = $derived(legendModel({ range, unit, locale, isoStep }));
 const model = $derived(
   speed
-    ? { unit: "m/s", ticks: speedLegendModel(speed, locale).ticks, isoMarks: [], isoLabel: null }
+    ? {
+        unit: flowKind === "vorticity" ? "1/s" : "m/s",
+        ticks: speedLegendModel(speed, locale).ticks,
+        isoMarks: [],
+        isoLabel: null,
+      }
     : tempModel,
 );
 const ramp = $derived(colormapGradient(colormap, orientation === "v" ? "to top" : "to right"));
@@ -62,8 +70,8 @@ const ARROW_LEN = 24;
   style:height={height !== undefined ? `${height}px` : undefined}
   data-testid="legend"
 >
-  <div class="legend-title" data-quantity={speed ? "speed" : "temperature"}>
-    {speed ? t("legend.speed") : "T"} <span class="u">{model.unit}</span>
+  <div class="legend-title" data-quantity={speed ? flowKind : "temperature"}>
+    {speed ? t(flowKind === "vorticity" ? "legend.vorticity" : "legend.speed") : "T"} <span class="u">{model.unit}</span>
     {#if speed}
       <span class="range-lock" title={t("legend.rangeAutoTitle")}>{t("legend.rangeAuto")}</span>
     {:else}

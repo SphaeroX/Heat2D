@@ -49,7 +49,7 @@ describe("Sensoren im Dokument", () => {
     expect(bad([{ ...flux, length: 0 }])).toThrow(/scene\.sensors\[0\]\.length: muss eine Zahl > 0/);
     expect(bad([{ ...area, height: -1 }])).toThrow(/scene\.sensors\[0\]\.height/);
     expect(bad([{ ...thermo, x: Number.NaN }])).toThrow(/scene\.sensors\[0\]\.x: muss eine endliche Zahl/);
-    expect(bad([{ ...thermo, kind: "anemometer" }])).toThrow(/scene\.sensors\[0\]\.kind/);
+    expect(bad([{ ...thermo, kind: "hygrometer" }])).toThrow(/scene\.sensors\[0\]\.kind/);
     expect(bad([thermo, { ...area, id: "T1" }])).toThrow(/scene\.sensors\[1\]\.id: ID „T1“ ist doppelt/);
     // gemeinsamer ID-Raum mit Formen (Kommando-API, Task_18)
     expect(bad([{ ...thermo, id: "s1" }])).toThrow(/doppelt/);

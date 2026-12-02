@@ -14,8 +14,8 @@ import {
   type TempUnit,
 } from "../render/scale";
 
-/** Dargestelltes Feld: Temperatur oder Geschwindigkeitsbetrag (Task_13, nur in Strömungsszenen). */
-export type ViewField = "temperature" | "speed";
+/** Dargestelltes Feld: Temperatur, Geschwindigkeitsbetrag (Task_13) oder Wirbelstärke (Task_15); die beiden letzten nur in Strömungsszenen. */
+export type ViewField = "temperature" | "speed" | "vorticity";
 
 export interface ViewSettings {
   field: ViewField;
@@ -29,6 +29,10 @@ export interface ViewSettings {
   /** Isothermen-Abstand in K oder automatisch */
   isoStep: "auto" | number;
   arrowMode: ArrowMode;
+  /** Tracer-Partikel (Task_15, nur in Strömungsszenen) */
+  tracers: boolean;
+  /** Stromlinien (Task_15, nur in Strömungsszenen) */
+  streamlines: boolean;
 }
 
 export const VIEW_SETTINGS_STORAGE_KEY = "heat2d.view";
@@ -44,6 +48,8 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   fixedMax: 343.15,
   isoStep: "auto",
   arrowMode: "log",
+  tracers: false,
+  streamlines: false,
 };
 
 export function parseViewSettings(text: string | null | undefined): ViewSettings {
@@ -55,7 +61,7 @@ export function parseViewSettings(text: string | null | undefined): ViewSettings
     return d;
   }
   if (!o || typeof o !== "object") return d;
-  if (o.field === "temperature" || o.field === "speed") d.field = o.field;
+  if (o.field === "temperature" || o.field === "speed" || o.field === "vorticity") d.field = o.field;
   if (isColormapName(o.colormap)) d.colormap = o.colormap;
   if (typeof o.isotherms === "boolean") d.isotherms = o.isotherms;
   if (typeof o.arrows === "boolean") d.arrows = o.arrows;
@@ -75,6 +81,8 @@ export function parseViewSettings(text: string | null | undefined): ViewSettings
   if (typeof o.isoStep === "number" && (ISO_STEP_OPTIONS as readonly number[]).includes(o.isoStep))
     d.isoStep = o.isoStep;
   if (o.arrowMode === "linear" || o.arrowMode === "log") d.arrowMode = o.arrowMode;
+  if (typeof o.tracers === "boolean") d.tracers = o.tracers;
+  if (typeof o.streamlines === "boolean") d.streamlines = o.streamlines;
   return d;
 }
 
@@ -89,10 +97,14 @@ export interface FieldStats {
   qMax: number;
 }
 
-/** Feldstatistik der Strömung (Task_13): obere Schranke von |u| in m/s (NaN ohne Messung). */
+/** Feldstatistik der Strömung (Task_13/15): |u|max in m/s und |ω|max in 1/s (NaN ohne Messung). */
 export interface FlowFieldStats {
   maxSpeed: number;
+  maxVorticity?: number;
 }
+
+/** Farbskala der Wirbelstärke (vorzeichenbehaftet, symmetrischer Bereich): cividis, wahrnehmungslinear und farbfehlsichtigenfreundlich. */
+export const VORTICITY_COLORMAP: ColormapName = "cividis";
 
 /** Farbskala des Geschwindigkeitsbetrags (docs/design.md, Farbskalen: Geschwindigkeit = viridis). */
 export const SPEED_COLORMAP: ColormapName = "viridis";
@@ -111,6 +123,8 @@ export interface Visual {
   arrows: { mode: ArrowMode; qRef: number } | null;
   /** Feldstatistik anfordern */
   stats: boolean;
+  /** Strömungs-Overlays (Task_15); beide aus ohne Strömung */
+  flowOverlay: { tracers: boolean; streamlines: boolean };
 }
 
 /**
@@ -132,6 +146,21 @@ export function resolveVisual(
       : (auto ?? prevAuto ?? autoRange(tRefK, tRefK, unit) ?? { min: tRefK, max: tRefK + AUTO_MIN_SPAN });
   const stepK = s.isoStep === "auto" ? autoIsoStep(range.min, range.max) : s.isoStep;
   const qm = stats?.qMax ?? Number.NaN;
+  const flowOverlay = { tracers: !!flow && s.tracers, streamlines: !!flow && s.streamlines };
+  if (s.field === "vorticity" && flow) {
+    const m = flow.maxVorticity ?? Number.NaN;
+    const r = m > 0 ? niceUp(m) : 1;
+    return {
+      field: "vorticity",
+      speedRange: { min: -r, max: r },
+      colormap: VORTICITY_COLORMAP,
+      range,
+      isotherms: null,
+      arrows: null,
+      stats: false,
+      flowOverlay,
+    };
+  }
   if (s.field === "speed" && flow) {
     const m = flow.maxSpeed;
     return {
@@ -142,6 +171,7 @@ export function resolveVisual(
       isotherms: null,
       arrows: null,
       stats: false,
+      flowOverlay,
     };
   }
   return {
@@ -152,5 +182,6 @@ export function resolveVisual(
     isotherms: s.isotherms ? { stepK, offsetK: unit === "°C" ? 273.15 : 0 } : null,
     arrows: s.arrows ? { mode: s.arrowMode, qRef: qm > 0 ? niceUp(qm) : Number.NaN } : null,
     stats: s.rangeMode === "auto" || s.arrows,
+    flowOverlay,
   };
 }

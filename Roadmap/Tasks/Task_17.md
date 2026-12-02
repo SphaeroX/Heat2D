@@ -16,6 +16,7 @@ Eine Sonne als Parallelstrahl (Richtung aus Winkel oder Datum/Uhrzeit/Breitengra
 - **Aus Task_09 (Sensoren):** Thermostate verknüpfen eine Sensor-ID (`doc.sensors`). Sensorwerte kommen asynchron 0–1 Bilder nach der Auswertung (Readback-Ring, `SimRuntime`); ein Regler, der je Superschritt schalten soll, braucht die Auswertung auf der GPU (Sensorprogramm im selben Auftrag) oder muss die Verzögerung in simulierter Zeit (Schritte je Bild × τ) einrechnen. Stellgröße im Graph: `SensorLog` um eine Spalte erweitern.
 
 - **Aus Task_12 (CPU-Modus):** Im CPU-Modus kommen Sensorwerte mit jedem Bild aus dem Worker (Verzögerung ≈ 1 Bild); ein Regler, der im Löserschritt wirken soll, gehört in beide Rechenwerke (GPU-Kernel und `CpuEngine`).
+- **Aus Task_15 (Zeitraffer):** Ziel-Echtzeitfaktor ×1 … ×1000 oder „max“ (`SpeedSetting`, `Runtime.setSpeed`); Tagesgang der Sonne über Stunden braucht den Leitungs-Zeitraffer (`setTimeMode("conduction")`: Strömung eingefroren) oder „max“. Die simulierte Zeit ist `SimRuntime.simTime` (bei Kopplung die Strömungsuhr). Ein Thermostat muss in beiden Betriebsarten wirken (gekoppelte Stufen und `encodeSteps`).
 
 ## Umfang
 

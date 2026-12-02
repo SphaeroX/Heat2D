@@ -27,11 +27,13 @@ const SENSOR_ICON: Record<SensorKind, IconName> = {
   thermometer: "thermo",
   heatFlux: "flux",
   areaMean: "area",
+  anemometer: "anemo",
 };
 const SENSOR_KEY: Record<SensorKind, MessageKey> = {
   thermometer: "toolbar.sensor.thermometer",
   heatFlux: "toolbar.sensor.heatFlux",
   areaMean: "toolbar.sensor.areaMean",
+  anemometer: "toolbar.sensor.anemometer",
 };
 const groups: Entry[][] = [
   [
