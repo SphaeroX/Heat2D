@@ -1,0 +1,207 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²"
+  },
+  "scene": {
+    "name": "ISO 10211 Fall 2 – Wärmebrücke",
+    "domain": {
+      "width": 0.5,
+      "height": 0.0475
+    },
+    "grid": {
+      "nx": 1000,
+      "ny": 95
+    },
+    "initialTemperature": 283.15,
+    "background": {
+      "material": "iso-daemmung"
+    },
+    "boundary": {
+      "west": {
+        "type": "adiabatic"
+      },
+      "east": {
+        "type": "adiabatic"
+      },
+      "south": {
+        "type": "robin",
+        "h": 9.090909090909092,
+        "Tinf": 293.15
+      },
+      "north": {
+        "type": "robin",
+        "h": 16.666666666666668,
+        "Tinf": 273.15
+      }
+    },
+    "materials": {
+      "iso-beton": {
+        "name": "ISO 10211 Beton",
+        "k": 1.15,
+        "rho": 2240,
+        "cp": 750,
+        "phase": "solid"
+      },
+      "iso-holz": {
+        "name": "ISO 10211 Holz",
+        "k": 0.12,
+        "rho": 500,
+        "cp": 1260,
+        "phase": "solid"
+      },
+      "iso-daemmung": {
+        "name": "ISO 10211 Dämmung",
+        "k": 0.029,
+        "rho": 200,
+        "cp": 350,
+        "phase": "solid"
+      },
+      "iso-aluminium": {
+        "name": "ISO 10211 Aluminium",
+        "k": 230,
+        "rho": 2700,
+        "cp": 897,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "beton",
+        "name": "Beton",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.5,
+          "height": 0.006
+        },
+        "transform": {
+          "x": 0.25,
+          "y": 0.0445,
+          "rotation": 0
+        },
+        "material": "iso-beton",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "holz",
+        "name": "Holz",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.015,
+          "height": 0.005
+        },
+        "transform": {
+          "x": 0.0075,
+          "y": 0.039,
+          "rotation": 0
+        },
+        "material": "iso-holz",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "aluminium",
+        "name": "Aluminium",
+        "geometry": {
+          "kind": "polygon",
+          "points": [
+            [0, 0],
+            [0.5, 0],
+            [0.5, 0.0015],
+            [0.0015, 0.0015],
+            [0.0015, 0.035],
+            [0.015, 0.035],
+            [0.015, 0.0365],
+            [0, 0.0365]
+          ]
+        },
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "rotation": 0
+        },
+        "material": "iso-aluminium",
+        "role": {
+          "kind": "none"
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "A",
+        "name": "Punkt A",
+        "kind": "thermometer",
+        "x": 0,
+        "y": 0.0475
+      },
+      {
+        "id": "B",
+        "name": "Punkt B",
+        "kind": "thermometer",
+        "x": 0.5,
+        "y": 0.0475
+      },
+      {
+        "id": "C",
+        "name": "Punkt C",
+        "kind": "thermometer",
+        "x": 0,
+        "y": 0.0415
+      },
+      {
+        "id": "D",
+        "name": "Punkt D",
+        "kind": "thermometer",
+        "x": 0.015,
+        "y": 0.0415
+      },
+      {
+        "id": "E",
+        "name": "Punkt E",
+        "kind": "thermometer",
+        "x": 0.5,
+        "y": 0.0415
+      },
+      {
+        "id": "F",
+        "name": "Punkt F",
+        "kind": "thermometer",
+        "x": 0,
+        "y": 0.0365
+      },
+      {
+        "id": "G",
+        "name": "Punkt G",
+        "kind": "thermometer",
+        "x": 0.015,
+        "y": 0.0365
+      },
+      {
+        "id": "H",
+        "name": "Punkt H",
+        "kind": "thermometer",
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "I",
+        "name": "Punkt I",
+        "kind": "thermometer",
+        "x": 0.5,
+        "y": 0
+      }
+    ]
+  }
+}

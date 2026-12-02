@@ -17,6 +17,8 @@ import {
 } from "../sim/balance";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
+import { type AccuracyMode, MODES } from "../sim/modes";
+import { SingularProblemError } from "../sim/ref/implicit";
 import { sensorCsv } from "../sim/sensors/csv";
 import { SensorLog } from "../sim/sensors/log";
 import FieldView from "./components/FieldView.svelte";
@@ -29,6 +31,7 @@ import type { MenuEntry } from "./components/MenuButton.svelte";
 import Select from "./components/Select.svelte";
 import SensorGraph from "./components/SensorGraph.svelte";
 import StatusBar from "./components/StatusBar.svelte";
+import SteadyButton from "./components/SteadyButton.svelte";
 import Switch from "./components/Switch.svelte";
 import TimeControls from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
@@ -50,10 +53,11 @@ import { shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
 import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
 import { type GpuState, gpuMessage } from "./gpu-state";
-import { formatInteger, formatNumber, formatQuantity } from "./i18n/format";
+import { formatInteger, formatNumber, formatQuantity, formatScientific } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
 import { formatPercent, formatSensorValue, type MeasureUnits } from "./measure/format";
 import { seriesColor } from "./measure/graph";
+import { loadMode, saveMode } from "./mode-setting";
 import { openSceneFile, saveSceneFile, sceneFileName } from "./scene-file";
 import { type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
@@ -140,6 +144,13 @@ function updateView(p: Partial<ViewSettings>) {
   viewSettings = { ...viewSettings, ...p };
   write(VIEW_SETTINGS_STORAGE_KEY, serializeViewSettings(viewSettings));
 }
+/** Genauigkeitsmodus Interaktiv/Genau (Task_11) – Einstellung, nicht Teil der Szene */
+let mode = $state<AccuracyMode>(untrack(() => loadMode(storage)));
+function setMode(m: AccuracyMode) {
+  mode = m;
+  saveMode(storage, m);
+  runtime?.setMode(m);
+}
 let optionsOpen = $state(false);
 let optsAnchor = $state<HTMLElement | null>(null);
 /** offener Materialbibliothek-Dialog und sein Ziel (Teil oder Hintergrund) */
@@ -193,6 +204,9 @@ let stats = $state<RuntimeStats>({
   sensorLagFrames: Number.NaN,
   logRevision: 0,
   field: null,
+  mode: "interactive",
+  solver: null,
+  steady: null,
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let overlayCanvas = $state<HTMLCanvasElement | null>(null);
@@ -402,7 +416,7 @@ $effect(() => {
   if (g.kind !== "ok" || !cv || !nav?.gpu) return;
   const format = nav.gpu.getPreferredCanvasFormat();
   const oc = overlayCanvas;
-  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running, overlayCanvas: oc, visual }));
+  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running, overlayCanvas: oc, visual, mode }));
   const rt = new SimRuntime(g, cv, format, opts, (s) => {
     stats = s;
   });
@@ -513,6 +527,47 @@ function newScene() {
 function togglePlay() {
   running = !running;
   runtime?.setRunning(running);
+}
+
+/** Ergebnis von „stationär lösen“ als Toast (Task_11) */
+let steadyToast = $state<{ level: "ok" | "error"; title: string; text: string } | null>(null);
+let steadyToastTimer: ReturnType<typeof setTimeout> | undefined;
+function showSteadyToast(v: { level: "ok" | "error"; title: string; text: string }) {
+  steadyToast = v;
+  clearTimeout(steadyToastTimer);
+  if (v.level === "ok") steadyToastTimer = setTimeout(() => (steadyToast = null), 6000);
+}
+/** „Stationär lösen“ starten bzw. (läuft schon) abbrechen. */
+async function steady() {
+  const rt = runtime;
+  if (!rt || !ready) return;
+  if (rt.steadyRunning) {
+    rt.cancelSteady();
+    return;
+  }
+  steadyToast = null;
+  try {
+    const r = await rt.solveSteady();
+    if (!r || r.cancelled) return;
+    const eta = formatScientific(r.eta, locale);
+    const n = formatInteger(r.iterations, locale);
+    if (r.converged) {
+      showSteadyToast({
+        level: "ok",
+        title: t("steady.done"),
+        text: t("steady.doneText", { eta, n, ms: formatInteger(r.ms, locale) }),
+      });
+    } else {
+      showSteadyToast({
+        level: "error",
+        title: t("steady.failed"),
+        text: t("steady.notConverged", { eta, n }),
+      });
+    }
+  } catch (e) {
+    if (!(e instanceof SingularProblemError)) throw e;
+    showSteadyToast({ level: "error", title: t("steady.failed"), text: t("steady.singular") });
+  }
 }
 
 // Bearbeiten: Löschen, Kopieren/Einfügen, Duplizieren, Verschieben per Pfeiltaste
@@ -652,6 +707,9 @@ function onKeydown(e: KeyboardEvent) {
     case "open":
       void openFile();
       break;
+    case "steady":
+      void steady();
+      break;
   }
 }
 
@@ -720,18 +778,36 @@ const verdict = $derived<AccuracyVerdict>(
     balance: stats.plan ? balance : null,
     dtRatio: stats.plan ? stats.plan.dt / stats.plan.dtPos : null,
     minCells: minCellsAcrossBodies(shown),
+    thresholds: MODES[mode].thresholds,
+    // implizite Schritte: relative Änderung je Schritt statt τ/Δt_pos (Aufarbeitung Task_11, 7)
+    implicitChange:
+      stats.plan?.scheme === "implicit" && stats.solver && stats.solver.solves > 0 && stats.field
+        ? stats.solver.maxDelta / Math.max(1e-12, stats.field.maxK - stats.field.minK)
+        : null,
+    solverFailed: (stats.solver?.failed ?? 0) > 0,
   }),
 );
+/** Begründung eines Ampelkriteriums als Text */
+function reasonText(c: AccuracyVerdict["checks"][number], digits: number): string {
+  switch (c.key) {
+    case "balance":
+      return t("accuracy.reason.balance", { v: formatPercent(c.value, locale) });
+    case "timeStep":
+      return t("accuracy.reason.timeStep", { v: formatInteger(c.value, locale) });
+    case "implicitStep":
+      return t("accuracy.reason.implicitStep", { v: formatPercent(c.value, locale) });
+    case "solver":
+      return t("accuracy.reason.solver");
+    default:
+      return t("accuracy.reason.resolution", {
+        v: digits === 0 ? formatInteger(c.value, locale) : formatNumber(c.value, locale, digits),
+      });
+  }
+}
 const accuracyDetail = $derived(
   verdict.checks
     .filter((c) => Number.isFinite(c.value))
-    .map((c) =>
-      c.key === "balance"
-        ? t("accuracy.reason.balance", { v: formatPercent(c.value, locale) })
-        : c.key === "timeStep"
-          ? t("accuracy.reason.timeStep", { v: formatInteger(c.value, locale) })
-          : t("accuracy.reason.resolution", { v: formatInteger(c.value, locale) }),
-    )
+    .map((c) => reasonText(c, 0))
     .join(" · "),
 );
 /** Warn-Toast: erscheint beim Wechsel auf prüfen/unzuverlässig, bis er geschlossen wird */
@@ -745,13 +821,7 @@ const accuracyToast = $derived(
         level: verdict.level,
         reasons: verdict.checks
           .filter((c) => c.level === "warn" || c.level === "error")
-          .map((c) =>
-            c.key === "balance"
-              ? t("accuracy.reason.balance", { v: formatPercent(c.value, locale) })
-              : c.key === "timeStep"
-                ? t("accuracy.reason.timeStep", { v: formatInteger(c.value, locale) })
-                : t("accuracy.reason.resolution", { v: formatNumber(c.value, locale, 1) }),
-          )
+          .map((c) => reasonText(c, 1))
           .join(" · "),
       }
     : null,
@@ -827,6 +897,10 @@ function openProps(id: string | null) {
     {editEntries}
     accuracy={verdict}
     {accuracyDetail}
+    {mode}
+    onMode={setMode}
+    steady={stats.steady}
+    onSteady={() => void steady()}
   />
   {#if layout === "tablet-p"}
     <div class="ed-time">
@@ -842,7 +916,7 @@ function openProps(id: string | null) {
         onStep={() => runtime?.stepOnce()}
       />
       <span class="ed-spacer"></span>
-      <button class="btn" type="button" disabled><Icon name="steady" />{t("time.steady")}</button>
+      <SteadyButton {t} {locale} {ready} steady={stats.steady} onSteady={() => void steady()} />
     </div>
   {:else}
     <ToolBar {t} {tool} onTool={setTool} {sensorKind} />
@@ -922,8 +996,34 @@ function openProps(id: string | null) {
             <div class="t-body">
               <span class="t-title">{accuracyToast.level === "error" ? t("accuracy.toastUnreliable") : t("accuracy.toastCheck")}</span>
               <span class="t-text">{accuracyToast.reasons}</span>
+              {#if mode === "interactive"}
+                <span class="t-action">
+                  <button class="btn btn--sm" type="button" data-testid="switch-accurate" onclick={() => setMode("accurate")}>
+                    {t("mode.switchAccurate")}
+                  </button>
+                </span>
+              {/if}
             </div>
             <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (toastDismissed = true)}>
+              <Icon name="close" />
+            </button>
+          </div>
+        </div>
+      {/if}
+      {#if steadyToast && !fileError}
+        <div class="ed-toasts">
+          <div
+            class="toast {steadyToast.level === 'ok' ? 'toast--ok' : 'toast--error'}"
+            role={steadyToast.level === "ok" ? "status" : "alert"}
+            data-testid="steady-toast"
+            data-level={steadyToast.level}
+          >
+            <span><Icon name={steadyToast.level === "ok" ? "check" : "error"} /></span>
+            <div class="t-body">
+              <span class="t-title">{steadyToast.title}</span>
+              <span class="t-text">{steadyToast.text}</span>
+            </div>
+            <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (steadyToast = null)}>
               <Icon name="close" />
             </button>
           </div>

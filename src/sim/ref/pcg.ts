@@ -29,6 +29,13 @@ export interface PcgOptions {
    * Rundung. Für w = 1 auf freien Zellen heißt das: Summe der Zeilenresiduen = 0 → exakte Energiebilanz.
    */
   deflation?: Float64Array;
+  /**
+   * Optionaler symmetrisch positiv definiter Vorkonditionierer z = B r (z. B. ein Mehrgitter-V-Zyklus,
+   * Task_11). Ohne ihn gilt Jacobi (z = r / diag).
+   */
+  precondition?: (r: Float64Array, z: Float64Array) => void;
+  /** Wird nach jeder Iteration mit (Iteration, ‖r‖₂ des rekursiven Residuums) aufgerufen (Messung). */
+  onIteration?: (iteration: number, residualNorm: number) => void;
 }
 
 export interface PcgResult {
@@ -79,6 +86,11 @@ export function solvePcg(
     return Math.sqrt(dot(r, r)) / scale();
   };
 
+  const precond =
+    opts.precondition ??
+    ((rv: Float64Array, zv: Float64Array) => {
+      for (let i = 0; i < n; i++) zv[i] = (rv[i] ?? 0) / (diag[i] ?? 1);
+    });
   const w = opts.deflation;
   const mw = new Float64Array(n);
   let wMw = 0;
@@ -102,10 +114,8 @@ export function solvePcg(
   let it = 0;
   // äußere Schleife: Neustart mit dem wahren Residuum, falls das rekursive Residuum zu optimistisch war
   while (it < maxIt) {
-    for (let i = 0; i < n; i++) {
-      z[i] = (r[i] ?? 0) / (diag[i] ?? 1);
-      pDir[i] = z[i] ?? 0;
-    }
+    precond(r, z);
+    pDir.set(z);
     let rz = dot(r, z);
     while (it < maxIt) {
       apply(pDir, q);
@@ -115,10 +125,11 @@ export function solvePcg(
         r[i] = (r[i] ?? 0) - alpha * (q[i] ?? 0);
       }
       it++;
+      opts.onIteration?.(it, Math.sqrt(dot(r, r)));
       // ‖b‖ ≤ Nenner von η: billige Vorprüfung, die genaue Prüfung folgt mit dem wahren Residuum
       if (Math.sqrt(dot(r, r)) <= tol * bNorm || (it % 16 === 0 && Math.sqrt(dot(r, r)) / scale() <= tol))
         break;
-      for (let i = 0; i < n; i++) z[i] = (r[i] ?? 0) / (diag[i] ?? 1);
+      precond(r, z);
       const rzNew = dot(r, z);
       const beta = rzNew / rz;
       rz = rzNew;

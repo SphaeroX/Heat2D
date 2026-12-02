@@ -14,6 +14,8 @@ Heat2D stellt seine Kommando-API als MCP-Server bereit, sodass KI-Modelle (z. B.
 - **Voraussetzung:** Task_18 archiviert.
 - **Relevantes Vorwissen:** Kommando-Schema aus Task_18 ist die einzige Quelle für die MCP-Tools (nicht doppelt pflegen). MCP-Spezifikation und offizielles TypeScript-SDK verwenden. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
 
+- **Aus Task_11:** „Auf den stationären Zustand warten“ = `SimRuntime.solveSteady()` (liefert `SteadyResult` mit `converged`, `iterations`, `eta`, `ms`; `SingularProblemError` bei adiabaten Szenen ohne feste Temperatur) – kein Warten auf Gleichgewicht durch Zeitschritte nötig.
+
 ## Umfang
 
 **Gehört dazu:**

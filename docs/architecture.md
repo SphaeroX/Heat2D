@@ -26,7 +26,8 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Löserschnittstelle `HeatSolver` (`src/sim/solver.ts`) für GPU (`GpuHeatSolver`) und CPU (`RefHeatSolver`): Problem setzen (Feld bleibt bei gleichem Gitter), Temperatur setzen, `setTimeStep(dt, "auto"|"explicit"|"rkl2")` plant Verfahren und Stufenzahl, `step(n)`, `readTemperature()`/`readEnergy()` asynchron. Folge-Löser (Konvektion, Strahlung, CPU-Modus) bauen darauf auf.
 - GPU-Zustand f32 in Differenzform **mit Kompensationsterm** (θ = hi + lo, TwoSum in der letzten Stufe); ohne ihn verliert f32 bei vielen kleinen Schritten systematisch Energie (gemessen, Aufarbeitung Task_05, 3.1).
 - Szenen sind ein unveränderliches Dokument (`src/core/scene/`), geändert nur über Kommandos mit Inversen (Undo/Redo); Dateiformat JSON v1 mit SI-Einheiten (`docs/scene-format.md`). Formen werden per Abstandsfeld in Teilzellen-Anteile gerastert (GPU, f64-Referenz auf der CPU): ρc_p volumengewichtet, k je **Halbzelle** (Laminat-Regel je Teilzelle, Reihe längs, parallel quer), Flächenleitwert = Reihenschaltung der Halbzellen; Quellen auf exakt P normiert. Aufarbeitung: `docs/research/Task_06-szenenmodell-rasterung.md`.
-- Implizite/stationäre Systeme in Zuwachsform lösen (`Mδ = R(Tⁿ)`), Konvergenz am normweisen Rückwärtsfehler messen, globale Energie über eine Grobkorrektur entlang des Konstantvektors schließen (Aufarbeitung Task_04, Abschnitt 5).
+- Implizite/stationäre Systeme in Zuwachsform lösen (`Mδ = R(Tⁿ)`), globale Energie über eine Grobkorrektur entlang des Konstantvektors schließen (Aufarbeitung Task_04, Abschnitt 5). Konvergenz: f64 am normweisen Rückwärtsfehler, **GPU (f32) am relativen Fehler in der Energienorm** √(rᵀz/r₀ᵀz₀) mit wahrem Residuum in Flussform und Akzeptanz bis zur f32-Darstellungsgrenze (Aufarbeitung Task_11, 3.4).
+- Gleichungssysteme auf der GPU mit dem generischen Mehrgitter-PCG `GpuMultigrid` (Task_11); grobe Ebenen nur bei Problemänderung neu aufbauen.
 
 - Finite Volumen in Flussform; harmonisches Mittel der Leitfähigkeit an Flächen; jedes Gleichungssystem wird auf Toleranz gelöst, nie mit fester kleiner Iterationszahl.
 - f32 auf der GPU in Differenzform (T − T_ref); Reduktionen paarweise; Endbilanzen in f64 auf der CPU.
@@ -34,7 +35,7 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_10)
+## Code-Struktur (Stand Task_11)
 
 | Pfad | Inhalt |
 |---|---|
@@ -46,8 +47,10 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/sim/sensors/` | **Sensoren** (Task_09, kein DOM): `program.ts` (`compileSensors` → Programm in Zellkoordinaten, `evaluateSensorsCpu` f64-Referenz), `log.ts` (`SensorLog`: Zeitreihen mit fester Obergrenze, halbiert beim Überlauf; `downsampleMinMax` für die Darstellung), `csv.ts` (`sensorCsv`). |
 | `src/sim/balance.ts` | **Energiebilanz und Genauigkeitsampel** (Task_09): `summarizeBalance(EnergyReport)` (Zu-/Abfuhr, Speicher, Rest, relativer Fehler, f32-Messgrenze), `accuracyVerdict` mit `ACCURACY_THRESHOLDS`, `minCellsAcrossBodies`. |
 | `src/sim/initial.ts` | Anfangsbedingung heißer Fleck (rein; derzeit nur von Tests genutzt). |
-| `src/sim/solver.ts` | **Löserschnittstelle** `HeatSolver`, `planTimeStep` (explizit bis `Δt_pos`, darüber RKL2 mit kleinster stabiler Stufenzahl), `EnergyReport`. |
-| `src/sim/ref-solver.ts` | `RefHeatSolver`: f64-Implementierung der Schnittstelle (Orakel, Basis CPU-Modus Task_12). |
+| `src/sim/solver.ts` | **Löserschnittstelle** `HeatSolver`, `planTimeStep` (explizit bis `Δt_pos`, darüber RKL2 mit kleinster stabiler Stufenzahl, ab `IMPLICIT_FROM` = 10⁵·Δt_pos bzw. erzwungen Rückwärts-Euler), `setLinearTolerance`, `solveSteady` → `SteadyResult`, `steadyProgress`, `EnergyReport`. |
+| `src/sim/modes.ts` | **Genauigkeitsmodi** (Task_11): Interaktiv/Genau mit Teilschrittfaktor, Löser-Toleranz und Ampelschwellen. |
+| `src/sim/ref-solver.ts` | `RefHeatSolver`: f64-Implementierung der Schnittstelle (Orakel, Basis CPU-Modus Task_12); implizit und stationär über MGPCG. |
+| `src/sim/ref/multigrid.ts` | **Mehrgitter f64** (Task_11): generischer Operator `MgLevel` (cap, s0, Flächengewichte, Maske), `fineLevel(Coefficients)`, Galerkin-Vergröberung 2×2 (`coarsenLevel`, Überkorrektur ½), Rot-Schwarz-GS, Restriktion/Prolongation, `MultigridPreconditioner` (symmetrischer V-Zyklus bis 1×1). `implicit.ts` nutzt ihn mit `{ multigrid: {} }`, `pcg.ts` hat dafür `precondition`/`onIteration`. |
 | `src/sim/scenes.ts` | Benchmark-Szene (Kupferstab in PVC, Rasterung über Zellmittelpunkte) – nur noch für `step-rate.ts`, damit die Durchsatzmessungen vergleichbar bleiben; die App nutzt das Dokumentmodell. |
 | `src/sim/ref/` | **f64-Referenzlöser Wärmeleitung** (Task_04), ohne DOM/GPU: `problem.ts` (Gitter, Stoffwertfelder inkl. optionaler Halbzellen-Leitfähigkeiten `kHalf` aus Task_06, Randbedingungen je Seite, feste Zellen; `createProblem` prüft), `coefficients.ts` (Flächenleitwerte `gx`/`gy` harmonisch, Randtripel `A`/`Tb`/`B`, `cap`), `operator.ts` (Netto-Wärmezufuhr `R_p`), `explicit.ts` (`maxStableDt`, `stepExplicit`), `implicit.ts` (`stepImplicit` Rückwärts-Euler, `solveSteady`), `pcg.ts` (Jacobi-PCG, Abbruch nur über Rückwärtsfehler, `ConvergenceError`), `energy.ts` (`storedEnergy`, `powerTerms`, `energyBalance`), `rkl2.ts` (Task_05: `rkl2Coefficients` inkl. Bilanzgewichte β, `rkl2Stages`, `rkl2MaxDt`, `stepRkl2`, `stepRkl2Balanced`). Schema verbindlich in `docs/research/Task_04-referenzloeser-waermeleitung.md`. |
 | `src/sim/gpu/detect.ts` | WebGPU-Erkennung → `unsupported` / `no-adapter` / `error` / `ok` + `AdapterSummary` (Features `shader-f16`, `timestamp-query`, Limits). Navigator wird übergeben (testbar ohne DOM). |
@@ -56,6 +59,8 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/sim/gpu/face-flux.wgsl` | Flächenflüsse des FV-Schemas an beliebigen Punkten (`qx_at`/`qy_at`, Randtripel), seit Task_10 gemeinsam von Sensoren und Wärmestrompfeilen genutzt (wird vor `sensors.wgsl` bzw. `overlay-compute.wgsl` eingefügt; das einfügende Modul deklariert `prm`, `cell`, `bnd`, `theta`, `lo`). |
 | `src/sim/gpu/sensor-probe.ts` + `sensors.wgsl` | **GPU-Sensorauswertung** (Task_09): eine Arbeitsgruppe (64 Threads) je Sensor, Ergebnis (Wert, Gewicht) in einen kleinen Buffer, Kopie in einen Ring aus 3 Staging-Buffern, `collect` liest asynchron. Eingänge über `GpuHeatSolver.sensorSource()` (θ, lo, Zellkoeffizienten, Randtripel). |
 | `src/sim/gpu/reduce.ts` + `reduce.wgsl` | Paarweise Pyramiden-Reduktion (Summe, Energie, Randakkumulatoren, feste Zellen). |
+| `src/sim/gpu/multigrid.ts` + `multigrid.wgsl` | **GPU-MGPCG** (Task_11), generisch: alle Ebenen in einem Operatorpuffer, alle Vektoren in einem Puffer (6,7 Floats je Zelle), Skalare/Reduktionen/Statistik in einem dritten; Vergröberung, V(3,3), CG-Schritte, Reduktionen und CG-Skalare als Kernel (kein Readback je Iteration), `encodeSolve` (festes Budget, eingefroren nach Konvergenz) bzw. `encodeBegin`/`encodeIterations`/`encodeFinish`/`encodeRestart`/`encodeDeflate` + `readStatus` (stationär in Aufträgen). |
+| `src/sim/gpu/implicit.wgsl` | Brücke Leitungslöser ↔ Mehrgitter (Task_11): feinste Ebene aus `cell`/`bnd`, rechte Seite R(θ), θ += δ mit TwoSum, Bilanzakkumulation Δt·P(θⁿ⁺¹). In `GpuHeatSolver`: implizite Schritte in `encodeSteps`, `solveSteady`, `latestSolverStats`. |
 | `src/sim/gpu/step-rate.ts` | Durchsatzmessung des Leitungslösers an der Testszene. |
 | `src/render/colormap.ts` | Farbskalen-Stützstellen (inferno, viridis, cividis, Wärmebild; aus `docs/design.md`, per Test geprüft), 256er-LUT, CSS-Verlauf `colormapGradient`. |
 | `src/render/scale.ts` | **Skalenlogik** (Task_10, kein DOM/GPU): `lutIndex`/`colorAt` (= Shader-Formel), schöne Schritte/Ticks (1-2-5), `autoRange` (automatische Grenzen in der Anzeigeeinheit, Mindestspanne 10 K), `autoIsoStep`/`isoLevels`, `arrowSpacingCells`/`arrowLength` (linear oder log über 3 Dekaden), `legendModel`, `formatFlux`. |
@@ -68,6 +73,13 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/ui/scene-file.ts` | Laden/Speichern von Szenendateien (File System Access API, sonst Download/`<input type="file">`). |
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
+
+## Implizit, stationär und Modi (Task_11)
+
+- **Ablauf BE-Schritt (GPU):** `rhs` (R(θⁿ)) → MGPCG (σ = 1/Δt, Budget `implicitIterations` = 16, nach Konvergenz eingefroren) → Deflation → `apply_delta` (TwoSum) → `accumulate` (Bilanz); alles in einem Compute-Pass ohne Readback. Löserstatistik (schlechtestes wahres η, verfehlte Lösungen, max |δ|) reist mit der Energiediagnose (Staging 16 Floats) → `latestSolverStats()` → Ampel.
+- **Stationär lösen:** `GpuHeatSolver.solveSteady` in Aufträgen zu 4 Iterationen mit `readStatus` (Fortschritt, Abbruch über `AbortSignal`); bei Konvergenz Feld übernehmen, Zeit/Bilanz des Lösers zurücksetzen. `SimRuntime.solveSteady()` pausiert die Bildschleife und Szenenübernahmen, führt die simulierte Zeit weiter (`timeBase`) und meldet `RuntimeStats.steady`; `cancelSteady()` bricht ab. Adiabate Szenen ohne feste Temperatur → `SingularProblemError` (Toast).
+- **Modi:** `SimRuntime.setMode` setzt Teilschrittfaktor und Toleranz am Löser; die Ampelschwellen wertet `App.svelte` mit `MODES[mode].thresholds` aus. Modus ist Browser-Einstellung (`src/ui/mode-setting.ts`).
+- Messwerte: Abschnitt „Messwerte Mehrgitter (Task_11)“ unten und Aufarbeitung Task_11, Abschnitt 8.
 
 ## Sensoren und Energiebilanz (Task_09)
 
@@ -86,6 +98,10 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - **Pfeile:** q an den Pfeilorten (a + ½)·s, (b + ½)·s in Zellkoordinaten mit s = Zweierpotenz, sodass der Abstand am Schirm ≈ 28 CSS-px beträgt; nur der sichtbare Ausschnitt wird gerechnet (Zahl der Pfeile ≈ Viewport-Fläche / 28²). Pfeillänge `arrowLength` (Referenz q_ref = `niceUp` des größten sichtbaren Betrags, ein Bild verzögert).
 - **Automatische Skala:** Min/Max aller Zellen je Bild auf der GPU, asynchron gelesen; `resolveVisual` rundet in der Anzeigeeinheit auf schöne Werte (Toleranz 10⁻³ Schritt gegen f32-Rauschen) – Renderer, Isothermen und Legende nutzen denselben Bereich.
 - **Prüfung:** Pfeile gegen analytische Flüsse (lineares Feld, rel. 4·10⁻⁶) und die f64-Flächenflüsse (10⁻⁶·q_max), Isothermen-Lage gegen die analytische Lage (< ¼ px), Pfeillänge im Bild gegen `arrowLength` (±1,5 px), Golden-Image der Referenzszene (Hardware ↔ SwiftShader: größte Kanalabweichung 6/255).
+
+## Messwerte Mehrgitter (Task_11)
+
+RTX 4080 Laptop GPU (Dawn/D3D12), Beispielszene, stationär ab dem Anfangsfeld (`tests/browser/sim/gpu/steady.bench.test.ts`): 512² 12/13 Iterationen in 26 ms, 1024² 15/24 Iterationen in 49/43 ms, 2048² 12/20 Iterationen in 136/183 ms (η_E ≤ 10⁻⁵ Interaktiv / 10⁻⁶ Genau). Rückwärts-Euler-Schritt (Budget 16): 512² ≈ 13 ms, 1024² ≈ 19 ms (dispatch-gebunden); RKL2-Stufe 9,5 bzw. 27 µs → `IMPLICIT_FROM` = 10⁵·Δt_pos. Konvergenzrate: 14/14/15 Iterationen für 5 Dekaden bei 256²/512²/1024² (Kupfer/Luft). Alle Werte und ISO-10211-Ergebnisse: Aufarbeitung Task_11, Abschnitt 8.
 
 ## Messwerte Overlays (Task_10)
 

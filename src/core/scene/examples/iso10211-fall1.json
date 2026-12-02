@@ -1,0 +1,101 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²"
+  },
+  "scene": {
+    "name": "ISO 10211 Fall 1 – halbe quadratische Stütze",
+    "domain": {
+      "width": 4,
+      "height": 8
+    },
+    "grid": {
+      "nx": 128,
+      "ny": 256
+    },
+    "initialTemperature": 283.15,
+    "background": {
+      "material": "iso-lambda-1"
+    },
+    "boundary": {
+      "west": {
+        "type": "dirichlet",
+        "T": 273.15
+      },
+      "east": {
+        "type": "adiabatic"
+      },
+      "south": {
+        "type": "dirichlet",
+        "T": 273.15
+      },
+      "north": {
+        "type": "dirichlet",
+        "T": 293.15
+      }
+    },
+    "materials": {
+      "iso-lambda-1": {
+        "name": "ISO 10211 Fall 1 (λ = 1)",
+        "k": 1,
+        "rho": 1000,
+        "cp": 1000,
+        "phase": "solid"
+      }
+    },
+    "shapes": [],
+    "sensors": [
+      {
+        "id": "T17",
+        "name": "x = 1 m, y = 7 m",
+        "kind": "thermometer",
+        "x": 1,
+        "y": 7
+      },
+      {
+        "id": "T47",
+        "name": "x = 4 m, y = 7 m",
+        "kind": "thermometer",
+        "x": 4,
+        "y": 7
+      },
+      {
+        "id": "T14",
+        "name": "x = 1 m, y = 4 m",
+        "kind": "thermometer",
+        "x": 1,
+        "y": 4
+      },
+      {
+        "id": "T44",
+        "name": "x = 4 m, y = 4 m",
+        "kind": "thermometer",
+        "x": 4,
+        "y": 4
+      },
+      {
+        "id": "T11",
+        "name": "x = 1 m, y = 1 m",
+        "kind": "thermometer",
+        "x": 1,
+        "y": 1
+      },
+      {
+        "id": "T41",
+        "name": "x = 4 m, y = 1 m",
+        "kind": "thermometer",
+        "x": 4,
+        "y": 1
+      }
+    ]
+  }
+}

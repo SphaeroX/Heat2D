@@ -286,4 +286,15 @@ export const en: Record<MessageKey, string> = {
   "accuracy.reason.resolution": "smallest body only {v} cells wide",
   "accuracy.dismiss": "Dismiss",
   "status.pointerT": "T {v}",
+  "time.steadyCancel": "Cancel",
+  "time.steadyRunning": "Solving steady state, {p} – cancel",
+  "steady.done": "Steady state reached",
+  "steady.doneText": "Residual {eta} after {n} cycles ({ms} ms)",
+  "steady.failed": "Steady solve failed",
+  "steady.notConverged": "Not converged: residual {eta} after {n} cycles. The field is unchanged.",
+  "steady.singular":
+    "Without a fixed temperature or heat transfer at a boundary the steady state is not unique.",
+  "mode.switchAccurate": "Switch to “Accurate”",
+  "accuracy.reason.implicitStep": "change per time step {v}",
+  "accuracy.reason.solver": "equation solver did not converge",
 };

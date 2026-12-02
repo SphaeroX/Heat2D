@@ -5,13 +5,15 @@ import { FieldOverlay, type OverlayTicket } from "../render/overlay";
 import { summarizeBalance } from "../sim/balance";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { GpuHeatSolver } from "../sim/gpu/heat-solver";
+import type { MgStats } from "../sim/gpu/multigrid";
 import { GpuSensorProbe, type SensorTicket } from "../sim/gpu/sensor-probe";
+import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SceneCompiler } from "../sim/raster/compiler";
 import { GpuRasterizer } from "../sim/raster/raster-gpu";
 import { SensorLog } from "../sim/sensors/log";
 import { compileSensors, type SensorSpec } from "../sim/sensors/program";
-import type { EnergyReport, StepPlan } from "../sim/solver";
+import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
 import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
 
@@ -47,6 +49,12 @@ export interface RuntimeStats {
   logRevision: number;
   /** Feldstatistik (Min/Max in K, größter sichtbarer Pfeilbetrag in W/m²), null bis zur ersten Messung */
   field: FieldStats | null;
+  /** Genauigkeitsmodus (Task_11) */
+  mode: AccuracyMode;
+  /** Statistik der impliziten Lösevorgänge seit der letzten Problemänderung (null ohne Löser) */
+  solver: MgStats | null;
+  /** „Stationär lösen“ läuft: Fortschritt 0…1 und aktueller Rückwärtsfehler (sonst null) */
+  steady: { progress: number; eta: number } | null;
 }
 
 /** Lage des Overlay-Canvas und des Felds darin, CSS-Pixel (y nach unten). */
@@ -64,8 +72,8 @@ export interface SensorReading {
   values: Float64Array;
 }
 
-/** Superschritt als Vielfaches von Δt_pos: 27 = RKL2 mit s = 10 (Aufarbeitung Task_05, 2.3). */
-export const SUPERSTEP_FACTOR = 27;
+/** Superschritt als Vielfaches von Δt_pos im Modus Interaktiv: 27 = RKL2 mit s = 10 (Aufarbeitung Task_05, 2.3). */
+export const SUPERSTEP_FACTOR = MODES.interactive.stepFactor;
 /** GPU-Zeit je Bild, auf die die Schrittzahl geregelt wird, ms. */
 export const FRAME_BUDGET_MS = 12;
 const STATS_INTERVAL_MS = 500;
@@ -133,6 +141,9 @@ export class SimRuntime {
   private fieldStats: FieldStats | null = null;
   /** Overlay-Canvas ist leer (nichts mehr zu zeichnen, solange keine Overlays an sind) */
   private overlayClear = false;
+  private modeCfg: ModeConfig = MODES.interactive;
+  private steadyCtl: AbortController | null = null;
+  private steadyState: { progress: number; eta: number } | null = null;
 
   constructor(
     ctx: GpuContext,
@@ -145,6 +156,8 @@ export class SimRuntime {
       /** Canvas für Isothermen/Pfeile in Bildschirmauflösung (Task_10) */
       overlayCanvas?: HTMLCanvasElement | null;
       visual?: Visual;
+      /** Genauigkeitsmodus (Task_11), Standard Interaktiv */
+      mode?: AccuracyMode;
     },
     private readonly onStats: (s: RuntimeStats) => void,
   ) {
@@ -157,6 +170,7 @@ export class SimRuntime {
     this.running = opts.running;
     this.overlayCanvas = opts.overlayCanvas ?? null;
     if (opts.visual) this.vis = opts.visual;
+    if (opts.mode) this.modeCfg = MODES[opts.mode];
     this.unsub.push(ctx.onLost(() => this.releaseGpu()));
     this.unsub.push(ctx.onRestored(() => this.build()));
     this.build();
@@ -195,7 +209,7 @@ export class SimRuntime {
 
   /** Übernimmt immer nur den neuesten Szenenstand; Zwischenstände während einer Rasterung entfallen. */
   private async pump(): Promise<void> {
-    if (this.pumping) return;
+    if (this.pumping || this.steadyCtl) return;
     this.pumping = true;
     try {
       while (this.compiler && this.applied !== this.scene) {
@@ -259,7 +273,8 @@ export class SimRuntime {
     }
     this.applyRange();
     const solver = this.solver as GpuHeatSolver;
-    solver.setTimeStep(solver.dtPos * SUPERSTEP_FACTOR);
+    solver.setLinearTolerance(this.modeCfg.linearTol);
+    solver.setTimeStep(solver.dtPos * this.modeCfg.stepFactor);
     // Anfangsfeld der aktuellen Szene (der Compiler hält es bei Teiländerungen an Ort und Stelle aktuell)
     this.T0 = r.T0;
     this.heaters = r.heaters;
@@ -476,6 +491,9 @@ export class SimRuntime {
       sensorLagFrames: this.lagShown,
       logRevision: this.logRev,
       field: this.fieldStats,
+      mode: this.modeCfg.mode,
+      solver: s?.latestSolverStats() ?? null,
+      steady: this.steadyState,
     });
   }
 
@@ -485,7 +503,7 @@ export class SimRuntime {
     const solver = this.solver;
     const renderer = this.renderer;
     const cc = this.canvasCtx;
-    if (!solver || !renderer || !cc || this.busy) return;
+    if (!solver || !renderer || !cc || this.busy || this.steadyCtl) return;
     const steps = this.running ? this.stepsPerFrame : 0;
     if (steps === 0 && !this.dirty) return;
     const device = this.ctx.device;
@@ -534,6 +552,77 @@ export class SimRuntime {
       this.emit();
     });
   };
+
+  /** Aktueller Genauigkeitsmodus. */
+  get mode(): AccuracyMode {
+    return this.modeCfg.mode;
+  }
+
+  /** Genauigkeitsmodus: Teilschrittlänge, Löser-Toleranz (Ampelschwellen wertet die Oberfläche aus). */
+  setMode(mode: AccuracyMode): void {
+    if (mode === this.modeCfg.mode) return;
+    this.modeCfg = MODES[mode];
+    const s = this.solver;
+    if (s) {
+      s.setLinearTolerance(this.modeCfg.linearTol);
+      s.setTimeStep(s.dtPos * this.modeCfg.stepFactor);
+    }
+    this.resetWindow();
+    this.dirty = true;
+    this.emit();
+  }
+
+  /** true, solange „stationär lösen“ läuft. */
+  get steadyRunning(): boolean {
+    return this.steadyCtl !== null;
+  }
+
+  /**
+   * „Stationär lösen“ (Task_11): pausiert die Bildschleife, löst mit der Toleranz des Modus und übernimmt
+   * das Ergebnis bei Konvergenz (die simulierte Zeit läuft weiter, die Bilanz beginnt neu). null, wenn
+   * kein Löser bereit ist, schon gelöst wird oder eine Szenenänderung noch übernommen wird.
+   * Wirft SingularProblemError (adiabat ohne feste Temperatur).
+   */
+  async solveSteady(): Promise<SteadyResult | null> {
+    const s = this.solver;
+    if (!s || this.steadyCtl || this.pumping || this.applied !== this.scene) return null;
+    const ctl = new AbortController();
+    this.steadyCtl = ctl;
+    this.steadyState = { progress: 0, eta: 1 };
+    this.emit();
+    try {
+      // laufende Bildarbeit abwarten (die Schleife übermittelt nichts Neues, solange gelöst wird)
+      await this.ctx.device.queue.onSubmittedWorkDone();
+      const t = s.time;
+      const n = s.stepCount;
+      const r = await s.solveSteady({
+        tol: this.modeCfg.linearTol,
+        signal: ctl.signal,
+        onProgress: (progress, eta) => {
+          this.steadyState = { progress, eta };
+          this.emit();
+        },
+      });
+      if (r.converged && this.solver === s) {
+        this.timeBase += t;
+        this.stepBase += n;
+        this.dirty = true;
+        this.resetWindow();
+      }
+      return r;
+    } finally {
+      this.steadyCtl = null;
+      this.steadyState = null;
+      this.busy = false;
+      this.emit();
+      void this.pump();
+    }
+  }
+
+  /** Bricht „stationär lösen“ ab (das Feld bleibt unverändert). */
+  cancelSteady(): void {
+    this.steadyCtl?.abort();
+  }
 
   setRunning(running: boolean): void {
     this.running = running;

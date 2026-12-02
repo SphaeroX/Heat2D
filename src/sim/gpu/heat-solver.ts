@@ -9,20 +9,27 @@ import {
   updateCoefficientsRegion,
 } from "../ref/coefficients";
 import { rowStableDt } from "../ref/explicit";
+import { isAnchored, SingularProblemError } from "../ref/implicit";
 import { type ConductionProblem, type Grid, SIDES } from "../ref/problem";
 import { rkl2Coefficients } from "../ref/rkl2";
 import {
+  DEFAULT_LINEAR_TOL,
   DEFAULT_T_REF,
   type EnergyReport,
   emptySupplied,
   type HeatSolver,
   type HeatSolverOptions,
   planTimeStep,
+  type SteadyOptions,
+  type SteadyResult,
   type StepPlan,
   type SuppliedEnergy,
+  steadyProgress,
   type TimeScheme,
 } from "../solver";
 import shaderCode from "./heat.wgsl?raw";
+import implicitCode from "./implicit.wgsl?raw";
+import { GpuMultigrid, type MgStats } from "./multigrid";
 import { GpuReducer, type ReduceJob } from "./reduce";
 import type { SensorSource } from "./sensor-probe";
 
@@ -34,6 +41,13 @@ export const MAX_STAGES = 1000;
 const RING = 3;
 /** Diagnosepuffer: 0 E, 1 West, 2 Ost, 3 Süd, 4 Nord, 5 feste Zellen. */
 const DIAG_FLOATS = 8;
+/** Staging je Diagnose: Diagnosepuffer, danach die Löserstatistik des Mehrgitters (ab Float 8). */
+const STAGING_FLOATS = 16;
+/** Standard: CG-Iterationen je implizitem Schritt (eingefroren nach Konvergenz; Aufarbeitung Task_11, 4.1). */
+export const IMPLICIT_ITERATIONS = 16;
+/** CG-Iterationen je Auftrag beim stationären Lösen (dazwischen Fortschritt und Abbruch). */
+const STEADY_BATCH = 4;
+type ImpPipe = "build_fine" | "rhs" | "apply_delta" | "accumulate";
 
 /**
  * Leitungslöser auf der GPU: explizit oder RKL2, ein Dispatch je Stufe, alle Schritte in einem
@@ -96,6 +110,21 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   private seq = 0;
   private sup: SuppliedEnergy = emptySupplied();
   private destroyed = false;
+
+  // implizit/stationär (Task_11): Mehrgitter wird erst bei Bedarf angelegt
+  private mg: GpuMultigrid | null = null;
+  private mgDirty = true;
+  private imp: {
+    layout: GPUBindGroupLayout;
+    pipes: Record<ImpPipe, GPUComputePipeline>;
+    uniform: GPUBuffer;
+    uniGroup: GPUBindGroup;
+  } | null = null;
+  private impGroups: [GPUBindGroup, GPUBindGroup] | null = null;
+  private tol = DEFAULT_LINEAR_TOL;
+  private _implicitIterations = IMPLICIT_ITERATIONS;
+  private stats: MgStats = { worstEta: 0, failed: 0, maxDelta: 0, iterations: 0, solves: 0 };
+  private steadyRunning = false;
 
   private constructor(device: GPUDevice, problem: ConductionProblem, opts: HeatSolverOptions) {
     this.device = device;
@@ -205,7 +234,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   private createStaging(): GPUBuffer {
     return this.device.createBuffer({
       label: "heat-diag-staging",
-      size: DIAG_FLOATS * 4,
+      size: STAGING_FLOATS * 4,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
   }
@@ -270,6 +299,9 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   }
 
   private freeGridResources(): void {
+    this.mg?.destroy();
+    this.mg = null;
+    this.impGroups = null;
     const r = this.res;
     for (const b of [...r.T, ...r.D, r.m0, r.lo, r.cell, r.bnd, r.diag]) b.destroy();
     for (const j of [...r.reduceJobs.energy, ...r.reduceJobs.others]) j.destroy();
@@ -365,6 +397,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     this.sup = emptySupplied();
     this.e0 = null;
     this.latest = { seq: -1, stored: 0, time: 0, steps: 0 };
+    this.stats = { worstEta: 0, failed: 0, maxDelta: 0, iterations: 0, solves: 0 };
     this.requestDiagnostics(true);
   }
 
@@ -382,6 +415,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
       this.uploadCoefficients();
       this.uploadTheta(new Float32Array(problem.grid.nx * problem.grid.ny));
     }
+    this.mgDirty = true;
     this.resetBalance();
     if (this.requested) this.setTimeStep(this.requested.dt, this.requested.scheme);
   }
@@ -413,6 +447,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
       }
       q.writeBuffer(this.res.bnd, 0, this.boundaryData());
       for (let j = j0; j < j1; j++) this.writeFixedCells(j * nx + i0, j * nx + i1);
+      this.mgDirty = true;
     }
     this.resetBalance();
     if (this.requested) this.setTimeStep(this.requested.dt, this.requested.scheme);
@@ -456,10 +491,146 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     if (plan.stages > MAX_STAGES) {
       throw new RangeError(`RKL2 bräuchte ${plan.stages} Stufen (> ${MAX_STAGES}); Δt verkleinern`);
     }
-    this.writeStageUniforms(plan);
+    if (plan.scheme === "implicit") {
+      const mg = this.ensureMultigrid();
+      mg.setParams(0, 1 / plan.dt, this.tol);
+      this.writeImpUniform(0, plan.dt);
+    } else {
+      this.writeStageUniforms(plan);
+    }
     this._plan = plan;
     this.requested = { dt, scheme };
     return plan;
+  }
+
+  get linearTolerance(): number {
+    return this.tol;
+  }
+
+  setLinearTolerance(tol: number): void {
+    if (!(tol > 0 && tol < 1)) throw new RangeError(`Toleranz ${tol} muss in (0, 1) liegen`);
+    this.tol = tol;
+    if (this._plan?.scheme === "implicit") this.mg?.setParams(0, 1 / this._plan.dt, tol);
+  }
+
+  /** CG-Iterationen je implizitem Schritt (nach Konvergenz eingefroren; reicht es nicht, meldet die Statistik das). */
+  get implicitIterations(): number {
+    return this._implicitIterations;
+  }
+  set implicitIterations(n: number) {
+    if (!(Number.isInteger(n) && n >= 1)) throw new RangeError(`Iterationen ${n} ungültig`);
+    this._implicitIterations = n;
+  }
+
+  /** Löserstatistik der impliziten Schritte seit dem letzten Zurücksetzen der Bilanz (Ampel, Task_11). */
+  latestSolverStats(): MgStats {
+    return { ...this.stats };
+  }
+
+  private ensureImp() {
+    if (this.imp) return this.imp;
+    const { device } = this;
+    const entry = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
+      binding,
+      visibility: GPUShaderStage.COMPUTE,
+      buffer: { type },
+    });
+    const layout = device.createBindGroupLayout({
+      label: "implicit",
+      entries: [
+        entry(0, "read-only-storage"),
+        entry(1, "storage"),
+        entry(2, "storage"),
+        entry(3, "storage"),
+        entry(4, "storage"),
+        entry(5, "storage"),
+        entry(6, "storage"),
+      ],
+    });
+    const uniLayout = device.createBindGroupLayout({
+      label: "implicit-uniform",
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: "uniform", hasDynamicOffset: true },
+        },
+      ],
+    });
+    const module = device.createShaderModule({ label: "implicit.wgsl", code: implicitCode });
+    const pl = device.createPipelineLayout({ bindGroupLayouts: [layout, uniLayout] });
+    const pipes = Object.fromEntries(
+      (["build_fine", "rhs", "apply_delta", "accumulate"] as const).map((entryPoint) => [
+        entryPoint,
+        device.createComputePipeline({
+          label: `implicit-${entryPoint}`,
+          layout: pl,
+          compute: { module, entryPoint },
+        }),
+      ]),
+    ) as Record<ImpPipe, GPUComputePipeline>;
+    const uniform = device.createBuffer({
+      label: "implicit-params",
+      size: 2 * UNIFORM_STRIDE,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const uniGroup = device.createBindGroup({
+      layout: uniLayout,
+      entries: [{ binding: 0, resource: { buffer: uniform, size: 16 } }],
+    });
+    this.imp = { layout, pipes, uniform, uniGroup };
+    return this.imp;
+  }
+
+  /** Slot 0: Zeitschritte (Bilanzgewicht Δt), Slot 1: stationär (keine Bilanz). */
+  private writeImpUniform(slot: 0 | 1, dt: number): void {
+    const imp = this.ensureImp();
+    const data = new ArrayBuffer(16);
+    new Uint32Array(data, 0, 2).set([this.c.grid.nx, this.c.grid.ny]);
+    new Float32Array(data, 8, 2).set([dt, 1]);
+    this.device.queue.writeBuffer(imp.uniform, slot * UNIFORM_STRIDE, data);
+  }
+
+  private ensureMultigrid(): GpuMultigrid {
+    if (this.mg && this.impGroups) return this.mg;
+    const imp = this.ensureImp();
+    const { nx, ny } = this.c.grid;
+    const mg = new GpuMultigrid(this.device, nx, ny);
+    const r = this.res;
+    this.impGroups = [0, 1].map((k) =>
+      this.device.createBindGroup({
+        layout: imp.layout,
+        entries: [
+          { binding: 0, resource: { buffer: r.cell } },
+          { binding: 1, resource: { buffer: r.bnd } },
+          { binding: 2, resource: { buffer: r.T[k] as GPUBuffer } },
+          { binding: 3, resource: { buffer: r.lo } },
+          { binding: 4, resource: { buffer: r.m0 } },
+          { binding: 5, resource: { buffer: mg.opsBuffer } },
+          { binding: 6, resource: { buffer: mg.vBuffer } },
+        ],
+      }),
+    ) as [GPUBindGroup, GPUBindGroup];
+    this.mg = mg;
+    this.mgDirty = true;
+    this.writeImpUniform(1, 0);
+    return mg;
+  }
+
+  private impDispatch(pass: GPUComputePassEncoder, pipe: ImpPipe, slot: 0 | 1): void {
+    const imp = this.ensureImp();
+    pass.setPipeline(imp.pipes[pipe]);
+    pass.setBindGroup(0, this.impGroups?.[this.cur] as GPUBindGroup);
+    pass.setBindGroup(1, imp.uniGroup, [slot * UNIFORM_STRIDE]);
+    pass.dispatchWorkgroups(Math.ceil(this.c.grid.nx / WG), Math.ceil(this.c.grid.ny / WG));
+  }
+
+  /** Feinste Ebene aus den Leitungskoeffizienten und grobe Ebenen neu aufbauen, falls das Problem neu ist. */
+  private encodeRebuildIfDirty(pass: GPUComputePassEncoder, mg: GpuMultigrid): void {
+    if (!this.mgDirty) return;
+    this.impDispatch(pass, "build_fine", 1);
+    mg.encodeRebuild(pass);
+    this.mgDirty = false;
   }
 
   private writeStageUniforms(plan: StepPlan): void {
@@ -503,6 +674,21 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     const plan = this._plan;
     if (!plan) throw new Error("Kein Zeitschritt gesetzt (setTimeStep aufrufen)");
     if (count <= 0) return;
+    if (plan.scheme === "implicit") {
+      const mg = this.ensureMultigrid();
+      const pass = encoder.beginComputePass({ label: "heat-implicit" });
+      for (let n = 0; n < count; n++) {
+        this.encodeRebuildIfDirty(pass, mg);
+        this.impDispatch(pass, "rhs", 0);
+        mg.encodeSolve(pass, 0, this._implicitIterations);
+        this.impDispatch(pass, "apply_delta", 0);
+        this.impDispatch(pass, "accumulate", 0);
+      }
+      pass.end();
+      this._steps += count;
+      this._time += count * plan.dt;
+      return;
+    }
     const { nx, ny, staticGroup, stateGroups } = this.res;
     const pass = encoder.beginComputePass({ label: "heat-steps" });
     pass.setPipeline(this.stagePipeline);
@@ -522,6 +708,72 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     pass.end();
     this._steps += count;
     this._time += count * plan.dt;
+  }
+
+  /**
+   * Stationären Zustand lösen (MGPCG ab dem aktuellen Feld, Aufarbeitung Task_11, Abschnitt 5) und bei
+   * Konvergenz übernehmen; Zeit, Schritte und Bilanz werden dann zurückgesetzt. In Aufträgen zu je
+   * STEADY_BATCH Iterationen mit Statusabfrage (Fortschritt, Abbruch).
+   */
+  async solveSteady(opts: SteadyOptions = {}): Promise<SteadyResult> {
+    const t0 = performance.now();
+    if (!isAnchored(this.c)) throw new SingularProblemError();
+    if (this.steadyRunning) throw new Error("Stationär lösen läuft bereits");
+    this.steadyRunning = true;
+    try {
+      const tol = opts.tol ?? this.tol;
+      const maxIt = opts.maxIterations ?? 200;
+      const ms = () => performance.now() - t0;
+      const mg = this.ensureMultigrid();
+      mg.setParams(1, 0, tol);
+      const submit = (fn: (pass: GPUComputePassEncoder) => void) => {
+        const enc = this.device.createCommandEncoder({ label: "heat-steady" });
+        const pass = enc.beginComputePass({ label: "heat-steady" });
+        fn(pass);
+        pass.end();
+        this.device.queue.submit([enc.finish()]);
+      };
+      if (opts.signal?.aborted) return { converged: false, cancelled: true, iterations: 0, eta: 1, ms: ms() };
+      submit((pass) => {
+        this.encodeRebuildIfDirty(pass, mg);
+        this.impDispatch(pass, "rhs", 1);
+        mg.encodeBegin(pass, 1);
+      });
+      let st = await mg.readStatus();
+      for (;;) {
+        if (this.destroyed) {
+          return { converged: false, cancelled: true, iterations: st.iterations, eta: st.eta, ms: ms() };
+        }
+        if (st.done) {
+          submit((pass) => mg.encodeFinish(pass, 1));
+          st = await mg.readStatus();
+          if (st.status === 1) break;
+        }
+        opts.onProgress?.(steadyProgress(st.eta, tol), st.eta);
+        if (opts.signal?.aborted) {
+          return { converged: false, cancelled: true, iterations: st.iterations, eta: st.eta, ms: ms() };
+        }
+        if (st.iterations >= maxIt) {
+          return { converged: false, cancelled: false, iterations: st.iterations, eta: st.eta, ms: ms() };
+        }
+        const restart = st.status === 2;
+        submit((pass) => {
+          if (restart) mg.encodeRestart(pass, 1);
+          mg.encodeIterations(pass, 1, STEADY_BATCH);
+        });
+        st = await mg.readStatus();
+      }
+      // Deflation (Σ r = 0), Feld übernehmen, Bilanz neu beginnen (Sprung ins Gleichgewicht)
+      submit((pass) => {
+        mg.encodeDeflate(pass, 1);
+        this.impDispatch(pass, "apply_delta", 1);
+      });
+      this.resetBalance();
+      opts.onProgress?.(1, st.etaTrue);
+      return { converged: true, cancelled: false, iterations: st.iterations, eta: st.etaTrue, ms: ms() };
+    } finally {
+      this.steadyRunning = false;
+    }
   }
 
   step(count = 1): void {
@@ -556,6 +808,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     pass.dispatchWorkgroups(Math.ceil(Math.max(r.nx * r.ny, 2 * (r.nx + r.ny)) / 256));
     pass.end();
     enc.copyBufferToBuffer(r.diag, 0, slot.buf, 0, DIAG_FLOATS * 4);
+    if (this.mg) this.mg.copyAndClearStats(enc, slot.buf, DIAG_FLOATS * 4);
     device.queue.submit([enc.finish()]);
     const seq = this.seq++;
     const epoch = this.epoch;
@@ -591,6 +844,15 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
       sup.south += d[3] as number;
       sup.north += d[4] as number;
       sup.fixed += d[5] as number;
+    }
+    if (this.mg && d.length >= STAGING_FLOATS) {
+      const m = GpuMultigrid.parseStats(d, DIAG_FLOATS);
+      const s = this.stats;
+      s.worstEta = Math.max(s.worstEta, m.worstEta);
+      s.failed += m.failed;
+      s.maxDelta = Math.max(s.maxDelta, m.maxDelta);
+      s.iterations += m.iterations;
+      s.solves += m.solves;
     }
     if (seq > this.latest.seq) this.latest = { seq, stored, time, steps };
   }
@@ -649,6 +911,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     this.destroyed = true;
     this.freeGridResources();
     this.uniform?.destroy();
+    this.imp?.uniform.destroy();
+    this.mg?.destroy();
     this.reducer.destroy();
     for (const r of this.ring) if (!r.busy) r.buf.destroy();
   }

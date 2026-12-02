@@ -78,15 +78,27 @@ export type AccuracyLevel = "ok" | "warn" | "error" | "none";
  *   prüfen bis 2500 (s ≈ 100), darüber unzuverlässig.
  * - Auflösung: kleinste Körperausdehnung in Zellen. Ab 10 Zellen Flächenfehler < 0,05 %, bei 1×1 Zellen
  *   bis 5 % (Aufarbeitung Task_06, 6) → gut ab 10, prüfen ab 2, darunter unzuverlässig.
+ * - Implizite Schritte (Task_11): Rückwärts-Euler ist für jedes Δt stabil; bewertet wird die relative
+ *   Änderung je Schritt max|δ|/ΔT_Feld (Zeitfehler erster Ordnung ∝ Änderung je Schritt): gut ≤ 2 %,
+ *   prüfen ≤ 20 % (Aufarbeitung Task_11, Abschnitt 7).
+ * Modus „Genau“ hat strengere Schwellen (src/sim/modes.ts).
  */
-export const ACCURACY_THRESHOLDS = {
+export interface AccuracyThresholds {
+  balance: { ok: number; warn: number };
+  timeStep: { ok: number; warn: number };
+  resolution: { ok: number; warn: number };
+  implicitStep: { ok: number; warn: number };
+}
+
+export const ACCURACY_THRESHOLDS: AccuracyThresholds = {
   balance: { ok: 1e-4, warn: 1e-2 },
   timeStep: { ok: 100, warn: 2500 },
   resolution: { ok: 10, warn: 2 },
-} as const;
+  implicitStep: { ok: 0.02, warn: 0.2 },
+};
 
 export interface AccuracyCheck {
-  key: "balance" | "timeStep" | "resolution";
+  key: "balance" | "timeStep" | "resolution" | "implicitStep" | "solver";
   level: AccuracyLevel;
   /** bewerteter Wert (Bilanz: relativer Fehler nach Abzug der Messgrenze) */
   value: number;
@@ -103,12 +115,18 @@ export interface AccuracyInputs {
   dtRatio: number | null;
   /** kleinste Körperausdehnung in Zellen (null ohne Körper) */
   minCells: number | null;
+  /** Schwellen des Modus (Standard: Interaktiv, ACCURACY_THRESHOLDS) */
+  thresholds?: AccuracyThresholds;
+  /** implizite Schritte: max|δ|/ΔT_Feld je Schritt; ersetzt dann das Kriterium τ/Δt_pos */
+  implicitChange?: number | null;
+  /** ein impliziter Lösevorgang hat die Toleranz verfehlt (Task_11) */
+  solverFailed?: boolean;
 }
 
 const RANK: Record<AccuracyLevel, number> = { none: 0, ok: 1, warn: 2, error: 3 };
 
 export function accuracyVerdict(inp: AccuracyInputs): AccuracyVerdict {
-  const T = ACCURACY_THRESHOLDS;
+  const T = inp.thresholds ?? ACCURACY_THRESHOLDS;
   const checks: AccuracyCheck[] = [];
   const b = inp.balance;
   if (b && Number.isFinite(b.relError)) {
@@ -121,7 +139,20 @@ export function accuracyVerdict(inp: AccuracyInputs): AccuracyVerdict {
   } else {
     checks.push({ key: "balance", value: Number.NaN, level: "none" });
   }
-  if (inp.dtRatio !== null && Number.isFinite(inp.dtRatio)) {
+  if (inp.implicitChange !== undefined && inp.implicitChange !== null) {
+    const r = inp.implicitChange;
+    checks.push({
+      key: "implicitStep",
+      value: r,
+      level: !Number.isFinite(r)
+        ? "none"
+        : r <= T.implicitStep.ok
+          ? "ok"
+          : r <= T.implicitStep.warn
+            ? "warn"
+            : "error",
+    });
+  } else if (inp.dtRatio !== null && Number.isFinite(inp.dtRatio)) {
     const r = inp.dtRatio;
     checks.push({
       key: "timeStep",
@@ -141,6 +172,7 @@ export function accuracyVerdict(inp: AccuracyInputs): AccuracyVerdict {
   } else {
     checks.push({ key: "resolution", value: Number.NaN, level: "ok" });
   }
+  if (inp.solverFailed) checks.push({ key: "solver", value: 1, level: "error" });
   let worst: AccuracyLevel = "none";
   for (const c of checks) if (RANK[c.level] > RANK[worst]) worst = c.level;
   // ohne Bilanz keine Gesamtaussage „gut“ (nur Warnungen anderer Kriterien werden schon gezeigt)

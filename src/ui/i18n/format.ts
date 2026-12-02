@@ -30,3 +30,29 @@ export function formatQuantity(value: number, unit: string, locale: Locale, digi
   if (!Number.isFinite(value)) return EMPTY;
   return `${formatNumber(value, locale, digits)}${NBSP}${unit}`;
 }
+
+const SUPERSCRIPT: Record<string, string> = {
+  "-": "⁻",
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+};
+
+/** Wissenschaftliche Schreibweise „8,2 · 10⁻⁶“ (z. B. Rückwärtsfehler des Lösers, Task_11). */
+export function formatScientific(value: number, locale: Locale, digits = 1): string {
+  if (!Number.isFinite(value)) return EMPTY;
+  if (value === 0) return "0";
+  const [m, e] = value.toExponential(digits).split("e") as [string, string];
+  const exp = String(Number(e))
+    .split("")
+    .map((c) => SUPERSCRIPT[c] ?? c)
+    .join("");
+  return `${formatNumber(Number(m), locale, digits)} · 10${exp}`;
+}

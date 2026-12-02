@@ -8,14 +8,23 @@ import { rkl2Stages, type SuppliedEnergy } from "./ref/rkl2";
 
 export type { SuppliedEnergy };
 
-/** Gewünschtes Zeitverfahren; "auto" = explizit bis Δt_pos, darüber RKL2. */
-export type TimeScheme = "auto" | "explicit" | "rkl2";
+/**
+ * Gewünschtes Zeitverfahren; "auto" = explizit bis Δt_pos, RKL2 bis IMPLICIT_FROM·Δt_pos, darüber
+ * Rückwärts-Euler mit MGPCG (Task_11).
+ */
+export type TimeScheme = "auto" | "explicit" | "rkl2" | "implicit";
+
+/**
+ * Ab diesem Vielfachen von Δt_pos wählt "auto" Rückwärts-Euler statt RKL2 (gemessene Kostengleichheit,
+ * Aufarbeitung Task_11, Abschnitt 8.4).
+ */
+export const IMPLICIT_FROM = 1e5;
 
 export interface StepPlan {
   /** Länge eines (Super-)Schritts, s */
   dt: number;
-  scheme: "explicit" | "rkl2";
-  /** Stufen (Operator-Auswertungen) je Schritt; explizit 1 */
+  scheme: "explicit" | "rkl2" | "implicit";
+  /** Stufen (Operator-Auswertungen) je Schritt; explizit und implizit 1 */
   stages: number;
   /** zellweise Positivitätsgrenze min Cap_p/D_p, s */
   dtPos: number;
@@ -27,6 +36,9 @@ const DT_SLACK = 1e-12;
 /** Wählt Verfahren und Stufenzahl für einen Schritt der Länge dt (Aufarbeitung Task_05, 2.3). */
 export function planTimeStep(dt: number, dtPos: number, scheme: TimeScheme = "auto"): StepPlan {
   if (!(dt > 0 && Number.isFinite(dt))) throw new RangeError(`Δt = ${dt} muss endlich und > 0 sein`);
+  if (scheme === "implicit" || (scheme === "auto" && dt > dtPos * IMPLICIT_FROM)) {
+    return { dt, scheme: "implicit", stages: 1, dtPos };
+  }
   const explicitOk = dt <= dtPos * (1 + DT_SLACK);
   if (scheme === "explicit" && !explicitOk) throw new StabilityError(dt, dtPos);
   if (scheme === "explicit" || (scheme === "auto" && explicitOk)) {
@@ -48,6 +60,37 @@ export interface EnergyReport {
   supplied: SuppliedEnergy;
   /** storedChange − supplied.total, J/m (ideal 0) */
   imbalance: number;
+}
+
+/** Standardtoleranz des Rückwärtsfehlers η für implizite Schritte und „stationär lösen“. */
+export const DEFAULT_LINEAR_TOL = 1e-5;
+
+export interface SteadyOptions {
+  /** Toleranz des Rückwärtsfehlers η (Standard: die mit setLinearTolerance gesetzte) */
+  tol?: number;
+  /** höchstens so viele CG-Iterationen (Standard 200) */
+  maxIterations?: number;
+  /** Fortschritt 0…1 (log. Residuumsabnahme bis zur Toleranz) und aktueller Rückwärtsfehler */
+  onProgress?: (fraction: number, eta: number) => void;
+  /** Abbruch: das Feld bleibt dann unverändert */
+  signal?: AbortSignal;
+}
+
+export interface SteadyResult {
+  converged: boolean;
+  cancelled: boolean;
+  iterations: number;
+  /** erreichter Rückwärtsfehler (wahres Residuum) */
+  eta: number;
+  /** Dauer, ms */
+  ms: number;
+}
+
+/** Fortschritt eines Lösevorgangs aus dem Rückwärtsfehler (Start η = 1). */
+export function steadyProgress(eta: number, tol: number): number {
+  if (!(eta > tol)) return 1;
+  if (!(eta < 1)) return 0;
+  return Math.min(1, Math.max(0, Math.log(eta) / Math.log(tol)));
 }
 
 export interface HeatSolverOptions {
@@ -77,6 +120,14 @@ export interface HeatSolver {
   /** Absolutes Temperaturfeld in K (Länge nx·ny); feste Zellen werden auf T_fix gesetzt. */
   setTemperature(T: ArrayLike<number>): void;
   setTimeStep(dt: number, scheme?: TimeScheme): StepPlan;
+  /** Toleranz des Rückwärtsfehlers für implizite Schritte und „stationär lösen“ (Modus, Task_11). */
+  setLinearTolerance(tol: number): void;
+  readonly linearTolerance: number;
+  /**
+   * Löst den stationären Zustand (MGPCG ab dem aktuellen Feld) und übernimmt ihn bei Konvergenz;
+   * Zeit, Schrittzahl und Bilanz werden dann zurückgesetzt. Wirft SingularProblemError ohne Verankerung.
+   */
+  solveSteady(opts?: SteadyOptions): Promise<SteadyResult>;
   /** Führt `count` Schritte der geplanten Länge aus (GPU: nur kodiert/übermittelt, kein Readback). */
   step(count?: number): void;
   /** Absolutes Temperaturfeld in K. */

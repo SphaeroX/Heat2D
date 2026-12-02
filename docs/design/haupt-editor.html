@@ -581,6 +581,12 @@
 .legend-arrow .ol-halo { fill: var(--overlay-halo); stroke: var(--overlay-halo); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
 .legend-arrow .ol-ink { fill: var(--overlay-ink); stroke: var(--overlay-ink); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
 
+/* === Stationär lösen und Modi (Task_11, per Delegation ergänzt; nur Tokens) === */
+.btn.steady-run { position: relative; overflow: hidden; min-width: 148px; justify-content: center; font-variant-numeric: tabular-nums; }
+.btn.steady-run .steady-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); pointer-events: none; transition: width var(--dur-fast) linear; }
+.toast .t-action { margin-top: var(--space-1); }
+.toast .t-text .num { font-variant-numeric: tabular-nums; }
+
 /* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
 html, body { margin: 0; }
 body.h2d { font-size: var(--fs-md); line-height: var(--lh-md); }
@@ -795,7 +801,7 @@ const L = {
   de: {
     file: 'Datei', edit: 'Bearbeiten', view: 'Ansicht', help: 'Hilfe', doc: 'Kühlkörper', docEmpty: 'Neue Szene', saved: 'gespeichert', unsaved: 'nicht gespeichert',
     reset: 'Auf t = 0 zurücksetzen', step: 'Einzelschritt', play: 'Start', pause: 'Pause', simTime: 'simulierte Zeit', running: 'läuft, × 96 erreicht', paused: 'pausiert',
-    steady: 'Stationär lösen', interactive: 'Interaktiv', accurate: 'Genau', accuracy: 'Genauigkeit', good: 'gut', check: 'prüfen', none: '–', regime: 'Leitung',
+    steady: 'Stationär lösen', steadyCancel: 'Abbrechen', steadyDone: 'Stationärer Zustand erreicht', steadyText: 'Residuum 8,2 · 10⁻⁶ nach 14 Zyklen (31 ms)', interactive: 'Interaktiv', accurate: 'Genau', accuracy: 'Genauigkeit', good: 'gut', check: 'prüfen', none: '–', regime: 'Leitung',
     select: 'Auswahl (V)', rect: 'Rechteck (R)', ellipse: 'Ellipse (E)', polygon: 'Polygon (P)', sensor: 'Sensor (S)', hand: 'Hand (H)', zoom: 'Zoom (Z)',
     colormap: 'Farbskala', iso: 'Isothermen', flux: 'Wärmestrom', stream: 'Stromlinien', fit: 'Einpassen',
     obj: 'Objekt', scene: 'Szene', geometry: 'Geometrie', position: 'Position', size: 'Größe', rotation: 'Drehung', material: 'Material', thermal: 'Thermisch',
@@ -815,7 +821,7 @@ const L = {
   en: {
     file: 'File', edit: 'Edit', view: 'View', help: 'Help', doc: 'Heat sink', docEmpty: 'New scene', saved: 'saved', unsaved: 'unsaved',
     reset: 'Reset to t = 0', step: 'Single step', play: 'Run', pause: 'Pause', simTime: 'simulated time', running: 'running, × 96 reached', paused: 'paused',
-    steady: 'Solve steady state', interactive: 'Interactive', accurate: 'Accurate', accuracy: 'Accuracy', good: 'good', check: 'check', none: '–', regime: 'Conduction',
+    steady: 'Solve steady state', steadyCancel: 'Cancel', steadyDone: 'Steady state reached', steadyText: 'Residual 8.2 · 10⁻⁶ after 14 cycles (31 ms)', interactive: 'Interactive', accurate: 'Accurate', accuracy: 'Accuracy', good: 'good', check: 'check', none: '–', regime: 'Conduction',
     select: 'Select (V)', rect: 'Rectangle (R)', ellipse: 'Ellipse (E)', polygon: 'Polygon (P)', sensor: 'Sensor (S)', hand: 'Hand (H)', zoom: 'Zoom (Z)',
     colormap: 'Colour scale', iso: 'Isotherms', flux: 'Heat flow', stream: 'Streamlines', fit: 'Fit',
     obj: 'Object', scene: 'Scene', geometry: 'Geometry', position: 'Position', size: 'Size', rotation: 'Rotation', material: 'Material', thermal: 'Thermal',
@@ -977,6 +983,12 @@ function statusbar(t, f) {
     <span class="item">f32</span>
   </footer>`;
 }
+// Task_11: „Stationär lösen“ – läuft: Abbrechen-Knopf mit Fortschritt (Prozent + 2-px-Balken in --accent)
+function steadyBtn(t, f) {
+  if (!f.steadyRun) return `<button class="btn" type="button">${ic('steady')}${t.steady}</button>`;
+  return `<button class="btn steady-run" type="button" aria-label="${t.steadyCancel}">${ic('close')}${t.steadyCancel} <span class="num">${f.lang === 'de' ? '62 %' : '62%'}</span><span class="steady-bar" style="width:62%"></span></button>`;
+}
+
 function topbar(t, f, compact) {
   return `<header class="ed-top">
     <div class="ed-brand">${logo}${compact ? '' : 'Heat2D'}</div>
@@ -985,7 +997,7 @@ function topbar(t, f, compact) {
     <button class="icon-btn" type="button" aria-label="Rückgängig">${ic('undo')}</button><button class="icon-btn" type="button" aria-label="Wiederholen" disabled>${ic('redo')}</button>
     <div class="ed-doc"><b>${f.empty ? t.docEmpty : t.doc}</b><span>${f.empty ? t.unsaved : t.saved}</span></div>
     <span class="ed-spacer"></span>
-    ${f.device === 'tablet-p' ? '' : `${timeCtl(t, f)}<button class="btn" type="button">${ic('steady')}${t.steady}</button><span class="ed-spacer"></span>`}
+    ${f.device === 'tablet-p' ? '' : `${timeCtl(t, f)}${steadyBtn(t, f)}<span class="ed-spacer"></span>`}
     ${modeSeg(t, f)}${badgeAcc(t, f)}${f.device === 'desktop' ? `<span class="badge badge--outline">${t.regime}</span>` : ''}
     <div class="sep-v"></div>
     ${f.device === 'desktop' ? `<button class="icon-btn" type="button" aria-label="Theme">${ic(f.theme === 'dark' ? 'moon' : 'sun')}</button><button class="btn btn--ghost btn--sm" type="button">${ic('globe')}${f.lang.toUpperCase()}</button><button class="icon-btn" type="button" aria-label="Einstellungen">${ic('gear')}</button>` : `<button class="icon-btn" type="button" aria-label="${t.more}">${ic('more')}</button>`}
@@ -1001,6 +1013,7 @@ function desktop(f) {
       <div class="ed-stage">${fieldBox(f, 960, 480)}${legendV(f, 420)}
         ${f.empty ? `<div class="ed-hint" style="left:calc(50% - 36px)"><h3>${t.emptyTitle}</h3><p>${t.emptyText}</p><div class="ds-row"><button class="btn btn--primary" type="button">${ic('rect')}${t.emptyDraw}<span class="kbd" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.5)">R</span></button><button class="btn" type="button">${t.emptyExample}</button></div></div>` : ''}
         ${f.warn ? `<div class="ed-toasts"><div class="toast toast--warn" role="status"><span>${ic('warn')}</span><div class="t-body"><span class="t-title">${t.warnTitle}</span><span class="t-text">${t.warnText}</span><span style="margin-top:4px"><button class="btn btn--sm" type="button">${t.warnBtn}</button></span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
+        ${f.steadyToast ? `<div class="ed-toasts"><div class="toast toast--ok" role="status"><span>${ic('check')}</span><div class="t-body"><span class="t-title">${t.steadyDone}</span><span class="t-text">${t.steadyText}</span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
       </div>
     </section>
     <aside class="ed-insp panel">
@@ -1329,6 +1342,8 @@ const FRAMES = [
     notes: ['Ansicht-Leiste: Farbskala (Dropdown mit Mini-Verlauf), Schalter Isothermen, Wärmestrom, Stromlinien (bis Task_15 deaktiviert), daneben „Anzeigeoptionen“ (Popover 340 px, `--bg-raised`, `--shadow-2`).', 'Anzeigeoptionen: Skala Automatisch/Fest (fest: Min/Max in der Temperatureinheit), Isothermen-Abstand (Automatisch ≈ 8 Linien oder 0,1…50 K), Pfeillänge Linear/Logarithmisch (3 Dekaden). Einstellungen gelten im Browser, nicht in der Szene.', 'Isothermen und Pfeile werden in Bildschirmauflösung gezeichnet (1 px weißer Kern, 1 px schwarzer Halo, Deckkraft 0,85/0,55 wie die Pfeile im Entwurf), Pfeile auf einem groben Raster (≈ 28 px), Pfeil in Richtung −k∇T.', 'Legende: Titel mit Einheit und Schalter auto/fest (Schloss), Isothermen als Marken auf dem Verlauf, darunter „Isothermen alle 5 K“ und ein Referenzpfeil mit Betrag (volle Länge) und Längenart.'] },
   { id: 'visualisierung-hell-en', nav: 'Visualisierung hell (EN)', title: 'Task_10 – Desktop 1440 × 900, hell, Englisch: Farbskala Cividis, Bereich fest, Dropdown offen', w: 1440, h: 900, theme: 'light', lang: 'en', device: 'desktop10', running: true, selected: true, cmap: 'cividis', cmapMenu: true, fixedRange: true, linear: true, mode: 'interactive',
     notes: ['Farbskalen: Inferno (Standard), Viridis, Cividis (farbfehlsichtig), Wärmebild (Iron); kein Jet/Turbo. Der Mini-Verlauf zeigt die Skala.', 'Bereich fest (Schloss in der Legende): Werte außerhalb werden auf die Endfarben geklemmt. Pfeile linear: Länge proportional zum Betrag, Referenzpfeil = volle Länge.'] },
+  { id: 'stationaer', nav: 'Stationär lösen', title: 'Task_11 – Desktop 1440 × 900, dunkel: Modus Genau, „Stationär lösen“ läuft (Fortschritt, Abbrechen), Ergebnis-Toast', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: false, selected: true, mode: 'accurate', steadyRun: true, steadyToast: true,
+    notes: ['„Stationär lösen“ (Strg+Enter): während des Lösens wird der Knopf zu „Abbrechen“ mit Fortschritt in Prozent (Tabellenziffern) und einem 2-px-Balken in `--accent` an der Unterkante (`.btn.steady-run`, `.steady-bar`); die Simulation pausiert solange. Abbrechen lässt das Feld unverändert.', 'Fertig: Toast „Stationärer Zustand erreicht“ (`.toast--ok`) mit Rückwärtsfehler, Iterationen und Dauer; nicht konvergiert oder unlösbar (adiabat ohne feste Temperatur): `.toast--error` mit Grund. Hier sind Laufzustand und Ergebnis-Toast gleichzeitig gezeigt (nur Entwurf).', 'Modus Interaktiv/Genau (Segmented in der Kopfleiste): Genau = kleinerer Zeitschritt (4·Δt_pos statt 27·Δt_pos), Löser-Toleranz 10⁻⁵ statt 10⁻⁴, strengere Ampelschwellen (Tabelle in docs/design.md). Der Warn-Toast der Ampel bietet im Modus Interaktiv „Zu „Genau“ wechseln“ (Aktion in `.t-action`).'] },
 ];
 const box = document.getElementById('frames');
 document.getElementById('pg-nav').innerHTML = FRAMES.map((f) => `<a href="#${f.id}">${f.nav}</a>`).join('');

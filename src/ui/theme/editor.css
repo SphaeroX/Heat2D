@@ -167,3 +167,9 @@
 .legend-arrow { flex: none; overflow: visible; }
 .legend-arrow .ol-halo { fill: var(--overlay-halo); stroke: var(--overlay-halo); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
 .legend-arrow .ol-ink { fill: var(--overlay-ink); stroke: var(--overlay-ink); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+
+/* === Stationär lösen und Modi (Task_11, per Delegation ergänzt; nur Tokens) === */
+.btn.steady-run { position: relative; overflow: hidden; min-width: 148px; justify-content: center; font-variant-numeric: tabular-nums; }
+.btn.steady-run .steady-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); pointer-events: none; transition: width var(--dur-fast) linear; }
+.toast .t-action { margin-top: var(--space-1); }
+.toast .t-text .num { font-variant-numeric: tabular-nums; }

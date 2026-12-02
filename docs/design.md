@@ -420,7 +420,9 @@ Klassennamen aus dem CSS-Block (Vorlage für Svelte-Komponenten). Zustände: Nor
 | Zeitschritt τ/Δt_pos | ≤ 100 (RKL2 s ≈ 20) | ≤ 2500 (s ≈ 100) | > 2500 | RKL2 bleibt stabil, verliert aber bei großen Stufenzahlen Genauigkeit für schnelle Vorgänge (Aufarbeitung Task_05, 7). App-Standard 27. |
 | kleinster Körper in Zellen (gröbere Richtung) | ≥ 10 | ≥ 2 | < 2 | Flächenfehler < 0,05 % ab 10 Zellen, bis 5 % bei 1 × 1 Zelle (Aufarbeitung Task_06, 6). |
 
-Ohne Bilanz (Start, Gleichgewicht ohne Umsatz) neutral „–“, außer ein anderes Kriterium warnt. Die Schwellen gelten für beide Modi; der Vorschlag aus Task_01 (gut < 1 % bzw. < 5 %) beschrieb die Ergebnisgenauigkeit gegen Benchmarks, nicht den Bilanzfehler – Modus-abhängige Kriterien (Löser-Toleranz, „nicht konvergiert = unzuverlässig“) ergänzt Task_11.
+Ohne Bilanz (Start, Gleichgewicht ohne Umsatz) neutral „–“, außer ein anderes Kriterium warnt. Der Vorschlag aus Task_01 (gut < 1 % bzw. < 5 %) beschrieb die Ergebnisgenauigkeit gegen Benchmarks, nicht den Bilanzfehler.
+
+**Modi und weitere Kriterien (Task_11, per Delegation):** Die Tabelle oben gilt im Modus **Interaktiv**. Modus **Genau** bewertet strenger: Bilanzfehler gut < 1·10⁻⁵ / prüfen < 1·10⁻³, τ/Δt_pos gut ≤ 10 / prüfen ≤ 100, kleinster Körper gut ≥ 20 / prüfen ≥ 5 Zellen. Zwei neue Kriterien in beiden Modi: **Gleichungslöser nicht konvergiert** (ein impliziter Schritt hat die Toleranz verfehlt) = unzuverlässig; bei **impliziten Zeitschritten** ersetzt die relative Änderung je Schritt max|δ|/ΔT_Feld das Kriterium τ/Δt_pos (Interaktiv gut ≤ 2 % / prüfen ≤ 20 %, Genau ≤ 0,5 % / ≤ 5 %; Rückwärts-Euler ist stabil, der Zeitfehler wächst mit der Änderung je Schritt). Werte in `src/sim/modes.ts` und `ACCURACY_THRESHOLDS`, Begründung: Aufarbeitung Task_11, Abschnitt 7.
 
 ## Touch- und Fokusregeln
 
@@ -532,6 +534,15 @@ Ergänzt im Block `Visualisierung Wärme` von [`docs/design/haupt-editor.html`](
 - **Wärmestrompfeile:** q = −k∇T aus den Flächenflüssen (wie die Wärmestromsensoren), auf einem groben Raster mit ≈ 28 CSS-px Abstand (Zweierpotenz in Zellen, folgt dem Zoom), Pfeil mittig am Rasterpunkt; Schaft 1 px, Spitze 5 × 7 px, Kern/Halo wie Isothermen. Länge: linear (∝ |q|) oder logarithmisch über 3 Dekaden (je Dekade ein Drittel), volle Länge = 0,9 × Rasterabstand bei der Referenz q_ref = nächster 1-2-5-Wert über dem größten sichtbaren Betrag; kürzere als 2 px entfallen.
 - **Legende:** Titel „T“ + Einheit, rechts Schalter auto/fest (`button.range-lock`: „auto“ bzw. Schloss + „fest“, Klick hält die aktuellen Grenzen fest bzw. gibt sie frei). Ticks auf schönen Werten (Lage nach Wert, nicht gleichmäßig), Isothermen als Marken `.iso-mark` (weiß mit schwarzem Halo) auf dem Verlauf; darunter `.legend-extra` mit „Isothermen alle 5 K“ (Icon `isotherm`) und Referenzpfeil (`.legend-arrow`, Kern/Halo) + Betrag q_ref + „log.“/„linear“. Zwischen Titel und Verlauf `--space-2` Abstand (behebt die Überlappung von Titel und oberstem Tick seit Task_03). Horizontal (Tablet hoch): Ticks nach Lage positioniert, Extras in einer Zeile.
 - **Overlay-Ebene:** `.ed-overlay-gl` (Canvas über dem Feld, unter Konturen, Sensoren und Auswahl; keine Zeigerereignisse).
+
+### Stationär lösen und Modi (Task_11, per Delegation)
+
+Ergänzt im Block `Stationär lösen und Modi` von [`docs/design/haupt-editor.html`](design/haupt-editor.html) (wörtlich in `src/ui/theme/editor.css`, per Test geprüft), nur aus Tokens; Ansicht „Stationär lösen“ (Desktop dunkel, Modus Genau, Lösen läuft, Ergebnis-Toast). **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Modus Interaktiv/Genau:** das vorhandene Segmented in der Kopfleiste (Tablet: ebenfalls Kopf) schaltet live um; Genau = Teilschritt 4·Δt_pos statt 27·Δt_pos (RKL2 s = 4 statt 10), Löser-Toleranz 10⁻⁶ statt 10⁻⁵ (Energienorm), strengere Ampel (oben). Browser-Einstellung (`heat2d.mode`), nicht Teil der Szene.
+- **Stationär lösen** (Knopf in der Zeitsteuerung, Tablet hoch in der Zeitleiste; Kürzel Strg+Enter): Während des Lösens wird der Knopf zu `.btn.steady-run` „Abbrechen“ mit Fortschritt in Prozent (Tabellenziffern, aus der logarithmischen Abnahme des Fehlermaßes bis zur Toleranz) und einem 2-px-Balken `.steady-bar` in `--accent` an der Unterkante; die Simulation pausiert solange, Szenenänderungen werden danach übernommen. Abbrechen lässt das Feld unverändert. Bei 1024² dauert das Lösen typischerweise < 0,1 s, der Laufzustand ist dann nur kurz sichtbar.
+- **Ergebnis:** Toast `.toast--ok` „Stationärer Zustand erreicht“ mit „Residuum 8,2 · 10⁻⁶ nach 14 Zyklen (31 ms)“ (verschwindet nach 6 s), bei Nicht-Konvergenz oder unlösbarem Problem (adiabat ohne feste Temperatur) `.toast--error` mit Grund. Die simulierte Zeit läuft weiter, die Energiebilanz beginnt neu (die Anzeige hält bis zur nächsten Diagnose den letzten Wert).
+- **Ampel-Toast:** im Modus Interaktiv mit Aktion „Zu „Genau“ wechseln“ (`.btn.btn--sm` in `.t-action`), wie im Entwurf „Englisch, Warnung“.
 
 ### Touch-Gesten (Tablet)
 

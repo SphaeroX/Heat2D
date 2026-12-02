@@ -285,6 +285,17 @@ export const de = {
   "accuracy.reason.resolution": "kleinster Körper nur {v} Zellen breit",
   "accuracy.dismiss": "Meldung schließen",
   "status.pointerT": "T {v}",
+  "time.steadyCancel": "Abbrechen",
+  "time.steadyRunning": "Stationär lösen läuft, {p} – abbrechen",
+  "steady.done": "Stationärer Zustand erreicht",
+  "steady.doneText": "Residuum {eta} nach {n} Zyklen ({ms} ms)",
+  "steady.failed": "Stationär lösen fehlgeschlagen",
+  "steady.notConverged": "Nicht konvergiert: Residuum {eta} nach {n} Zyklen. Das Feld bleibt unverändert.",
+  "steady.singular":
+    "Ohne feste Temperatur oder Wärmeübergang am Rand ist der stationäre Zustand nicht eindeutig.",
+  "mode.switchAccurate": "Zu „Genau“ wechseln",
+  "accuracy.reason.implicitStep": "Änderung je Zeitschritt {v}",
+  "accuracy.reason.solver": "Gleichungslöser nicht konvergiert",
 } satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof de;

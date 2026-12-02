@@ -1,10 +1,11 @@
 import { rkl2MaxDt } from "../ref/rkl2";
 import { twoMaterialScene } from "../scenes";
+import type { StepPlan } from "../solver";
 import { GpuHeatSolver } from "./heat-solver";
 
 export interface StepRateResult {
   n: number;
-  scheme: "explicit" | "rkl2";
+  scheme: StepPlan["scheme"];
   stages: number;
   /** (Super-)Schritte je Sekunde Wanduhr */
   stepsPerSecond: number;

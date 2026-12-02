@@ -16,6 +16,8 @@ Temperatur- und Strömungsfeld sind über Boussinesq-Auftrieb gekoppelt; die Wä
 - **Aus der GPU-Leitung (Task_05):** Diffusionsschritt per `GpuHeatSolver.encodeSteps()` (RKL2 über den ganzen Strömungsschritt, Stufenzahl aus `planTimeStep`) im Operator-Splitting; RKL2-Stufen sind für allgemeines `M(Y)` formuliert (Konvektionsterme dürfen aber nicht hinein – Splitting). Der Stufenkernel nutzt bereits 8 Storage-Buffer (WebGPU-Mindestlimit): weitere Felder (Geschwindigkeit, Volumenanteile) brauchen eigene Kernel oder Packen.
 
 - **Aus dem Szenenmodell (Task_06):** Leitung in Teilzellen nutzt Halbzellen-Leitfähigkeiten (`ConductionProblem.kHalf`, Laminat-Regel; `docs/research/Task_06-szenenmodell-rasterung.md`); für die konjugierte Kopplung Fest/Fluid an schrägen Wänden dieselbe Regel verwenden, damit der Wandwiderstand konsistent bleibt. Fluid-Volumen- und Flächenanteile kommen aus derselben Rasterung (`F.SOLID`, `F.OPEN_W`, `F.OPEN_S`).
+- **Aus Task_11:** Leitung kann implizit (Rückwärts-Euler + MGPCG, `setTimeStep(dt, "implicit")`, `encodeSteps` kodiert alles ohne Readback, festes Iterationsbudget je Schritt `implicitIterations` mit Einfrieren nach Konvergenz) – im Operator-Splitting für den Diffusionsschritt über das ganze Bildintervall nutzbar. Modus „Genau“ (`src/sim/modes.ts`) bedeutet bisher: Teilschritt 4·Δt_pos, Löser-Toleranz 1e-6, strengere Ampel; für Konvektion die CFL-Grenze je Modus dort ergänzen.
+
 ## Umfang
 
 **Gehört dazu:**

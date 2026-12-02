@@ -3,6 +3,7 @@
 // (die Kopplung G·T_fix steht auf der rechten Seite) → symmetrisch positiv definit.
 
 import { boundaryCell, type Coefficients } from "./coefficients";
+import { fineLevel, type MgOptions, MultigridPreconditioner } from "./multigrid";
 import { diagonal, netHeatInflow } from "./operator";
 import { type PcgOptions, type PcgResult, solvePcg } from "./pcg";
 import { SIDES } from "./problem";
@@ -14,6 +15,15 @@ export class SingularProblemError extends Error {
     );
     this.name = "SingularProblemError";
   }
+}
+
+/** Optionen der impliziten/stationären Löser. */
+export interface ImplicitOptions extends PcgOptions {
+  /**
+   * Mehrgitter-V-Zyklus als Vorkonditionierer (MGPCG, Aufarbeitung Task_11) statt Jacobi.
+   * `{}` = Standardeinstellungen.
+   */
+  multigrid?: MgOptions;
 }
 
 export interface SolveResult extends PcgResult {
@@ -53,8 +63,9 @@ function applySystem(c: Coefficients, cDiag: Float64Array, v: Float64Array, out:
 function solveSystem(
   c: Coefficients,
   capOverDt: Float64Array,
+  invDt: number,
   t0: Float64Array,
-  opts: PcgOptions,
+  opts: ImplicitOptions,
 ): SolveResult {
   const n = c.cap.length;
   const d = diagonal(c);
@@ -71,7 +82,12 @@ function solveSystem(
   const w = new Float64Array(n);
   for (let p = 0; p < n; p++) w[p] = c.fixed[p] === 1 ? 0 : 1;
   const delta = new Float64Array(n);
-  const res = solvePcg((v, out) => applySystem(c, mDiag, v, out), mDiag, b, delta, { deflation: w, ...opts });
+  const pcgOpts: PcgOptions = { deflation: w, ...opts };
+  if (opts.multigrid) {
+    const mg = new MultigridPreconditioner(fineLevel(c), opts.multigrid, invDt);
+    pcgOpts.precondition = (r, z) => mg.apply(r, z);
+  }
+  const res = solvePcg((v, out) => applySystem(c, mDiag, v, out), mDiag, b, delta, pcgOpts);
   for (let p = 0; p < n; p++) base[p] = (base[p] ?? 0) + (c.fixed[p] === 1 ? 0 : (delta[p] ?? 0));
   return { T: base, ...res };
 }
@@ -81,15 +97,15 @@ export function stepImplicit(
   c: Coefficients,
   T: Float64Array,
   dt: number,
-  opts: PcgOptions = {},
+  opts: ImplicitOptions = {},
 ): SolveResult {
   if (!(dt > 0 && Number.isFinite(dt))) throw new RangeError(`Δt = ${dt} muss endlich und > 0 sein`);
   const capOverDt = c.cap.map((v) => v / dt);
-  return solveSystem(c, capOverDt, T, opts);
+  return solveSystem(c, capOverDt, 1 / dt, T, opts);
 }
 
 /** true, wenn mindestens eine freie Zelle an eine feste Zelle grenzt oder einen Rand mit A > 0 hat. */
-function isAnchored(c: Coefficients): boolean {
+export function isAnchored(c: Coefficients): boolean {
   let anyFree = false;
   let anyFixed = false;
   for (const f of c.fixed) {
@@ -108,7 +124,7 @@ function isAnchored(c: Coefficients): boolean {
   return false;
 }
 
-export interface SteadyOptions extends PcgOptions {
+export interface SteadyOptions extends ImplicitOptions {
   /** Ausgangsfeld, von dem aus der Zuwachs gelöst wird (Standard: 0) */
   initial?: Float64Array;
 }
@@ -117,5 +133,5 @@ export interface SteadyOptions extends PcgOptions {
 export function solveSteady(c: Coefficients, opts: SteadyOptions = {}): SolveResult {
   if (!isAnchored(c)) throw new SingularProblemError();
   const n = c.cap.length;
-  return solveSystem(c, new Float64Array(n), opts.initial ?? new Float64Array(n), opts);
+  return solveSystem(c, new Float64Array(n), 0, opts.initial ?? new Float64Array(n), opts);
 }

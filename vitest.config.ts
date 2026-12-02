@@ -35,6 +35,9 @@ export default defineConfig({
           name: "browser",
           include: ["tests/browser/**/*.test.ts"],
           testTimeout: 60_000,
+          // Testdateien nacheinander: parallele GPU-Last verfälscht die Zeitmessungen der *.bench-Tests
+          // (Task_11: edit-latency 29 statt < 16 ms, stationär 1024² 4,9 statt 0,05 s im Parallelbetrieb)
+          fileParallelism: false,
           browser: {
             enabled: true,
             headless: true,

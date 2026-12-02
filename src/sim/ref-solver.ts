@@ -2,19 +2,25 @@
 // Orakel für den GPU-Löser und Grundlage des CPU-Modus (Task_12). Kein DOM.
 
 import { buildCoefficients, type Coefficients } from "./ref/coefficients";
-import { storedEnergy } from "./ref/energy";
+import { powerTerms, storedEnergy } from "./ref/energy";
 import { maxStableDt } from "./ref/explicit";
+import { isAnchored, SingularProblemError, solveSteady, stepImplicit } from "./ref/implicit";
+import { ConvergenceError } from "./ref/pcg";
 import type { ConductionProblem, Grid } from "./ref/problem";
 import { stepRkl2Balanced } from "./ref/rkl2";
 import {
+  DEFAULT_LINEAR_TOL,
   DEFAULT_T_REF,
   type EnergyReport,
   emptySupplied,
   type HeatSolver,
   type HeatSolverOptions,
   planTimeStep,
+  type SteadyOptions,
+  type SteadyResult,
   type StepPlan,
   type SuppliedEnergy,
+  steadyProgress,
   type TimeScheme,
 } from "./solver";
 
@@ -30,6 +36,7 @@ export class RefHeatSolver implements HeatSolver {
   private _steps = 0;
   private e0 = 0;
   private sup: SuppliedEnergy = emptySupplied();
+  private tol = DEFAULT_LINEAR_TOL;
 
   constructor(problem: ConductionProblem, opts: HeatSolverOptions = {}) {
     this.tRef = opts.tRef ?? DEFAULT_T_REF;
@@ -92,15 +99,81 @@ export class RefHeatSolver implements HeatSolver {
     return plan;
   }
 
+  get linearTolerance(): number {
+    return this.tol;
+  }
+
+  setLinearTolerance(tol: number): void {
+    if (!(tol > 0 && tol < 1)) throw new RangeError(`Toleranz ${tol} muss in (0, 1) liegen`);
+    this.tol = tol;
+  }
+
   step(count = 1): void {
     const plan = this._plan;
     if (!plan) throw new Error("Kein Zeitschritt gesetzt (setTimeStep aufrufen)");
+    if (plan.scheme === "implicit") {
+      for (let n = 0; n < count; n++) {
+        this.T = stepImplicit(this.c, this.T, plan.dt, { tol: this.tol, multigrid: {} }).T;
+        // Rückwärts-Euler: E(Tⁿ⁺¹) − E(Tⁿ) = Δt·P(Tⁿ⁺¹) (Task_04, Abschnitt 6)
+        const p = powerTerms(this.c, this.T);
+        const s = this.sup;
+        s.west += plan.dt * p.west;
+        s.east += plan.dt * p.east;
+        s.south += plan.dt * p.south;
+        s.north += plan.dt * p.north;
+        s.source += plan.dt * p.source;
+        s.fixed += plan.dt * p.fixed;
+        s.total += plan.dt * p.total;
+        this._time += plan.dt;
+        this._steps++;
+      }
+      return;
+    }
     for (let n = 0; n < count; n++) {
       const r = stepRkl2Balanced(this.c, this.T, plan.dt, plan.stages);
       this.T = r.T;
       for (const key of Object.keys(this.sup) as (keyof SuppliedEnergy)[]) this.sup[key] += r.supplied[key];
       this._time += plan.dt;
       this._steps++;
+    }
+  }
+
+  async solveSteady(opts: SteadyOptions = {}): Promise<SteadyResult> {
+    const t0 = performance.now();
+    if (!isAnchored(this.c)) throw new SingularProblemError();
+    const tol = opts.tol ?? this.tol;
+    const ms = () => performance.now() - t0;
+    if (opts.signal?.aborted) return { converged: false, cancelled: true, iterations: 0, eta: 1, ms: ms() };
+    try {
+      const r = solveSteady(this.c, {
+        tol,
+        multigrid: {},
+        initial: this.T,
+        maxIterations: opts.maxIterations ?? 200,
+        onIteration: () => undefined,
+      });
+      this.T = r.T;
+      this.applyFixed();
+      this.resetBalance();
+      opts.onProgress?.(steadyProgress(r.relativeResidual, tol), r.relativeResidual);
+      return {
+        converged: true,
+        cancelled: false,
+        iterations: r.iterations,
+        eta: r.relativeResidual,
+        ms: ms(),
+      };
+    } catch (e) {
+      if (e instanceof ConvergenceError) {
+        return {
+          converged: false,
+          cancelled: false,
+          iterations: e.iterations,
+          eta: e.relativeResidual,
+          ms: ms(),
+        };
+      }
+      throw e;
     }
   }
 

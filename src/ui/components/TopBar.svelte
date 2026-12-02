@@ -1,11 +1,13 @@
 <script lang="ts">
 import type { AccuracyVerdict } from "../../sim/balance";
+import type { AccuracyMode } from "../../sim/modes";
 import type { EditorLayout } from "../editor/layout";
 import type { Locale, Translate } from "../i18n/translate";
 import type { Theme } from "../theme/theme";
 import Icon from "./Icon.svelte";
 import Logo from "./Logo.svelte";
 import MenuButton, { type MenuEntry } from "./MenuButton.svelte";
+import SteadyButton from "./SteadyButton.svelte";
 import TimeControls from "./TimeControls.svelte";
 
 let {
@@ -32,6 +34,10 @@ let {
   editEntries = [],
   accuracy = { level: "none", checks: [] },
   accuracyDetail = "",
+  mode = "interactive",
+  onMode = () => {},
+  steady = null,
+  onSteady = () => {},
 }: {
   t: Translate;
   locale: Locale;
@@ -57,6 +63,12 @@ let {
   /** Genauigkeitsampel (Task_09) und Begründung als Tooltip */
   accuracy?: AccuracyVerdict;
   accuracyDetail?: string;
+  /** Genauigkeitsmodus (Task_11) */
+  mode?: AccuracyMode;
+  onMode?: (m: AccuracyMode) => void;
+  /** „Stationär lösen“ läuft (Fortschritt) bzw. null */
+  steady?: { progress: number } | null;
+  onSteady?: () => void;
 } = $props();
 
 const ACC = $derived(
@@ -126,12 +138,22 @@ const moreEntries = $derived<MenuEntry[]>([
   <span class="ed-spacer"></span>
   {#if layout !== "tablet-p"}
     <TimeControls {t} {locale} {running} {ready} {simTime} {realtimeFactor} {onTogglePlay} {onReset} {onStep} />
-    <button class="btn" type="button" disabled><Icon name="steady" />{t("time.steady")}</button>
+    <SteadyButton {t} {locale} {ready} {steady} {onSteady} />
     <span class="ed-spacer"></span>
   {/if}
-  <div class="segmented" role="group" aria-label={t("mode.label")}>
-    <button type="button" aria-pressed="true" disabled>{t("mode.interactive")}</button>
-    <button type="button" aria-pressed="false" disabled>{t("mode.accurate")}</button>
+  <div class="segmented" role="group" aria-label={t("mode.label")} data-testid="mode">
+    <button
+      type="button"
+      aria-pressed={mode === "interactive"}
+      data-testid="mode-interactive"
+      onclick={() => onMode("interactive")}>{t("mode.interactive")}</button
+    >
+    <button
+      type="button"
+      aria-pressed={mode === "accurate"}
+      data-testid="mode-accurate"
+      onclick={() => onMode("accurate")}>{t("mode.accurate")}</button
+    >
   </div>
   <span class="badge {ACC.cls}" data-testid="accuracy" data-level={accuracy.level} title={accuracyDetail || undefined}>
     <span class="dot"></span>{t("accuracy.label")} <span class="b-state">{ACC.text}</span>

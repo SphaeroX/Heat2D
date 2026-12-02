@@ -18,6 +18,8 @@ Eine Galerie mit eigenen Beispielszenen (keine Energy2D-Dateien) zeigt, was Heat
 - **Aus Task_08:** Galerie-Szenen nur mit Bibliotheksmaterialien (Schlüssel = Bibliotheks-ID, Werte unverändert; `matchLibrary` erkennt sie), damit jede Zahl eine Quelle hat. Der Test „Beispielszene nutzt ausschließlich Bibliotheksmaterialien“ in `tests/unit/core/materials/library.test.ts` lässt sich auf die Galerie übertragen.
 - **Aus Task_09 (Ampel):** Der Smoke-Test „ohne Warnung der Genauigkeitsampel“ kann `accuracyVerdict` mit `summarizeBalance(readEnergy())`, `plan.dt/plan.dtPos` und `minCellsAcrossBodies(doc)` direkt prüfen (Beispiel: `tests/browser/sim/gpu/balance.test.ts`). Achtung: Körper unter 10 Zellen lösen „prüfen“ aus – Galerie-Szenen entsprechend auflösen.
 
+- **Aus Task_11:** ISO 10211 Fall 1 und 2 liegen als Szenen vor (`src/core/scene/examples/iso10211-fall1.json`, `iso10211-fall2.json`, mit Thermometern an den Normpunkten; ISO-Materialien sind normdefiniert, keine Bibliotheksmaterialien – Ausnahme von der Task_08-Regel bewusst). Auswertung (Punkte auf Zellecken/Oberflächen, Wärmestrom) und Sollwerte: `tests/helpers/iso10211.ts`, Definition: Aufarbeitung Task_11, Abschnitt 6. „Stationär lösen“ liefert die Galerieergebnisse in < 0,1 s.
+
 ## Umfang
 
 **Gehört dazu:**

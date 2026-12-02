@@ -6,6 +6,8 @@ export type Shortcut =
   | { kind: "tool"; tool: Tool }
   | { kind: "delete" | "backspace" | "undo" | "redo" | "copy" | "paste" | "cut" | "duplicate" }
   | { kind: "escape" | "enter" | "playPause" | "step" | "fit" | "save" | "open" }
+  /** Strg+Enter: stationär lösen (Task_11) */
+  | { kind: "steady" }
   /** S: Sensor-Werkzeug (erneut drücken wechselt Thermometer → Wärmestrom → Bereichsmittel) */
   | { kind: "sensor" }
   | { kind: "nudge"; dx: number; dy: number }
@@ -42,6 +44,7 @@ const MOD_KEYS: Record<string, Shortcut> = {
   "0": { kind: "fit" },
   s: { kind: "save" },
   o: { kind: "open" },
+  Enter: { kind: "steady" },
 };
 const PLAIN_KEYS: Record<string, Shortcut> = {
   Delete: { kind: "delete" },
