@@ -475,6 +475,18 @@ export class CpuRuntime implements Runtime {
       steady: this.steadyState,
       framesPerSecond: this.fps,
       backend: "cpu",
+      // Strömung rechnet nur die GPU (Task_13: f64-Referenz bei 128² ≈ 16 ms je Teilschritt > Bildbudget)
+      flow: (this.applied ?? this.scene).flow
+        ? {
+            time: 0,
+            dt: Number.NaN,
+            substepsPerFrame: 0,
+            maxSpeed: Number.NaN,
+            failed: false,
+            error: null,
+            unsupported: true,
+          }
+        : null,
     });
   }
 

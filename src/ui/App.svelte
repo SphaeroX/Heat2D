@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
 import { applyCommand, type Command } from "../core/scene/commands";
+import flowExampleScene from "../core/scene/examples/kanal-hindernis.json?raw";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
 import { nextSensorId, sceneSensors } from "../core/scene/sensors";
@@ -242,6 +243,7 @@ let stats = $state<RuntimeStats>({
   steady: null,
   framesPerSecond: Number.NaN,
   backend: "gpu",
+  flow: null,
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let overlayCanvas = $state<HTMLCanvasElement | null>(null);
@@ -325,8 +327,28 @@ const colormapOptions = $derived(
 );
 /** zuletzt automatisch bestimmter Bereich (bleibt stehen, bis eine neue Statistik vorliegt) */
 let lastAuto: ColorRange | null = null;
+/** Strömung darstellbar (Task_13): Szene mit Strömung, GPU rechnet sie, kein Fehler */
+const flowView = $derived(
+  shown.flow && stats.flow && !stats.flow.unsupported && !stats.flow.error
+    ? { maxSpeed: stats.flow.maxSpeed }
+    : null,
+);
+const flowUnavailable = $derived(
+  stats.flow?.unsupported
+    ? t("flow.cpuUnsupported")
+    : stats.flow?.error
+      ? stats.flow.error
+      : t("flow.waiting"),
+);
 const visual = $derived.by(() => {
-  const v = resolveVisual(viewSettings, units.temperature, stats.field, lastAuto, shown.initialTemperature);
+  const v = resolveVisual(
+    viewSettings,
+    units.temperature,
+    stats.field,
+    lastAuto,
+    shown.initialTemperature,
+    flowView,
+  );
   return v;
 });
 $effect(() => {
@@ -833,6 +855,11 @@ function onKeydown(e: KeyboardEvent) {
 const fileEntries = $derived<MenuEntry[]>([
   { label: t("file.new"), action: newScene, testid: "file-new" },
   { label: t("file.example"), action: () => loadDoc(parseScene(exampleScene)), testid: "file-example" },
+  {
+    label: t("file.exampleFlow"),
+    action: () => loadDoc(parseScene(flowExampleScene)),
+    testid: "file-example-flow",
+  },
   { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
   { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
 ]);
@@ -971,9 +998,26 @@ function openProps(id: string | null) {
 
 <svelte:window onkeydown={onKeydown} onpointerdown={onWindowPointer} />
 
+{#snippet fieldSwitch()}
+  {#if shown.flow}
+    <span class="label">{t("view.field")}</span>
+    <div class="segmented" role="group" aria-label={t("view.field")}>
+      <button type="button" aria-pressed={visual.field === "temperature"} data-testid="field-temperature" onclick={() => updateView({ field: "temperature" })}>{t("view.fieldTemperature")}</button>
+      <button
+        type="button"
+        aria-pressed={visual.field === "speed"}
+        data-testid="field-speed"
+        disabled={!flowView}
+        title={flowView ? undefined : flowUnavailable}
+        onclick={() => updateView({ field: "speed" })}
+      >{t("view.fieldSpeed")}</button>
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet overlaySwitches()}
-  <Switch checked={viewSettings.isotherms} testid="switch-isotherms" onchange={(v) => updateView({ isotherms: v })}>{t("view.isotherms")}</Switch>
-  <Switch checked={viewSettings.arrows} testid="switch-heatflow" onchange={(v) => updateView({ arrows: v })}>{t("view.heatFlow")}</Switch>
+  <Switch checked={viewSettings.isotherms} disabled={visual.field === "speed"} title={visual.field === "speed" ? t("view.speedOverlayOff") : undefined} testid="switch-isotherms" onchange={(v) => updateView({ isotherms: v })}>{t("view.isotherms")}</Switch>
+  <Switch checked={viewSettings.arrows} disabled={visual.field === "speed"} title={visual.field === "speed" ? t("view.speedOverlayOff") : undefined} testid="switch-heatflow" onchange={(v) => updateView({ arrows: v })}>{t("view.heatFlow")}</Switch>
   <Switch checked={false} disabled testid="switch-streamlines" title={t("view.streamlinesLater")}>{t("view.streamlines")}</Switch>
 {/snippet}
 
@@ -1043,6 +1087,7 @@ function openProps(id: string | null) {
   <section class="ed-canvas">
     {#if !tablet}
       <div class="ed-viewbar">
+        {@render fieldSwitch()}
         <span class="label">{t("view.colorScale")}</span>
         <Select
           value={viewSettings.colormap}
@@ -1205,6 +1250,7 @@ function openProps(id: string | null) {
           arrows={visual.arrows}
           orientation={layout === "tablet-p" ? "h" : "v"}
           height={layout === "tablet-p" ? undefined : legendH}
+          speed={visual.field === "speed" ? visual.speedRange : null}
           onToggleFixed={toggleRangeFixed}
         />
         {#if shown.shapes.length === 0 && ready}
@@ -1280,6 +1326,7 @@ function openProps(id: string | null) {
       pointerT={stats.pointerT !== null ? formatSensorValue("thermometer", stats.pointerT, measureUnits, locale) : ""}
       cpu={cpu ? (cpu.reason === "forced" ? "forced" : "fallback") : null}
       cpuMaxGrid={CPU_MAX_GRID}
+      flow={stats.flow}
     />
   {:else}
     {#if layout === "tablet-l"}
@@ -1339,6 +1386,7 @@ function openProps(id: string | null) {
     {#if panel === "view"}
       <div class="ed-pop" role="dialog" aria-label={t("panel.view")}>
         <h4>{t("panel.view")}</h4>
+        {#if shown.flow}<div class="field">{@render fieldSwitch()}</div>{/if}
         <div class="field"><span class="label">{t("view.colorScale")}</span>
           <Select
             value={viewSettings.colormap}

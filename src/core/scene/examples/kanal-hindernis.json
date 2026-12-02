@@ -1,0 +1,118 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s"
+  },
+  "scene": {
+    "name": "Kanal mit Hindernis",
+    "domain": {
+      "width": 1.0,
+      "height": 0.25
+    },
+    "grid": {
+      "nx": 512,
+      "ny": 128
+    },
+    "initialTemperature": 293.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "adiabatic"
+      },
+      "east": {
+        "type": "adiabatic"
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "adiabatic"
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5
+      },
+      "aluminium": {
+        "name": "Aluminium (rein)",
+        "k": 237,
+        "rho": 2700,
+        "cp": 897,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "zylinder",
+        "name": "Zylinder",
+        "geometry": {
+          "kind": "ellipse",
+          "width": 0.05,
+          "height": 0.05
+        },
+        "transform": {
+          "x": 0.2,
+          "y": 0.13,
+          "rotation": 0
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "leitblech",
+        "name": "Leitblech",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.08,
+          "height": 0.01
+        },
+        "transform": {
+          "x": 0.55,
+          "y": 0.07,
+          "rotation": 0.5
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      }
+    ],
+    "flow": {
+      "boundary": {
+        "west": {
+          "type": "inlet",
+          "velocity": 0.05
+        },
+        "east": {
+          "type": "outlet"
+        },
+        "south": {
+          "type": "wall"
+        },
+        "north": {
+          "type": "wall"
+        }
+      }
+    }
+  }
+}

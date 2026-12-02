@@ -220,6 +220,23 @@ export function legendModel(o: {
   };
 }
 
+/** Legende des Geschwindigkeitsbetrags (Task_13): Ticks in m/s über [min, max]. */
+export function speedLegendModel(
+  range: ColorRange,
+  locale: NumberLocale,
+  target = 6,
+): { ticks: LegendTick[] } {
+  const span = Math.max(range.max - range.min, 1e-30);
+  const step = niceStep(range.max - range.min, target);
+  const digits = digitsFor(step);
+  return {
+    ticks: ticksWithStep(range.min, range.max, step).map((v) => ({
+      pos: (v - range.min) / span,
+      text: formatNumberLocale(v, locale, digits),
+    })),
+  };
+}
+
 /** Wärmestrombetrag der Pfeillegende („20 kW/m²“), Werte der 1-2-5-Reihe ohne überflüssige Stellen. */
 export function formatFlux(q: number, locale: NumberLocale): string {
   if (!Number.isFinite(q)) return "–";

@@ -19,13 +19,14 @@ Strömungen sind sichtbar und messbar: Tracer-Partikel, Stromlinien, Geschwindig
 
 - **Aus Task_11:** Für den Leitungs-Zeitraffer gibt es Rückwärts-Euler mit MGPCG (`planTimeStep(dt, dtPos, "implicit")`; „auto“ wählt BE erst ab `IMPLICIT_FROM` = 10⁵·Δt_pos, weil RKL2 bis dahin billiger ist – gemessen 1024²: BE ≈ 19 ms je Schritt mit 16 Iterationen Budget (9–13 gebraucht), RKL2-Stufe ≈ 27 µs). BE ist erster Ordnung (Transienten gedämpft, Endzustand exakt); die Ampel bewertet implizite Schritte über die Änderung je Schritt (`implicitChange`, `accuracyVerdict`). Ein adaptives Iterationsbudget (aus `latestSolverStats().iterations/solves`) würde BE-Schritte etwa halbieren – noch nicht umgesetzt. BDF2 wurde bewusst nicht gebaut (Aufarbeitung Task_11, 4.3).
 
+- **Aus Task_13 (Strömung):** Feldwahl „Temperatur | Geschwindigkeit“ (`.segmented` vorn in der Ansicht-Leiste, nur in Strömungsszenen; `ViewSettings.field`, `Visual.field`/`speedRange`), |u| in den Zellmitten (`GpuFlowSolver.encodeSpeed` → `speedSource` für `FieldRenderer`), Legende in m/s (`speedLegendModel`) und Statusleisten-Element „Strömung Δt · Teilschritte/Bild“ **gibt es schon** – hier fehlen Vorticity als weiteres Feld, Tracer, Stromlinien und Anemometer. Geschwindigkeiten liegen auf dem MAC-Gitter (`u(i, j) = j·(nx+1) + i` auf Westflächen, `v(i, j) = j·nx + i` auf Südflächen, Festkörperknoten 0; Puffer über `GpuFlowSolver` – für Tracer/Stromlinien Zugriffe ergänzen). Der Bereich des Farbfelds kommt bisher aus der CFL-Schranke (`maxRate·max(Δx, Δy)`, bis √2 zu groß) – mit einer echten Max-Reduktion von |u| genauer machen. Strömung hat eine eigene Uhr (Task_14 koppelt); im CPU-Modus gibt es keine Strömung (`RuntimeStats.flow.unsupported`).
 - **Aus Task_12 (CPU-Modus):** Overlays im CPU-Modus zeichnet `src/render/field-2d.ts` (Canvas 2D auf `.ed-overlay-gl`, Pfeilraster gemeinsam über `arrowWindow` in `scale.ts`, Vektoren rechnet der Worker). Stromlinien/Tracer brauchen dort eine 2D-Variante oder werden im CPU-Modus deaktiviert (Schalter mit Tooltip). Die Zeitraffer-Betriebsarten müssen auch `CpuRuntime` umsetzen (gleiche `Runtime`-Methoden, Test im CPU-Modus wie `tests/browser/ui/cpu-mode.test.ts`).
 
 ## Umfang
 
 **Gehört dazu:**
 
-- GPU-Tracer-Partikel (Emitter, Lebensdauer, Advektion mit RK2), Stromlinien (aus Saatpunkten), Geschwindigkeitsbetrag/Vorticity als wählbares Farbfeld.
+- GPU-Tracer-Partikel (Emitter, Lebensdauer, Advektion mit RK2), Stromlinien (aus Saatpunkten), Vorticity als weiteres wählbares Farbfeld (Geschwindigkeitsbetrag seit Task_13 vorhanden).
 - Anemometer-Sensor (Geschwindigkeitsbetrag und Richtung) im Graph.
 - Zeitraffer-Steuerung mit Anzeige der simulierten Zeit und der Beschleunigung; drei Betriebsarten mit Erklärung in der UI.
 - Leitungs-Zeitraffer: Strömung eingefroren (letztes Feld) oder abgeschaltet – klar angezeigt.
@@ -38,7 +39,7 @@ Strömungen sind sichtbar und messbar: Tracer-Partikel, Stromlinien, Geschwindig
 
 1. Partikelsystem auf der GPU implementieren.
 2. Stromlinien-Berechnung und Rendering implementieren.
-3. Feldauswahl für Strömungsgrößen in der Ansicht ergänzen.
+3. Feldauswahl um Vorticity ergänzen (Temperatur/Geschwindigkeit seit Task_13).
 4. Anemometer in Sensorsystem und Graph einbauen.
 5. Zeit-Betriebsarten im Solver-Scheduler und in der UI umsetzen.
 6. Tests schreiben.

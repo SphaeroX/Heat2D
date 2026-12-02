@@ -49,6 +49,8 @@ export interface LibraryMaterial {
   rho: number;
   /** J/(kg·K) */
   cp: number;
+  /** dynamische Viskosität, Pa·s (nur Fluide, optional; Task_13) */
+  mu?: number;
   /** Gesamt-Emissionsgrad (für die Strahlung ab Task_16), null = unbekannt */
   emissivity: number | null;
   /** Kennfarbe für die Liste (Datenwert, keine UI-Farbe) */
@@ -56,7 +58,7 @@ export interface LibraryMaterial {
   /** Gültigkeitsbereich (Temperatur, Zustand, Feuchte) */
   validity: string;
   note: string;
-  refs: { k: ValueRef; rho: ValueRef; cp: ValueRef; emissivity?: ValueRef };
+  refs: { k: ValueRef; rho: ValueRef; cp: ValueRef; emissivity?: ValueRef; mu?: ValueRef };
 }
 
 export interface MaterialLibrary {
@@ -149,7 +151,13 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
     };
     const refs: LibraryMaterial["refs"] = { k: ref("k"), rho: ref("rho"), cp: ref("cp") };
     if (emissivity !== null) refs.emissivity = ref("emissivity");
-    return {
+    let mu: number | undefined;
+    if (x.mu !== undefined) {
+      mu = pos(x, "mu", p);
+      if (phase !== "fluid") fail(`${p}.mu`, "Viskosität nur für Fluide");
+      refs.mu = ref("mu");
+    }
+    const entry: LibraryMaterial = {
       id,
       name: { de: str(name, "de", `${p}.name`), en: str(name, "en", `${p}.name`) },
       category,
@@ -163,6 +171,8 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
       note: typeof x.note === "string" ? x.note : "",
       refs,
     };
+    if (mu !== undefined) entry.mu = mu;
+    return entry;
   });
   return { version: LIBRARY_VERSION, categories: CATEGORIES, sources, materials };
 }
@@ -178,17 +188,26 @@ export function libraryMaterial(id: string): LibraryMaterial | undefined {
 
 /** Bibliothekseintrag → Szenenmaterial (Name in der gewählten Sprache). */
 export function toSceneMaterial(m: LibraryMaterial, locale: LibraryLocale): Material {
-  return { name: m.name[locale], k: m.k, rho: m.rho, cp: m.cp, phase: m.phase };
+  const s: Material = { name: m.name[locale], k: m.k, rho: m.rho, cp: m.cp, phase: m.phase };
+  if (m.mu !== undefined) s.mu = m.mu;
+  return s;
 }
 
 /**
  * Bibliothekseintrag zu einem Szenenmaterial: gleicher Schlüssel wie die Bibliotheks-ID und unveränderte
- * Stoffwerte. Geänderte Werte gelten als eigenes Material.
+ * Stoffwerte. Geänderte Werte gelten als eigenes Material. Fehlt μ im Szenenmaterial (Szenen vor Task_13),
+ * gilt das nicht als Änderung.
  */
 export function matchLibrary(key: string, m: Material, lib = LIBRARY): LibraryMaterial | undefined {
   const e = lib === LIBRARY ? BY_ID.get(key) : lib.materials.find((x) => x.id === key);
   if (!e) return undefined;
-  return e.k === m.k && e.rho === m.rho && e.cp === m.cp && e.phase === m.phase ? e : undefined;
+  return e.k === m.k &&
+    e.rho === m.rho &&
+    e.cp === m.cp &&
+    e.phase === m.phase &&
+    (m.mu === undefined || m.mu === e.mu)
+    ? e
+    : undefined;
 }
 
 /** Für die Suche: Kleinbuchstaben, Umlaute ausgeschrieben, Akzente entfernt. */

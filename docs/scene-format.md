@@ -18,7 +18,8 @@
   "units": {
     "length": "m", "angle": "rad", "temperature": "K", "power": "W/m",
     "conductivity": "W/(m·K)", "density": "kg/m³", "specificHeat": "J/(kg·K)",
-    "heatTransferCoefficient": "W/(m²·K)", "heatFlux": "W/m²"
+    "heatTransferCoefficient": "W/(m²·K)", "heatFlux": "W/m²",
+    "viscosity": "Pa·s", "velocity": "m/s"
   },
   "scene": { … }
 }
@@ -28,7 +29,7 @@
 |---|---|---|
 | `format` | string | genau `"heat2d-scene"` |
 | `version` | ganze Zahl | `1`; kleinere Versionen werden migriert, größere abgelehnt („neuer als die unterstützte Version“) |
-| `units` | Objekt | genau die neun Einträge oben mit genau diesen Werten (Version 1 kennt keine anderen Einheiten) |
+| `units` | Objekt | genau die Einträge oben mit genau diesen Werten (Version 1 kennt keine anderen Einheiten); `viscosity` und `velocity` (seit Task_13) dürfen in älteren Dateien fehlen, werden aber immer geschrieben |
 | `scene` | Objekt | siehe unten |
 
 ### `scene`
@@ -45,6 +46,7 @@
 | `materials` | Objekt | – | Schlüssel (nicht leer) → Material |
 | `shapes` | Liste | – | Formen in Zeichenreihenfolge (spätere liegen oben) |
 | `sensors` | Liste, optional | – | Sensoren in Listenreihenfolge (seit Task_09, ohne Versionssprung; fehlt das Feld, gibt es keine). Siehe „Sensor“ |
+| `flow` | Objekt, optional | – | inkompressible Strömung im Fluid (seit Task_13, ohne Versionssprung; fehlt das Feld, ruht das Fluid und es gibt nur Wärmeleitung). `flow.boundary.west/east/south/north`: Strömungsrand je Seite, siehe „Strömungsränder“ |
 
 ### Material
 
@@ -55,6 +57,9 @@
 | `rho` | kg/m³ | > 0 |
 | `cp` | J/(kg·K) | > 0 (die Rasterung nutzt `ρ·c_p`) |
 | `phase` | – | `"solid"` oder `"fluid"` (offene Flächen für die Strömung ab Task_13) |
+| `mu` | Pa·s | optional, > 0: dynamische Viskosität (seit Task_13; nur für Fluide in Strömungsszenen). Fehlt sie und ist das Material ein unverändertes Bibliotheksmaterial, gilt μ der Bibliothek |
+
+Fluid der Strömung: das Material des Hintergrunds, wenn es ein Fluid ist, sonst das erste Fluid unter den Formen (ein Fluid je Szene, `src/sim/flow-scene.ts`). Fehlt μ (weder in der Datei noch über die Bibliothek), meldet die App den Fehler in der Statusleiste und rechnet ohne Strömung.
 
 Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibliothek). Die Materialbibliothek (Task_08, `src/core/materials/`, Liste mit Quellen: [`materials.md`](materials.md)) füllt diese Einträge unter ihrer Bibliotheks-ID als Schlüssel; Quellenangaben bleiben in der Bibliothek. Ein Szenenmaterial gilt als Bibliotheksmaterial, wenn Schlüssel = ID und k, ρ, c_p, Phase unverändert sind (`matchLibrary`); sonst ist es ein eigenes Material (Schlüssel `eigen-…`).
 
@@ -66,6 +71,17 @@ Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibli
 | `"dirichlet"` | `T` (K, > 0) | Wandtemperatur an der Randfläche |
 | `"neumann"` | `qIn` (W/m², endlich) | eintretender Wärmestrom, positiv = Heizen |
 | `"robin"` | `h` (W/(m²·K), ≥ 0), `Tinf` (K, > 0) | Wärmeübergang an die Umgebung |
+
+### Strömungsränder (`flow.boundary.*`, seit Task_13)
+
+| `type` | weitere Felder | Bedeutung |
+|---|---|---|
+| `"wall"` | `velocity` (m/s, optional, endlich) | Haftwand; `velocity` = Tangentialgeschwindigkeit einer bewegten Wand (Süd/Nord in +x, West/Ost in +y) |
+| `"slip"` | – | Gleitwand (keine Reibung, kein Durchfluss) |
+| `"inlet"` | `velocity` (m/s, > 0), `profile` (optional `"uniform"` \| `"parabolic"`) | Geschwindigkeitseinlass: mittlere Geschwindigkeit in das Gebiet; parabolisch = Spitze 1,5 × Mittel |
+| `"outlet"` | – | offener Auslass: Druck 0, Rückströmung zugelassen (Gesamtdruck-Bedingung) |
+
+Schema und Randformeln: [`research/Task_13-stroemung-projektion.md`](research/Task_13-stroemung-projektion.md), Abschnitt 3.6. Die Einheiten `viscosity` („Pa·s“) und `velocity` („m/s“) stehen seit Task_13 im Kopf `units`; ältere Dateien ohne sie bleiben gültig.
 
 ### Form (`shapes[i]`)
 

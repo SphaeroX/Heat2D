@@ -3,6 +3,8 @@ import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
 import { FieldOverlay, type OverlayTicket } from "../render/overlay";
 import { summarizeBalance } from "../sim/balance";
+import { FlowSceneError, flowProblemFromScene } from "../sim/flow-scene";
+import { type FlowClock, GpuFlowSolver } from "../sim/gpu/flow";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { GpuHeatSolver } from "../sim/gpu/heat-solver";
 import type { MgStats } from "../sim/gpu/multigrid";
@@ -60,6 +62,26 @@ export interface RuntimeStats {
   framesPerSecond: number;
   /** Rechenwerk: WebGPU oder CPU-Modus (Task_12) */
   backend: Backend;
+  /** Strömung der Szene (Task_13); null, wenn die Szene keine Strömung hat */
+  flow: FlowRuntimeStats | null;
+}
+
+/** Zustand der Strömung (Task_13). */
+export interface FlowRuntimeStats {
+  /** simulierte Strömungszeit, s (eigene Uhr; Kopplung an die Wärme folgt in Task_14) */
+  time: number;
+  /** letzter CFL-Teilschritt, s */
+  dt: number;
+  /** Strömungsteilschritte je Bild (Frame-Budget, höchstens die Obergrenze des Modus) */
+  substepsPerFrame: number;
+  /** obere Schranke von |u|, m/s (aus der CFL-Reduktion: max(|u|/Δx + |v|/Δy)·max(Δx, Δy)) */
+  maxSpeed: number;
+  /** NaN/Inf im Feld erkannt: Strömung angehalten (Reset setzt zurück) */
+  failed: boolean;
+  /** Szene ungültig für die Strömung (z. B. Fluid ohne μ) */
+  error: string | null;
+  /** Rechenwerk kann keine Strömung (CPU-Modus) */
+  unsupported: boolean;
 }
 
 /** Lage des Overlay-Canvas und des Felds darin, CSS-Pixel (y nach unten). */
@@ -152,6 +174,15 @@ export class SimRuntime implements Runtime {
   private modeCfg: ModeConfig = MODES.interactive;
   private steadyCtl: AbortController | null = null;
   private steadyState: { progress: number; eta: number } | null = null;
+  private flow: GpuFlowSolver | null = null;
+  private flowSub = 4;
+  private flowClock: FlowClock | null = null;
+  private flowError: string | null = null;
+  private flowStaging: GPUBuffer | null = null;
+  private flowReading = false;
+  /** Feld, das der Renderer gerade zeichnet, und der Renderer, an dem es gesetzt ist */
+  private rendered: "temperature" | "speed" = "temperature";
+  private renderedBy: FieldRenderer | null = null;
 
   constructor(
     ctx: GpuContext,
@@ -276,9 +307,11 @@ export class SimRuntime implements Runtime {
       solver.setTemperature(r.T0);
       this.solver = solver;
       this.renderer?.setField(solver);
+      this.rendered = "temperature";
       this.overlay?.setSource(solver.sensorSource());
       this.fieldStats = null;
     }
+    this.updateFlow(doc);
     this.applyRange();
     const solver = this.solver as GpuHeatSolver;
     solver.setLinearTolerance(this.modeCfg.linearTol);
@@ -294,6 +327,97 @@ export class SimRuntime implements Runtime {
     this.applyPendingReset();
     this.emit();
     return true;
+  }
+
+  /**
+   * Strömung der Szene übernehmen (Task_13): Problem aus den Rasterfeldern, Löser bei gleichem Gitter
+   * behalten (u, v, p bleiben), sonst neu. Ohne Strömung bzw. bei ungültiger Szene kein Löser.
+   */
+  private updateFlow(doc: SceneDocument): void {
+    let pr: ReturnType<typeof flowProblemFromScene> = null;
+    this.flowError = null;
+    try {
+      const fields = this.compiler?.fields;
+      pr = fields ? flowProblemFromScene(doc, fields) : null;
+    } catch (e) {
+      if (!(e instanceof FlowSceneError)) throw e;
+      this.flowError = e.message;
+    }
+    const f = this.flow;
+    if (!pr) {
+      this.disposeFlow();
+    } else if (f && f.nx === pr.grid.nx && f.ny === pr.grid.ny) {
+      f.setProblem(pr);
+    } else {
+      this.disposeFlow();
+      this.flow = GpuFlowSolver.create(this.ctx.device, pr);
+      this.flowStaging = this.ctx.device.createBuffer({
+        label: "flow-clock-staging",
+        size: 32,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
+      this.flowSub = Math.min(4, this.modeCfg.flow.maxSubsteps);
+    }
+    this.applyFlowMode();
+    this.syncRenderedField();
+  }
+
+  private applyFlowMode(): void {
+    const c = this.modeCfg.flow;
+    this.flow?.setTimeControl({ cfl: c.cfl });
+    this.flow?.setPressureSolver({ tol: c.pressureTol, iterations: c.pressureIterations });
+  }
+
+  private disposeFlow(): void {
+    this.flow?.destroy();
+    if (!this.flowReading) this.flowStaging?.destroy();
+    this.flow = null;
+    this.flowStaging = null;
+    this.flowClock = null;
+    this.syncRenderedField();
+  }
+
+  /** Renderer auf Temperatur oder Geschwindigkeitsbetrag umstellen (nur bei Wechsel). */
+  private syncRenderedField(): void {
+    const r = this.renderer;
+    if (!r) return;
+    const want = this.vis.field === "speed" && this.flow ? "speed" : "temperature";
+    if (want === "speed" && this.flow) {
+      if (this.rendered !== "speed" || r !== this.renderedBy) r.setField(this.flow.speedSource);
+    } else if (this.solver && (this.rendered !== "temperature" || r !== this.renderedBy)) {
+      r.setField(this.solver);
+    }
+    this.rendered = want;
+    this.renderedBy = r;
+    this.applyRange();
+    this.dirty = true;
+  }
+
+  /** Uhr der Strömung asynchron lesen (höchstens ein Auftrag unterwegs, 32 B). */
+  private readFlowClock(enc: GPUCommandEncoder): (() => void) | null {
+    const f = this.flow;
+    const st = this.flowStaging;
+    if (!f || !st || this.flowReading) return null;
+    f.copyClock(enc, st, 0);
+    this.flowReading = true;
+    return () => {
+      st.mapAsync(GPUMapMode.READ).then(
+        () => {
+          const d = new Float32Array(st.getMappedRange().slice(0));
+          st.unmap();
+          this.flowReading = false;
+          if (f !== this.flow) {
+            if (st !== this.flowStaging) st.destroy();
+            return;
+          }
+          this.flowClock = GpuFlowSolver.parseClock(d);
+          this.emit();
+        },
+        () => {
+          this.flowReading = false;
+        },
+      );
+    };
   }
 
   /** Geladene Szene: übernehmen und danach auf ihr Anfangsfeld zurücksetzen (t = 0). */
@@ -395,6 +519,7 @@ export class SimRuntime implements Runtime {
     const o = this.vis;
     this.vis = v;
     if (o.colormap !== v.colormap) this.renderer?.setColormap(v.colormap);
+    if (o.field !== v.field) this.syncRenderedField();
     this.overlay?.setOptions({ isotherms: v.isotherms, arrows: v.arrows, stats: v.stats });
     this.applyRange();
     this.dirty = true;
@@ -442,7 +567,8 @@ export class SimRuntime implements Runtime {
   private applyRange(): void {
     const s = this.solver;
     if (!s || !this.renderer) return;
-    this.renderer.setRange(this.vis.range.min - s.tRef, this.vis.range.max - s.tRef);
+    if (this.rendered === "speed") this.renderer.setRange(this.vis.speedRange.min, this.vis.speedRange.max);
+    else this.renderer.setRange(this.vis.range.min - s.tRef, this.vis.range.max - s.tRef);
   }
 
   private collectOverlay(ticket: OverlayTicket): void {
@@ -464,6 +590,12 @@ export class SimRuntime implements Runtime {
     this.compiler = null;
     this.rasterizer = null;
     this.probe = null;
+    this.flow = null;
+    this.flowStaging = null;
+    this.flowClock = null;
+    this.flowReading = false;
+    this.renderedBy = null;
+    this.rendered = "temperature";
   }
 
   private resetWindow(): void {
@@ -506,7 +638,25 @@ export class SimRuntime implements Runtime {
       steady: this.steadyState,
       framesPerSecond: this.fps,
       backend: "gpu",
+      flow: this.flowStats(),
     });
+  }
+
+  private flowStats(): FlowRuntimeStats | null {
+    const doc = this.applied;
+    if (!doc?.flow) return null;
+    const c = this.flowClock;
+    const f = this.flow;
+    const h = f ? Math.max(f.problem.grid.dx, f.problem.grid.dy) : Number.NaN;
+    return {
+      time: c?.time ?? 0,
+      dt: c?.dt ?? Number.NaN,
+      substepsPerFrame: this.flowSub,
+      maxSpeed: c ? c.maxRate * h : Number.NaN,
+      failed: c?.failed ?? false,
+      error: this.flowError,
+      unsupported: false,
+    };
   }
 
   private frame = (): void => {
@@ -517,10 +667,17 @@ export class SimRuntime implements Runtime {
     const cc = this.canvasCtx;
     if (!solver || !renderer || !cc || this.busy || this.steadyCtl) return;
     const steps = this.running ? this.stepsPerFrame : 0;
-    if (steps === 0 && !this.dirty) return;
+    const flow = this.flow;
+    const fsteps = this.running && flow && !this.flowClock?.failed ? this.flowSub : 0;
+    if (steps === 0 && fsteps === 0 && !this.dirty) return;
     const device = this.ctx.device;
     const enc = device.createCommandEncoder({ label: "frame" });
     solver.encodeSteps(enc, steps);
+    if (flow) {
+      flow.encodeSteps(enc, fsteps);
+      if (this.rendered === "speed") flow.encodeSpeed(enc);
+    }
+    const startClockRead = this.readFlowClock(enc);
     renderer.encode(enc, cc.getCurrentTexture().createView());
     // Isothermen/Pfeile und Feldstatistik (Zustand nach den Schritten)
     let overlayTicket: OverlayTicket | null = null;
@@ -539,6 +696,7 @@ export class SimRuntime implements Runtime {
     const ticket = doc ? (this.probe?.encode(enc, solver.sensorSource()) ?? null) : null;
     const t0 = performance.now();
     device.queue.submit([enc.finish()]);
+    startClockRead?.();
     if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
     if (overlayTicket) this.collectOverlay(overlayTicket);
     this.dirty = false;
@@ -547,7 +705,10 @@ export class SimRuntime implements Runtime {
       if (this.solver !== solver) return;
       this.busy = false;
       const now = performance.now();
-      if (steps > 0)
+      // mit Strömung regelt das Frame-Budget die Strömungsteilschritte (teurer Teil), sonst die Wärmeschritte
+      if (fsteps > 0)
+        this.flowSub = adaptStepsPerFrame(fsteps, now - t0, FRAME_BUDGET_MS, this.modeCfg.flow.maxSubsteps);
+      else if (steps > 0)
         this.stepsPerFrame = adaptStepsPerFrame(steps, now - t0, FRAME_BUDGET_MS, this.maxStepsPerFrame);
       this.winSteps += steps;
       if (steps > 0) this.winFrames++;
@@ -582,6 +743,8 @@ export class SimRuntime implements Runtime {
       s.setLinearTolerance(this.modeCfg.linearTol);
       s.setTimeStep(s.dtPos * this.modeCfg.stepFactor);
     }
+    this.applyFlowMode();
+    this.flowSub = Math.min(this.flowSub, this.modeCfg.flow.maxSubsteps);
     this.resetWindow();
     this.dirty = true;
     this.emit();
@@ -655,6 +818,8 @@ export class SimRuntime implements Runtime {
   reset(): void {
     if (!this.solver || !this.T0) return;
     this.solver.setTemperature(this.T0);
+    this.flow?.reset();
+    this.flowClock = null;
     this.timeBase = 0;
     this.stepBase = 0;
     this.dirty = true;
@@ -665,12 +830,14 @@ export class SimRuntime implements Runtime {
   stepOnce(): void {
     if (!this.solver) return;
     this.solver.step(1);
+    if (this.flow && !this.flowClock?.failed) this.flow.step(1);
     this.dirty = true;
     this.emit();
   }
 
   private disposeGpu(): void {
     this.probe?.destroy();
+    this.disposeFlow();
     this.overlay?.destroy();
     this.overlayCtx?.unconfigure();
     this.solver?.destroy();

@@ -18,7 +18,12 @@ export const SCENE_UNITS = {
   specificHeat: "J/(kg·K)",
   heatTransferCoefficient: "W/(m²·K)",
   heatFlux: "W/m²",
+  viscosity: "Pa·s",
+  velocity: "m/s",
 } as const;
+
+/** Einheiten, die erst später hinzukamen (Task_13): dürfen in älteren Dateien fehlen. */
+const UNITS_ADDED_LATER: ReadonlySet<string> = new Set(["viscosity", "velocity"]);
 
 /** Fehler beim Laden: `path` zeigt auf das fehlerhafte Feld (leer = ganze Datei). */
 export class SceneFormatError extends SceneValidationError {
@@ -93,6 +98,7 @@ export function parseScene(
     throw new SceneFormatError("units", "fehlt oder ist kein Objekt");
   for (const [key, unit] of Object.entries(SCENE_UNITS)) {
     const got = (units as Record<string, unknown>)[key];
+    if (got === undefined && UNITS_ADDED_LATER.has(key)) continue;
     if (got !== unit) {
       throw new SceneFormatError(`units.${key}`, `Einheit muss "${unit}" sein (ist ${JSON.stringify(got)})`);
     }

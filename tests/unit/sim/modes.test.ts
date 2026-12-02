@@ -71,3 +71,18 @@ describe("Ampel: Löser und implizite Zeitschritte", () => {
     expect(v.checks.map((c) => c.key)).toEqual(["balance", "timeStep", "resolution"]);
   });
 });
+
+describe("Strömung je Modus (Task_13)", () => {
+  it("Genau: kleinere CFL-Zahl, engere Drucktoleranz, größeres Iterationsbudget", () => {
+    const i = modeConfig("interactive").flow;
+    const a = modeConfig("accurate").flow;
+    // TVD-Grenze der MUSCL-Heun-Advektion: C ≤ ½ (Aufarbeitung Task_13, 3.4)
+    expect(i.cfl).toBeLessThanOrEqual(0.5);
+    expect(a.cfl).toBeLessThan(i.cfl);
+    expect(i.pressureTol).toBe(1e-4);
+    expect(a.pressureTol).toBe(1e-5);
+    expect(a.pressureIterations).toBeGreaterThan(i.pressureIterations);
+    expect(i.maxSubsteps).toBeGreaterThanOrEqual(8);
+    expect(i.maxSubsteps).toBeLessThanOrEqual(16);
+  });
+});

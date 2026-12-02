@@ -35,7 +35,7 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_12)
+## Code-Struktur (Stand Task_13)
 
 | Pfad | Inhalt |
 |---|---|
@@ -63,6 +63,9 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/sim/gpu/multigrid.ts` + `multigrid.wgsl` | **GPU-MGPCG** (Task_11), generisch: alle Ebenen in einem Operatorpuffer, alle Vektoren in einem Puffer (6,7 Floats je Zelle), Skalare/Reduktionen/Statistik in einem dritten; Vergröberung, V(3,3), CG-Schritte, Reduktionen und CG-Skalare als Kernel (kein Readback je Iteration), `encodeSolve` (festes Budget, eingefroren nach Konvergenz) bzw. `encodeBegin`/`encodeIterations`/`encodeFinish`/`encodeRestart`/`encodeDeflate` + `readStatus` (stationär in Aufträgen). |
 | `src/sim/gpu/implicit.wgsl` | Brücke Leitungslöser ↔ Mehrgitter (Task_11): feinste Ebene aus `cell`/`bnd`, rechte Seite R(θ), θ += δ mit TwoSum, Bilanzakkumulation Δt·P(θⁿ⁺¹). In `GpuHeatSolver`: implizite Schritte in `encodeSteps`, `solveSteady`, `latestSolverStats`. |
 | `src/sim/gpu/step-rate.ts` | Durchsatzmessung des Leitungslösers an der Testszene. |
+| `src/sim/ref/flow.ts`, `flow-analysis.ts` | **f64-Strömung** (Task_13, Orakel): MAC-Gitter, `buildFlowGeometry` (Flächenanteile, Knotenarten, Geisterkoeffizienten der Haftbedingung, Druckoperator als `MgLevel` – dieselben Zahlen lädt die GPU hoch), `stepFlow` (Heun für MUSCL/van-Leer-Advektion + explizite Viskosität, inkrementelle Projektion über `MultigridPreconditioner` + PCG), Auslass mit Rückströmungsbehandlung, `flowTimeStep` (CFL); Auswertung: Problem aus Rasterfeldern, kinetische Energie, Divergenz, Stromfunktion, Kontrollvolumen-Kräfte, Nulldurchgänge. Aufarbeitung `docs/research/Task_13-stroemung-projektion.md`. |
+| `src/sim/gpu/flow.ts` + `flow.wgsl` | **GPU-Strömung** (Task_13): `GpuFlowSolver` – je Teilschritt CFL-Reduktion → Δt **auf der GPU** (NaN-Sperre über das ganze Feld), zwei Heun-Stufen (eine Stufe in place), Divergenz → `GpuMultigrid` (Druck, V(2,2), festes Budget, eingefroren nach Konvergenz) → Korrektur, Uhr mit TwoSum; Mittelwertabzug bei singulärem Druck; `encodeSteps`/`encodeSpeed` (|u| für den Renderer, `speedSource`), `copyClock`/`parseClock` (asynchrone Uhr), `readState`/`readRows` (Tests, Kräfte). Bindungen je Einstiegspunkt über `layout: "auto"` (höchstens 8 Storage-Buffer je Kernel). |
+| `src/sim/flow-scene.ts` | Szene → Strömungsproblem (Task_13): Fluid der Szene (`sceneFluid`: Hintergrund bzw. erstes Fluid, μ aus Datei oder Bibliothek), `flowProblemFromScene` (null ohne `scene.flow`). |
 | `src/render/colormap.ts` | Farbskalen-Stützstellen (inferno, viridis, cividis, Wärmebild; aus `docs/design.md`, per Test geprüft), 256er-LUT, CSS-Verlauf `colormapGradient`. |
 | `src/render/scale.ts` | **Skalenlogik** (Task_10, kein DOM/GPU): `lutIndex`/`colorAt` (= Shader-Formel), schöne Schritte/Ticks (1-2-5), `autoRange` (automatische Grenzen in der Anzeigeeinheit, Mindestspanne 10 K), `autoIsoStep`/`isoLevels`, `arrowSpacingCells`/`arrowLength` (linear oder log über 3 Dekaden), `legendModel`, `formatFlux`. |
 | `src/render/field-2d.ts` | **Darstellung ohne WebGPU** (Task_12): `fieldToRgba` (Feld → ImageData mit `lutIndex` wie `field.wgsl`), `isothermSegments` (Marching Squares auf den Zellmittelpunkten, Sattel über den Mittelwert), `overlayLevels`, `drawOverlay2d` (Isothermen und Pfeile als Canvas-2D-Pfade, Maße und Deckkraft wie `overlay.wgsl`, Farben aus `--overlay-ink`/`--overlay-halo`). Pfeilraster `arrowWindow`/`arrowMaxCssPx` liegt seit Task_12 gemeinsam für GPU und CPU in `scale.ts`. |
@@ -76,6 +79,27 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/ui/scene-file.ts` | Laden/Speichern von Szenendateien (File System Access API, sonst Download/`<input type="file">`). |
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
+
+## Strömung (Task_13)
+
+- **Schema:** MAC-Gitter mit offenen Flächenanteilen aus der Rasterung, Impuls in Flussform (MUSCL + van Leer, Heun/SSP-RK2), explizite Viskosität mit Wand-Geisterwerten (Abstand aus den Anteilen), inkrementelle Projektion mit gewichteter Poisson-Gleichung im generischen Mehrgitter (Task_11). Verbindlich: [`research/Task_13-stroemung-projektion.md`](research/Task_13-stroemung-projektion.md).
+- **Laufzeit:** `SimRuntime` baut den Strömungslöser, wenn die Szene `flow` hat (`flowProblemFromScene` aus den f64-Rasterfeldern des `SceneCompiler`), behält ihn bei gleichem Gitter (`setProblem`: Geometrie/Ränder neu, u, v, p bleiben). Je Bild: Wärmeschritte wie bisher plus `flowSub` Strömungsteilschritte im selben Command-Buffer; das Frame-Budget (12 ms) regelt mit Strömung die Teilschritte (höchstens `MODES[mode].flow.maxSubsteps` = 16), ohne Strömung wie bisher die Wärmeschritte. Δt je Teilschritt entsteht auf der GPU (CFL ½ Interaktiv, 0,3 Genau); die Uhr wird asynchron gelesen (32 B je Bild, höchstens ein Auftrag). **Temperatur und Strömung sind noch nicht gekoppelt** (Task_14): die Strömung hat ihre eigene Uhr (`RuntimeStats.flow.time`), die Zeitanzeige zeigt die Wärme-Zeit.
+- **Darstellung:** Feld „Geschwindigkeit“ (`Visual.field = "speed"`): `encodeSpeed` schreibt |u| in einen Zell-Buffer, `FieldRenderer.setField(flow.speedSource)`, Bereich 0 … nice(Schranke aus der CFL-Reduktion), Viridis. Stromlinien/Tracer folgen in Task_15.
+- **CPU-Modus:** rechnet keine Strömung (f64-Referenz in Node: ≈ 4,6 ms je Teilschritt bei 64², ≈ 16 ms bei 128² – mehr als das ganze 12-ms-Bildbudget, zusammen mit der Wärme höchstens ein Teilschritt je Bild; Freischaltung im Worker ist ein Folgepunkt); `RuntimeStats.flow.unsupported`, Hinweis in Statusleiste und Feldwahl.
+
+## Messwerte Strömung (Task_13)
+
+RTX 4080 Laptop GPU (Dawn/D3D12), Hohlraum mit bewegtem Deckel (singulärer Druck), `npx vitest run --project browser tests/browser/sim/gpu/flow-rate.bench.test.ts --silent=false`:
+
+| Gitter | Interaktiv (CFL ½, η 10⁻⁴, ≤ 4 CG-It.) | Genau (CFL 0,3, η 10⁻⁵, ≤ 6 CG-It.) |
+|---|---|---|
+| 256² | ≈ 390 Teilschritte/s (2,6 ms), 26 M Zell-Schritte/s | ≈ 300/s (3,3 ms) |
+| 512² | ≈ 300–325/s (3,1–3,3 ms), 80–85 M Zell-Schritte/s | ≈ 245/s (4,1 ms) |
+| 1024² | ≈ 170/s (5,8 ms), 180 M Zell-Schritte/s | ≈ 135/s (7,4 ms) |
+
+Gebraucht werden 3 (Interaktiv) bzw. 4 CG-Iterationen je Teilschritt, keine Toleranzverfehlung. Bis 512² dispatch-gebunden (≈ 600 Dispatches je Teilschritt, V(2,2) statt V(3,3) spart ≈ 30 %). Vergleich Basilisk (Bericht, RTX-3050-Ti-Laptop 1024² ≈ 46 Schritte/s, RTX 4090 ≈ 110–135): gleiche Größenordnung. App „Kanal mit Hindernis“ (512 × 128, Interaktiv): 60 sichtbare Bilder/s bei 3 Strömungsteilschritten je Bild (Δt ≈ 6,9 ms → ≈ 1,2 s Strömungszeit je Sekunde), ausgegeben von `npx playwright test tests/e2e/flow.spec.ts`.
+
+Benchmarks im Modus Genau (`tests/browser/sim/gpu/flow-benchmarks.bench.test.ts`, ≈ 2 + 3 min): Hohlraum Re = 1000 bei 256², t = 41: |ψ|min = 0,118263 (Botella & Peyret 0,1189366: −0,57 %), Zentrum (0,5313; 0,5664); DFG 2D-2 bei 880 × 164 (D/h = 40): St = 0,30375 (+0,62 %), C_D,max = 3,1532 (−2,08 %), C_L,max = 0,912 (−7,5 %, kein Kriterium).
 
 ## CPU-Modus (Task_12)
 

@@ -41,6 +41,13 @@
 
 **Bedienung**: Maus, Stift und Touch (Tablet quer und hoch), Deutsch und Englisch, dunkles und helles Theme.
 
+## Strömung (Vorschau, seit Task_13)
+
+- **Datei → „Beispiel: Kanal mit Hindernis“** lädt eine Luftströmung (0,05 m/s Einlass links, Auslass rechts) um einen Zylinder und ein schräges Blech. Über „Feld: Geschwindigkeit“ in der Ansicht-Leiste wird der Geschwindigkeitsbetrag (m/s, Viridis) gezeigt; hinter dem Zylinder lösen sich periodisch Wirbel ab.
+- Der Strömungslöser (inkompressibel, Projektionsverfahren auf versetztem Gitter, zweite Ordnung) ist gegen Referenzfälle geprüft: deckelgetriebener Hohlraum Re = 1000 (0,6 % von Botella & Peyret) und DFG-Zylinder Re = 100 (Strouhal-Zahl 0,6 %, größter Widerstandsbeiwert 2,1 % von der Referenz).
+- Die Statusleiste zeigt den Strömungszeitschritt (CFL-gesteuert) und die Teilschritte je Bild; reicht die Rechenzeit nicht, läuft die Strömung langsamer, nie ungenauer. Bei numerischem Versagen (NaN) hält sie an und meldet das – „Reset“ startet neu.
+- **Noch nicht:** Wärmetransport durch die Strömung und Auftrieb (Konvektion, folgt), Stromlinien/Partikel und Anemometer (folgen), Einstellen der Strömungsränder in der Oberfläche (nur über die Szenendatei, Format: `docs/scene-format.md`). Im CPU-Modus gibt es keine Strömung.
+
 ## Wie belastbar sind die Zahlen?
 
 - Alle Rechnungen in SI-Einheiten; Leistungen und Energien **je Meter Tiefe** (2D-Schnitt), Anzeige in W über die eingestellte Tiefe.
@@ -50,7 +57,7 @@
 
 ## Grenzen des MVP
 
-- Nur **Wärmeleitung**: keine Strömung/Konvektion im Fluid (Luft wirkt als ruhender Leiter), keine Wärmestrahlung, keine Sonne/Thermostate – folgen in späteren Versionen.
+- Wärme nur durch **Leitung**: Strömung läuft (siehe oben), transportiert aber noch keine Wärme (Luft wirkt für die Temperatur als ruhender Leiter); keine Wärmestrahlung, keine Sonne/Thermostate – folgen in späteren Versionen.
 - Keine Phasenwechsel, keine temperaturabhängigen Stoffwerte, keine Achsensymmetrie, keine bauphysikalischen Kennwerte (Ψ, U, f_Rsi) als Auswertung.
 - Noch nicht vorhanden: Skriptkonsole/Kommando-API, MCP-Server für KI-Modelle, Teilen per Link, Einbetten, PNG/Video-Export, Beispiel- und Validierungsgalerie, installierbare App bzw. Windows-Paket.
 - Die simulierte Zeit und das Temperaturfeld werden nicht in der Szenendatei gespeichert (nur die Szene selbst).

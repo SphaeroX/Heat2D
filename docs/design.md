@@ -554,6 +554,15 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Strömung (Task_13, per Delegation)
+
+Ergänzt als Ansicht „Strömung“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (nur als Beschreibung; das Bild zeigt den Grundrahmen mit Viridis, die echte Ansicht liefert `tests/e2e/flow.spec.ts` als `app-stroemung.png`). **Kein neues CSS, keine neue Komponente** – `.segmented`, `.badge`, Legende und Statusleiste wie vorhanden. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Feldwahl:** nur in Szenen mit Strömung steht vorn in der Ansicht-Leiste (Tablet: im Ansicht-Popover) „Feld“ als `.segmented` Temperatur | Geschwindigkeit; Browser-Einstellung (`heat2d.view`, Feld `field`), nicht Teil der Szene. Geschwindigkeit = |u| in den Zellmitten, Farbskala immer **Viridis** (Grundsatz „Geschwindigkeit: viridis“); Isothermen/Wärmestrom deaktiviert mit Tooltip.
+- **Legende Geschwindigkeit:** Titel „|u|“ mit Einheit m/s, Bereich automatisch 0 … schöne Obergrenze der CFL-Schranke max(|u|/Δx + |v|/Δy)·max(Δx, Δy) (kann |u|max um bis zu √2 überschätzen), Text „auto“ statt Schloss-Knopf.
+- **Statusleiste:** „Strömung Δt … · n Teilschritte/Bild“ (Tooltip mit Strömungszeit); Fehler als `badge--error` (NaN/Inf, ungültige Szene), CPU-Modus `badge--warn` „Strömung: nur mit WebGPU“ und Feldwahl „Geschwindigkeit“ deaktiviert mit Begründung.
+- **Datei-Menü:** „Beispiel: Kanal mit Hindernis“ (`src/core/scene/examples/kanal-hindernis.json`).
+
 ### Touch-Gesten (Tablet)
 
 Ein Finger: aktives Werkzeug (zeichnen, verschieben, auswählen). Zwei Finger: schwenken. Pinch: zoomen. Langes Drücken: Kontextmenü. Doppeltipp auf ein Teil: Inspector-Sheet öffnen. Stift: wie Maus (Hover über Sensoren zeigt Werte). Bottom-Sheet: ziehen am Griff vergrößert/schließt.

@@ -4,6 +4,7 @@ import type { StepPlan } from "../../sim/solver";
 import type { GpuState } from "../gpu-state";
 import { formatInteger, formatQuantity } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
+import type { FlowRuntimeStats } from "../sim-runtime";
 
 let {
   t,
@@ -20,6 +21,7 @@ let {
   pointerT = "",
   cpu = null,
   cpuMaxGrid = 0,
+  flow = null,
 }: {
   t: Translate;
   locale: Locale;
@@ -41,7 +43,27 @@ let {
   cpu?: "fallback" | "forced" | null;
   /** größtes Gitter im CPU-Modus (Erklärung im Tooltip) */
   cpuMaxGrid?: number;
+  /** Strömung der Szene (Task_13), null ohne Strömung */
+  flow?: FlowRuntimeStats | null;
 } = $props();
+
+const flowItem = $derived.by(() => {
+  if (!flow) return null;
+  if (flow.unsupported)
+    return { cls: "badge--warn", text: t("status.flowCpu"), title: t("flow.cpuUnsupported") };
+  if (flow.error)
+    return { cls: "badge--error", text: t("status.flowError", { msg: flow.error }), title: flow.error };
+  if (flow.failed)
+    return { cls: "badge--error", text: t("status.flowFailed"), title: t("status.flowFailed") };
+  const dtText = Number.isFinite(flow.dt)
+    ? formatQuantity(flow.dt * 1000, "ms", locale, flow.dt < 0.001 ? 3 : 2)
+    : "–";
+  return {
+    cls: "",
+    text: t("status.flow", { dt: dtText, n: formatInteger(flow.substepsPerFrame, locale) }),
+    title: t("status.flowTitle", { t: formatQuantity(flow.time, "s", locale, 2) }),
+  };
+});
 
 const summary = $derived<AdapterSummary | null>(gpu.kind === "ok" ? gpu.summary : null);
 const badge = $derived(
@@ -93,6 +115,11 @@ const adapterName = $derived(
   </span>
   <span class="item">{t("status.realtime", { v: rtf })}</span>
   <span class="item" data-testid="step-count">{t("status.steps", { v: formatInteger(stepCount, locale) })}</span>
+  {#if flowItem}
+    <span class="item" data-testid="flow-status" title={flowItem.title}>
+      {#if flowItem.cls}<span class="badge status-badge {flowItem.cls}"><span class="dot"></span>{flowItem.text}</span>{:else}{flowItem.text}{/if}
+    </span>
+  {/if}
   <span class="spacer"></span>
   {#if pointer}
     <span class="item" data-testid="pointer">{t("status.pointer")}

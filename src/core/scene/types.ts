@@ -16,6 +16,27 @@ export interface Material {
   cp: number;
   /** Fluid-Zellen sind für die Strömung (ab Task_13) offen; für die Leitung ohne Bedeutung. */
   phase: "solid" | "fluid";
+  /** dynamische Viskosität, Pa·s, > 0 (optional, seit Task_13; nur für Fluide in Strömungsszenen) */
+  mu?: number;
+}
+
+/**
+ * Strömungsrand einer Gebietsseite (Task_13). Tangentialgeschwindigkeiten zeigen bei Süd/Nord in +x,
+ * bei West/Ost in +y; Einlassgeschwindigkeiten sind mittlere Geschwindigkeiten in das Gebiet hinein.
+ */
+export type FlowBoundary =
+  /** Haftwand; `velocity` = Tangentialgeschwindigkeit einer bewegten Wand, m/s (fehlt: 0) */
+  | { type: "wall"; velocity?: number }
+  /** Gleitwand (keine Reibung) */
+  | { type: "slip" }
+  /** Geschwindigkeitseinlass: mittlere Geschwindigkeit in m/s (> 0), Profil gleichförmig (Standard) oder parabolisch */
+  | { type: "inlet"; velocity: number; profile?: "uniform" | "parabolic" }
+  /** offener Auslass (Druck 0, Rückströmung zugelassen) */
+  | { type: "outlet" };
+
+/** Strömung der Szene (Task_13): fehlt das Feld, ruht das Fluid (nur Wärmeleitung). */
+export interface FlowSettings {
+  boundary: Record<Side, FlowBoundary>;
 }
 
 /** Geometrie in lokalen Koordinaten (Ursprung = Position der Form, vor der Drehung), m. */
@@ -103,6 +124,8 @@ export interface SceneDocument {
   shapes: Shape[];
   /** Sensoren in Listenreihenfolge (optional, seit Task_09; fehlt das Feld, gibt es keine) */
   sensors?: Sensor[];
+  /** inkompressible Strömung im Fluid (optional, seit Task_13; fehlt das Feld, ruht das Fluid) */
+  flow?: FlowSettings;
 }
 
 /** Standardtiefe des 2D-Schnitts, m. */

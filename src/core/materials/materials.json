@@ -5,7 +5,8 @@
     "k": "W/(m·K)",
     "rho": "kg/m³",
     "cp": "J/(kg·K)",
-    "emissivity": "1"
+    "emissivity": "1",
+    "mu": "Pa·s"
   },
   "categories": [
     "metal",
@@ -203,6 +204,12 @@
       "title": "Air - Thermal Conductivity vs. Temperature and Pressure (table 'Atmospheric Pressure', SI units)",
       "publisher": "The Engineering ToolBox",
       "url": "https://www.engineeringtoolbox.com/air-properties-viscosity-conductivity-heat-capacity-d_1509.html",
+      "accessed": "2026-12-02"
+    },
+    "etb-air-mu": {
+      "title": "Air - Dynamic and Kinematic Viscosity vs. Temperature and Pressure (table 'Dynamic (absolute) and kinematic viscosity of air at 1 atmosphere pressure')",
+      "publisher": "The Engineering ToolBox",
+      "url": "https://www.engineeringtoolbox.com/air-absolute-kinematic-viscosity-d_601.html",
       "accessed": "2026-12-02"
     },
     "etb-air-rho": {
@@ -2558,6 +2565,7 @@
       "k": 0.02587,
       "rho": 1.204,
       "cp": 1006,
+      "mu": 1.813e-5,
       "emissivity": null,
       "color": "#3F6183",
       "validity": "20 °C, ~101.325 kPa (cp at 1 bar, 15.6-26.9 °C)",
@@ -2577,6 +2585,11 @@
           "source": "etb-air-cp",
           "locator": "table 'Specific heat of air at 1 bar', rows 288.7 K and 300 K (both 1.006)",
           "original": "1.006 kJ/(kg K)"
+        },
+        "mu": {
+          "source": "etb-air-mu",
+          "locator": "table at 1 atm, row 20 °C, column dynamic viscosity",
+          "original": "18.13 µPa s (N s/m2 x 10^-6)"
         }
       }
     },
@@ -2591,6 +2604,7 @@
       "k": 0.59801,
       "rho": 998.21,
       "cp": 4184.1,
+      "mu": 0.0010016,
       "emissivity": null,
       "color": "#486F96",
       "validity": "293.15 K, 0.101325 MPa, liquid",
@@ -2610,6 +2624,11 @@
           "source": "nist-webbook-fluid",
           "locator": "same query (ID=C7732185, T=293.15 K, P=0.101325 MPa)",
           "original": "4.1841 J/(g*K)"
+        },
+        "mu": {
+          "source": "nist-webbook-fluid",
+          "locator": "same query (ID=C7732185, T=293.15 K, P=0.101325 MPa), column Viscosity",
+          "original": "0.0010016 Pa*s"
         }
       }
     },

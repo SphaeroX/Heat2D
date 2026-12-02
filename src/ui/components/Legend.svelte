@@ -3,7 +3,14 @@
 // Farbskala mit Isothermen-Marken, Ticks nach Wert, darunter Isothermen-Abstand und Referenzpfeil.
 // Vertikal (Desktop/Tablet quer) oder horizontal (Tablet hoch). Werte aus `legendModel` (scale.ts).
 import { type ColormapName, colormapGradient } from "../../render/colormap";
-import { type ArrowMode, type ColorRange, formatFlux, legendModel, type TempUnit } from "../../render/scale";
+import {
+  type ArrowMode,
+  type ColorRange,
+  formatFlux,
+  legendModel,
+  speedLegendModel,
+  type TempUnit,
+} from "../../render/scale";
 import type { Locale, Translate } from "../i18n/translate";
 import Icon from "./Icon.svelte";
 
@@ -18,6 +25,7 @@ let {
   arrows,
   orientation = "v",
   height = undefined,
+  speed = null,
   onToggleFixed,
 }: {
   t: Translate;
@@ -32,10 +40,17 @@ let {
   arrows: { mode: ArrowMode; qRef: number } | null;
   orientation?: "v" | "h";
   height?: number | undefined;
+  /** Geschwindigkeitsbetrag statt Temperatur (Task_13): Bereich in m/s, immer automatisch */
+  speed?: ColorRange | null;
   onToggleFixed: () => void;
 } = $props();
 
-const model = $derived(legendModel({ range, unit, locale, isoStep }));
+const tempModel = $derived(legendModel({ range, unit, locale, isoStep }));
+const model = $derived(
+  speed
+    ? { unit: "m/s", ticks: speedLegendModel(speed, locale).ticks, isoMarks: [], isoLabel: null }
+    : tempModel,
+);
 const ramp = $derived(colormapGradient(colormap, orientation === "v" ? "to top" : "to right"));
 const ARROW_LEN = 24;
 </script>
@@ -47,8 +62,11 @@ const ARROW_LEN = 24;
   style:height={height !== undefined ? `${height}px` : undefined}
   data-testid="legend"
 >
-  <div class="legend-title">
-    T <span class="u">{model.unit}</span>
+  <div class="legend-title" data-quantity={speed ? "speed" : "temperature"}>
+    {speed ? t("legend.speed") : "T"} <span class="u">{model.unit}</span>
+    {#if speed}
+      <span class="range-lock" title={t("legend.rangeAutoTitle")}>{t("legend.rangeAuto")}</span>
+    {:else}
     <button
       class="range-lock"
       type="button"
@@ -58,6 +76,7 @@ const ARROW_LEN = 24;
     >
       {#if fixed}<Icon name="lock" />{t("legend.rangeFixed")}{:else}{t("legend.rangeAuto")}{/if}
     </button>
+    {/if}
   </div>
   <div class="ramp" style:background={ramp}>
     {#each model.isoMarks as m}
@@ -77,7 +96,7 @@ const ARROW_LEN = 24;
       {/if}
     {/each}
   </div>
-  {#if model.isoLabel || arrows}
+  {#if !speed && (model.isoLabel || arrows)}
     <div class="legend-extra">
       {#if model.isoLabel}
         <span data-testid="legend-iso"><Icon name="isotherm" />{t("view.isotherms")} <b>{t("legend.isoEvery", { v: model.isoLabel })}</b></span>

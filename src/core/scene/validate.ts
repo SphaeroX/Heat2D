@@ -4,6 +4,8 @@
 import { isSimplePolygon, type Point } from "./geometry";
 import {
   type BoundarySpec,
+  type FlowBoundary,
+  type FlowSettings,
   type Geometry,
   type Material,
   type Role,
@@ -88,16 +90,54 @@ function intIn(o: Obj, key: string, path: string, lo: number, hi: number): numbe
 }
 
 function material(v: unknown, path: string): Material {
-  const o = obj(v, path, ["name", "k", "rho", "cp", "phase"]);
+  const o = obj(v, path, ["name", "k", "rho", "cp", "phase"], ["mu"]);
   const phase = field(o, "phase", path);
   if (phase !== "solid" && phase !== "fluid") fail(join(path, "phase"), 'muss "solid" oder "fluid" sein');
-  return {
+  const m: Material = {
     name: str(o, "name", path),
     k: num(o, "k", path, "positive"),
     rho: num(o, "rho", path, "positive"),
     cp: num(o, "cp", path, "positive"),
     phase: phase as Material["phase"],
   };
+  if (o.mu !== undefined) m.mu = num(o, "mu", path, "positive");
+  return m;
+}
+
+function flowBoundary(v: unknown, path: string): FlowBoundary {
+  if (typeof v !== "object" || v === null) fail(path, "muss ein Objekt sein");
+  const type = (v as Obj).type;
+  switch (type) {
+    case "wall": {
+      const o = obj(v, path, ["type"], ["velocity"]);
+      return o.velocity === undefined ? { type } : { type, velocity: num(o, "velocity", path) };
+    }
+    case "slip":
+    case "outlet":
+      obj(v, path, ["type"]);
+      return { type };
+    case "inlet": {
+      const o = obj(v, path, ["type", "velocity"], ["profile"]);
+      const b: FlowBoundary = { type, velocity: num(o, "velocity", path, "positive") };
+      if (o.profile !== undefined) {
+        if (o.profile !== "uniform" && o.profile !== "parabolic")
+          fail(join(path, "profile"), 'muss "uniform" oder "parabolic" sein');
+        b.profile = o.profile as "uniform" | "parabolic";
+      }
+      return b;
+    }
+    default:
+      return fail(join(path, "type"), 'muss "wall", "slip", "inlet" oder "outlet" sein');
+  }
+}
+
+function flowSettings(v: unknown, path: string): FlowSettings {
+  const o = obj(v, path, ["boundary"]);
+  const bp = join(path, "boundary");
+  const bo = obj(field(o, "boundary", path), bp, SIDES);
+  const boundary = {} as Record<Side, FlowBoundary>;
+  for (const side of SIDES) boundary[side] = flowBoundary(field(bo, side, bp), join(bp, side));
+  return { boundary };
 }
 
 function boundary(v: unknown, path: string): BoundarySpec {
@@ -232,7 +272,7 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     v,
     path,
     ["name", "domain", "grid", "initialTemperature", "background", "boundary", "materials", "shapes"],
-    ["depth", "sensors"],
+    ["depth", "sensors", "flow"],
   );
   const dp = join(path, "domain");
   const d = obj(field(o, "domain", path), dp, ["width", "height"]);
@@ -276,5 +316,6 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     // ein gemeinsamer ID-Raum für Formen und Sensoren
     doc.sensors = (o.sensors as unknown[]).map((s, i) => sensor(s, `${snp}[${i}]`, ids));
   }
+  if (o.flow !== undefined) doc.flow = flowSettings(o.flow, join(path, "flow"));
   return doc;
 }
