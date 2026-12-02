@@ -7,7 +7,7 @@
 **Quellen (verbindlich, bei Widerspruch gilt die HTML-Datei):**
 
 - Design-System (Task_01): [`docs/design/design-system.html`](design/design-system.html)
-- Haupt-Editor (Task_02): entsteht in Task_02
+- Haupt-Editor (Task_02): [`docs/design/haupt-editor.html`](design/haupt-editor.html)
 
 Beide Dateien sind eigenständig (keine Netzabhängigkeit) und enthalten denselben Token- und Komponenten-CSS-Block (Marker `=== HEAT2D TOKENS ===` und `=== HEAT2D BASE + KOMPONENTEN ===`). Dieser Block ist die Vorlage für die zentrale Token-Datei im Code (Task_03). Gestaltungswerte im Code kommen ausschließlich aus diesen Tokens.
 
@@ -424,6 +424,57 @@ Klassennamen aus dem CSS-Block (Vorlage für Svelte-Komponenten). Zustände: Nor
 - Kürzel: V Auswahl, R Rechteck, E Ellipse, P Polygon, S Sensor, H Hand, Z Zoom, Leertaste Start/Pause, `.` Schritt, Strg+0 Einpassen, Strg+Enter Stationär lösen.
 - `prefers-reduced-motion`: Übergänge aus.
 
-## Haupt-Editor
+## Haupt-Editor (Task_02)
 
-Folgt mit Task_02 (Layout, Bereiche, Maße, Breakpoints).
+Quelle: [`docs/design/haupt-editor.html`](design/haupt-editor.html) – sechs Ansichten: Desktop befüllt (dunkel), Desktop leer (dunkel), Desktop befüllt (hell), Desktop Englisch mit Warnzustand, Tablet quer, Tablet hoch. Layout-CSS im Block `Editor-Layout` der Datei (Klassen `.ed-*`).
+
+### Breakpoints und Dichte
+
+| Name | Bedingung | Dichte | Layout |
+|---|---|---|---|
+| `desktop` | Breite ≥ 1280 px und `pointer: fine` | Maus | `.ed--desktop` |
+| `compact` | 1024–1279 px, `pointer: fine` | Maus | wie Desktop, Inspector 280 px, unteres Panel einklappbar (nur Kopfzeile 30 px) |
+| `tablet-landscape` | `pointer: coarse` und Querformat, oder Breite 900–1279 px mit Touch | Touch | `.ed--tablet-l` |
+| `tablet-portrait` | Hochformat und Breite < 900 px | Touch | `.ed--tablet-p` |
+
+Smartphones sind kein Ziel für v1.0; unter 700 px Breite greift `tablet-portrait` mit horizontal scrollendem Dock.
+
+### Bereiche und Maße
+
+| Bereich | Desktop (1440 × 900) | Tablet quer (1180 × 820) | Tablet hoch (820 × 1180) |
+|---|---|---|---|
+| Grid | Spalten `48px 1fr 300px`, Zeilen `44px 1fr 212px 24px`; Areas `top top top / tools canvas insp / tools bottom insp / status status status` | Spalten `64px 1fr 72px`, Zeilen `56px 1fr 76px`; Areas `top top top / tools canvas rail / bottom bottom bottom` | Zeilen `56px 60px 1fr 68px`; Areas `top / time / canvas / dock` |
+| Kopfleiste | 44 px: Logo + „Heat2D“, Menüs (Datei, Bearbeiten, Ansicht, Hilfe), Rückgängig/Wiederholen, Dokumentname + Speicherstatus, mittig Zeitsteuerung + „Stationär lösen“, rechts Modus Interaktiv/Genau, Genauigkeitsampel, Regime-Badge, Theme, Sprache, Einstellungen | 56 px, Menü als Icon, ohne Regime-Badge und Theme/Sprache (im Menü „Mehr“) | 56 px: Menü, Dokument, Modus, Ampel, „Mehr“; Zeitsteuerung + „Stationär lösen“ in eigener Zeile 60 px |
+| Werkzeuge | vertikal links 48 px, Werkzeug 36 px: Auswahl, Rechteck, Ellipse, Polygon │ Sensor (Flyout: Thermometer, Wärmestrom, Anemometer) │ Hand, Zoom | vertikal 64 px, Werkzeug 48 px | horizontales Dock unten 68 px |
+| Ansicht-Optionen | Leiste 36 px über dem Feld: Farbskala (Dropdown mit Mini-Verlauf), Schalter Isothermen, Wärmestrom, Stromlinien; rechts Zoom −/%/+/Einpassen | Rail-Knopf „Ansicht“ → Popover 280 px | Dock-Knopf „Ansicht“ → Popover |
+| Feld | zentriert in `--bg-canvas`, Seitenverhältnis der Szene, 1 px `--border-subtle`-Rahmen; Beispiel 960 × 480 | 900 × 450 | volle Breite − 40 px, oben ausgerichtet |
+| Legende | vertikal rechts neben dem Feld, Höhe ≈ 0,9 × Feldhöhe | vertikal rechts | horizontal unter dem Feld, 420 px |
+| Inspector | 300 px rechts, volle Höhe zwischen Kopf- und Statusleiste; Tabs Objekt / Szene; Fuß mit „Löschen“ | Rail 72 px (Eigenschaften, Messwerte, Ansicht); Eigenschaften öffnen als Sheet 320 px von rechts | Bottom-Sheet 470 px über dem Dock, Griff oben, Tabs Objekt / Messwerte / Szene, zweispaltig |
+| Sensoren, Graph, Energiebilanz | unteres Panel 212 px unter dem Feld, Spalten 248 px / 1fr / 288 px | Leiste 76 px: Sparkline 260 px, aktuelle Werte, Bilanzfehler, Aufklappen; rechts GPU + Schritte/s | im Sheet-Tab „Messwerte“ |
+| Statusleiste | 24 px: GPU/CPU-Badge, Gitter, Δx, Δt, Schritte/s, Echtzeitfaktor; rechts Zeigerposition + T unter dem Zeiger, Genauigkeit (f32) | in der unteren Leiste rechts (GPU, Schritte/s, Gitter) | im Menü „Mehr“ → Info |
+
+### Inspector-Inhalte
+
+- **Objekt (Teil ausgewählt):** Kopf mit Formsymbol, Namensfeld, Form-Badge. Abschnitte: Geometrie (Position X/Y, Größe B/H in mm, Drehung in °), Material (Dropdown aus der Bibliothek, darunter λ, ρ, c_p nur lesend, Link „Materialbibliothek öffnen“), Thermisch (Segmented Keine / Wärmequelle / Feste Temp.; Leistung als Zahlen-Slider in W/m mit Hinweis „je Meter Tiefe (2D-Schnitt)“ bzw. Temperatur in °C; Anfangstemperatur), Anzeige (zugeklappt).
+- **Szene (nichts ausgewählt):** Feld (Größe B/H, Auflösung mit Δx), Ränder (Umgebungstemperatur, je Seite Randbedingung), Physik (Wärmeleitung immer an, Konvektion, Strahlung).
+- Bearbeiten unterbricht die Simulation nicht (Fußzeile „Simulation läuft beim Bearbeiten weiter“).
+
+### Zustände
+
+| Zustand | Darstellung |
+|---|---|
+| Leere Szene | Feld gleichmäßig auf Umgebungstemperatur, Legende fest 15–65 °C (20 °C ≈ fast schwarz), Chip „Umgebung 20,0 °C“ unten links, Hinweis-Karte (`--bg-raised`, `--shadow-2`, 340 px) mit Primäraktion „Rechteck zeichnen (R)“ und „Beispiel öffnen“; Inspector-Tab Szene; Sensorliste, Graph und Bilanz mit Leerzustand-Texten; Ampel neutral „–“; Statusleiste Δt/Schritte/s „–“ |
+| Teil ausgewählt | `.sel-box` mit acht Griffen, Inspector-Tab Objekt |
+| Läuft | Play → Pause (neutral), Einzelschritt deaktiviert, Zeitanzeige mit „läuft, × N erreicht“, Statusleiste mit Schritten/s und Echtzeitfaktor |
+| Warnung Genauigkeit | Ampel `.badge--warn` in der Kopfleiste und am Bilanz-Kopf, Bilanzfehler-Zeile gelb, Toast unten rechts im Canvas-Bereich mit Aktion „Zu „Genau“ wechseln“ |
+
+### Sprache
+
+- Alle Labels über i18n-Schlüssel; Entwurf auf Deutsch dimensioniert (längere Texte), Englisch passt ohne Layoutänderung.
+- Zahlen: DE `71,4 °C`, `2 380 Schritte/s` (U+202F), EN `71.4 °C`, `2,380 steps/s`. Einheiten bleiben gleich (SI, °C/K umschaltbar).
+- Englische Begriffe: Interactive / Accurate, Solve steady state, Accuracy good/check, Energy balance (Supplied, Removed, Stored, Balance error), Heat source, Fixed temp., Colour scale, Isotherms, Heat flow, Streamlines.
+
+### Touch-Gesten (Tablet)
+
+Ein Finger: aktives Werkzeug (zeichnen, verschieben, auswählen). Zwei Finger: schwenken. Pinch: zoomen. Langes Drücken: Kontextmenü. Doppeltipp auf ein Teil: Inspector-Sheet öffnen. Stift: wie Maus (Hover über Sensoren zeigt Werte). Bottom-Sheet: ziehen am Griff vergrößert/schließt.
+

@@ -14,12 +14,12 @@ Heat2D ist ein interaktiver 2D-Sandkasten für Wärmeleitung, Konvektion und Wä
 
 ## Aktueller Status
 
-Stand: 2026-12-02 – Task_01 (Design-System) erledigt, Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus.
+Stand: 2026-12-02 – Design-Tasks Task_01 und Task_02 erledigt (Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus). Nächster Task: Task_03.
 
 | Task | Titel | Status |
 |---|---|---|
 | 01 | Design-System festlegen (Abnahme) | erledigt |
-| 02 | Haupt-Editor entwerfen (Abnahme) | offen |
+| 02 | Haupt-Editor entwerfen (Abnahme) | erledigt |
 | 03 | Durchstich: WebGPU-Gerüst | offen |
 | 04 | f64-Referenzlöser Wärmeleitung (Research) | offen |
 | 05 | GPU-Wärmeleitung mit RKL2 (Research) | offen |
@@ -48,7 +48,7 @@ Status ist `offen`, `läuft` (Datei trägt das Präfix `RUN_`) oder `erledigt` (
 Verbindlich für alle Oberflächen-Tasks (Regeln: [AGENTS.md](AGENTS.md), Abschnitt "Design-Abnahme"). Die abgenommenen Werte stehen in `docs/design.md`.
 
 - **Design-System:** [`docs/design/design-system.html`](../docs/design/design-system.html), Stand 2026-12-02, Werte in [`docs/design.md`](../docs/design.md). **Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus.** Der Nutzer hat am 2026-12-02 alle Entscheidungen an den Agenten delegiert („Du darfst die Entscheidungen etc. selber treffen.“) und schaut sich alles am Ende an – Änderungen danach sind möglich und werden zuerst in der HTML-Datei und `docs/design.md` nachgezogen.
-- **Kern-Screens:** noch nicht abgenommen – entstehen in Task_02.
+- **Kern-Screens:** Haupt-Editor [`docs/design/haupt-editor.html`](../docs/design/haupt-editor.html), Stand 2026-12-02 (Desktop 1440 × 900 befüllt/leer/hell/Englisch mit Warnung, Tablet quer 1180 × 820, Tablet hoch 820 × 1180); Maße und Breakpoints in [`docs/design.md`](../docs/design.md), Abschnitt "Haupt-Editor". **Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus** (Zustimmung des Nutzers vom 2026-12-02: „Du darfst die Entscheidungen etc. selber treffen.“; er sieht sich alles am Ende an).
 
 ## Taskübergreifende Entwicklungsinfos
 
@@ -63,6 +63,7 @@ Globale Informationen, Architekturentscheidungen und Wissen, das für das gesamt
 
 - **[Task_01] Design-Leitregeln:** UI neutralgrau, ein blauer Akzent; alle Overlays auf dem Simulationsfeld achromatisch (weiß + 1 px schwarzer Halo), Wert-Chips auf dem Feld immer dunkel; Semantikfarben (ok/warn/error, Serien) nie als Fläche auf dem Feld; Ampel immer Form + Text; Messwerte mit Einheit und Tabellenziffern; Touch-Dichte über `[data-density="touch"]`/`pointer: coarse` (Ziele ≥ 44 px). Standard-Farbskala Temperatur: inferno, Geschwindigkeit: viridis; kein Jet/Turbo.
 - **[Task_01] Design-Dateien statt Claude-Artefakt:** Design liegt als eigenständige HTML-Dateien unter `docs/design/` im Repo (versioniert, offline). Erweiterungen des Designs (neue Ansichten vor Task_08/18/21 usw.) dort ergänzen und `docs/design.md` synchron halten.
+- **[Task_02] Editor-Aufteilung:** Kopfleiste (Zeit, Stationär lösen, Modus, Ampel) immer sichtbar; Werkzeuge links, Inspector rechts (Tabs Objekt/Szene), Sensoren + Graph + Energiebilanz unten, Statusleiste mit Gitter, Δt, Schritte/s, GPU/CPU. Tablet: Rail bzw. Bottom-Sheet und Dock. Neue Ansichten (Materialbibliothek, Konsole, Export, Galerie) vor ihrem Task in `docs/design/` ergänzen.
 
 ## Auffälligkeiten & Details
 

@@ -12,7 +12,7 @@ Nutzer zeichnen Rechtecke, Ellipsen und Polygone direkt im Simulationsfeld, wäh
 ## Kontext & Abhängigkeiten
 
 - **Voraussetzung:** Task_06 archiviert.
-- **Relevantes Vorwissen:** Dokumentmodell und Kommandos aus Task_06; Haupt-Editor-Entwurf aus Task_02. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+- **Relevantes Vorwissen:** Dokumentmodell und Kommandos aus Task_06; Haupt-Editor-Entwurf aus Task_02 (`docs/design/haupt-editor.html`; Werkzeugleiste mit Kürzeln, Auswahl-Box mit acht Griffen, Inspector-Inhalte Objekt/Szene und Touch-Gesten stehen in `docs/design.md`, Abschnitt "Haupt-Editor"). Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
 
 ## Umfang
 

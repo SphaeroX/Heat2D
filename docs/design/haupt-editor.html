@@ -1,0 +1,1019 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat2D Haupt-Editor</title>
+<meta name="description" content="Heat2D Haupt-Editor (Task_02): Desktop 1440×900 und Tablet quer/hoch, leere und befüllte Szene, Warnzustand, dunkles und helles Theme, deutsche und englische Beschriftung. Gebaut ausschließlich aus den Tokens und Komponenten des Design-Systems (Task_01).">
+<style>
+/* === HEAT2D TOKENS (generiert, identisch in beiden Design-Dateien und docs/design.md) === */
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+  --lh-xs: 16px;
+  --lh-sm: 16px;
+  --lh-md: 18px;
+  --lh-lg: 20px;
+  --lh-xl: 24px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 999px;
+  --control-h: 28px;
+  --control-h-sm: 24px;
+  --touch-target: 44px;
+  --touch-gap: 8px;
+  --hit-min: 24px;
+  --tool-size: 36px;
+  --icon-size: 16px;
+  --icon-stroke: 1.5;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --dur-fast: 80ms;
+  --dur-base: 160ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --z-overlay: 10;
+  --z-panel: 20;
+  --z-popover: 40;
+  --z-toast: 50;
+  --z-dialog: 60;
+  --z-tooltip: 70;
+}
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0F1115;
+  --bg-canvas: #0A0C0F;
+  --bg-panel: #181B20;
+  --bg-raised: #20242B;
+  --bg-sunken: #121418;
+  --bg-hover: #272C34;
+  --bg-active: #303641;
+  --bg-selected: #1C2D48;
+  --border-subtle: #2A2F37;
+  --border-control: #6C7481;
+  --text-primary: #E7E9EC;
+  --text-secondary: #AAB1BC;
+  --text-muted: #9AA2AE;
+  --text-disabled: #5B626C;
+  --text-on-accent: #FFFFFF;
+  --accent: #2F6FE0;
+  --accent-hover: #2B66D2;
+  --accent-active: #2559B8;
+  --accent-text: #7DB0FF;
+  --focus-ring: #8AB8FF;
+  --ok: #4CC38A;
+  --ok-subtle: #15301F;
+  --warn: #E8B043;
+  --warn-subtle: #33280F;
+  --error: #FF6B63;
+  --error-subtle: #3A1A19;
+  --series-1: #6CB6FF;
+  --series-2: #F5A35C;
+  --series-3: #C69CF5;
+  --series-4: #4FD1B5;
+  --series-5: #F07FA9;
+  --series-6: #D8D26A;
+  --overlay-ink: #FFFFFF;
+  --overlay-halo: #000000;
+  --overlay-chip: #0F1115;
+  --overlay-chip-text: #E7E9EC;
+  --scrim: rgba(5, 7, 10, 0.62);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 6px 16px rgba(0, 0, 0, 0.50);
+  --shadow-3: 0 18px 48px rgba(0, 0, 0, 0.60);
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #E6E8EC;
+  --bg-canvas: #D3D7DD;
+  --bg-panel: #F5F6F8;
+  --bg-raised: #FFFFFF;
+  --bg-sunken: #FFFFFF;
+  --bg-hover: #EBEDF1;
+  --bg-active: #DFE3E9;
+  --bg-selected: #DCE8FD;
+  --border-subtle: #D9DCE2;
+  --border-control: #848C98;
+  --text-primary: #1A1E24;
+  --text-secondary: #48505B;
+  --text-muted: #59616D;
+  --text-disabled: #A2A8B1;
+  --text-on-accent: #FFFFFF;
+  --accent: #2160D4;
+  --accent-hover: #1B55C0;
+  --accent-active: #174AA8;
+  --accent-text: #1D56C0;
+  --focus-ring: #2160D4;
+  --ok: #17744A;
+  --ok-subtle: #DDF3E6;
+  --warn: #895808;
+  --warn-subtle: #FBEFD6;
+  --error: #B82A24;
+  --error-subtle: #FBE1DF;
+  --series-1: #1F6FD1;
+  --series-2: #B0560D;
+  --series-3: #7D4BC4;
+  --series-4: #0B7A66;
+  --series-5: #C23A72;
+  --series-6: #7A7414;
+  --overlay-ink: #FFFFFF;
+  --overlay-halo: #000000;
+  --overlay-chip: #0F1115;
+  --overlay-chip-text: #E7E9EC;
+  --scrim: rgba(20, 24, 30, 0.38);
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.10);
+  --shadow-2: 0 6px 16px rgba(16, 24, 40, 0.14);
+  --shadow-3: 0 18px 48px rgba(16, 24, 40, 0.22);
+}
+[data-density="touch"] {
+  --control-h: 44px;
+  --control-h-sm: 36px;
+  --tool-size: 48px;
+  --icon-size: 20px;
+  --fs-sm: 13px;
+  --lh-sm: 18px;
+}
+@media (pointer: coarse) {
+  :root:not([data-density="mouse"]) {
+    --control-h: 44px;
+    --control-h-sm: 36px;
+    --tool-size: 48px;
+    --icon-size: 20px;
+    --fs-sm: 13px;
+    --lh-sm: 18px;
+  }
+}
+/* === ENDE TOKENS === */
+
+/* === HEAT2D BASE + KOMPONENTEN (identisch in design-system.html und haupt-editor.html) === */
+.h2d { font-family: var(--font-ui); font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-primary); background: var(--bg-app); -webkit-font-smoothing: antialiased; }
+.h2d *, .h2d *::before, .h2d *::after { box-sizing: border-box; }
+.h2d :focus { outline: none; }
+.h2d :focus-visible, .h2d .is-focus { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.icon { width: var(--icon-size); height: var(--icon-size); flex: none; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.kbd { font-family: var(--font-ui); font-size: var(--fs-xs); line-height: 14px; padding: 0 var(--space-1); border: 1px solid var(--border-subtle); border-bottom-width: 2px; border-radius: var(--radius-xs); color: var(--text-secondary); background: var(--bg-sunken); }
+.sep-v { width: 1px; align-self: stretch; background: var(--border-subtle); margin: var(--space-1) var(--space-1); }
+.sep-h { height: 1px; background: var(--border-subtle); margin: var(--space-1) 0; }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5); height: var(--control-h); min-width: var(--hit-min); padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); font: inherit; font-weight: var(--fw-medium); color: var(--text-primary); background: var(--bg-raised); border-color: var(--border-subtle); cursor: pointer; white-space: nowrap; transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard); }
+.btn:hover, .btn.is-hover { background: var(--bg-hover); border-color: var(--border-control); }
+.btn:active, .btn.is-active { background: var(--bg-active); }
+.btn--primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.btn--primary:hover, .btn--primary.is-hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn--primary:active, .btn--primary.is-active { background: var(--accent-active); border-color: var(--accent-active); }
+.btn--ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn--ghost:hover, .btn--ghost.is-hover { background: var(--bg-hover); border-color: transparent; color: var(--text-primary); }
+.btn--danger { color: var(--error); }
+.btn--danger:hover, .btn--danger.is-hover { background: var(--error-subtle); border-color: var(--error); }
+.btn:disabled, .btn.is-disabled { background: var(--bg-panel); border-color: var(--border-subtle); color: var(--text-disabled); cursor: not-allowed; }
+.btn--primary:disabled, .btn--primary.is-disabled { background: var(--bg-active); border-color: var(--bg-active); color: var(--text-disabled); }
+.btn--ghost:disabled, .btn--ghost.is-disabled { background: transparent; border-color: transparent; }
+.btn--sm { height: var(--control-h-sm); padding: 0 var(--space-2); }
+
+/* Icon-Buttons und Werkzeuge */
+.icon-btn { display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer; padding: 0; transition: background var(--dur-fast) var(--ease-standard); }
+.icon-btn:hover, .icon-btn.is-hover { background: var(--bg-hover); color: var(--text-primary); }
+.icon-btn:active, .icon-btn.is-active { background: var(--bg-active); color: var(--text-primary); }
+.icon-btn[aria-pressed="true"], .icon-btn.is-on { background: var(--bg-selected); color: var(--accent-text); }
+.icon-btn:disabled, .icon-btn.is-disabled { color: var(--text-disabled); background: transparent; cursor: not-allowed; }
+.toolbar { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1-5); background: var(--bg-panel); }
+.toolbar--h { flex-direction: row; }
+.tool { position: relative; display: grid; place-items: center; width: var(--tool-size); height: var(--tool-size); border-radius: var(--radius-sm); border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; padding: 0; }
+.tool:hover, .tool.is-hover { background: var(--bg-hover); color: var(--text-primary); }
+.tool:active, .tool.is-active { background: var(--bg-active); }
+.tool[aria-pressed="true"] { background: var(--bg-selected); color: var(--accent-text); box-shadow: inset 2px 0 0 var(--accent); }
+.toolbar--h .tool[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--accent); }
+.tool:disabled, .tool.is-disabled { color: var(--text-disabled); cursor: not-allowed; background: transparent; }
+.tool .flyout-mark { position: absolute; right: 3px; bottom: 3px; width: 0; height: 0; border-left: 4px solid transparent; border-bottom: 4px solid currentColor; opacity: .7; }
+
+/* Felder */
+.field { display: grid; gap: var(--space-1); min-width: 0; }
+.field-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: var(--space-2); min-height: var(--control-h); }
+.label { color: var(--text-secondary); font-size: var(--fs-sm); }
+.help { color: var(--text-muted); font-size: var(--fs-xs); line-height: var(--lh-xs); }
+.help--error { color: var(--error); display: flex; gap: var(--space-1); align-items: center; }
+.input-wrap { display: flex; align-items: center; height: var(--control-h); min-width: 0; border: 1px solid var(--border-control); border-radius: var(--radius-sm); background: var(--bg-sunken); transition: border-color var(--dur-fast) var(--ease-standard); }
+.input-wrap:hover, .input-wrap.is-hover { border-color: var(--text-muted); }
+.input-wrap:focus-within, .input-wrap.is-focus { outline: var(--focus-width) solid var(--focus-ring); outline-offset: 0; border-color: var(--accent); }
+.input-wrap.is-error { border-color: var(--error); }
+.input-wrap.is-error:focus-within { outline-color: var(--error); }
+.input-wrap.is-disabled { border-color: var(--border-subtle); background: var(--bg-panel); }
+.input-wrap.is-disabled .input, .input-wrap.is-disabled .unit { color: var(--text-disabled); }
+.input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; padding: 0 var(--space-2); text-align: left; }
+.input--num { text-align: right; }
+.input:focus-visible { outline: none; }
+.unit { padding: 0 var(--space-2) 0 0; color: var(--text-secondary); white-space: nowrap; }
+.prefix { padding-left: var(--space-2); color: var(--text-muted); cursor: ew-resize; }
+
+/* Zahlen-Slider (Slider + Feld, Wert per Ziehen am Label scrubbar) */
+.num-slider { display: grid; grid-template-columns: 1fr 88px; gap: var(--space-2); align-items: center; }
+.slider { position: relative; height: var(--control-h); display: flex; align-items: center; cursor: pointer; }
+.slider .track { position: relative; height: 4px; width: 100%; border-radius: 2px; background: var(--bg-active); box-shadow: inset 0 0 0 1px var(--border-control); }
+.slider .fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--accent); }
+.slider .thumb { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--text-primary); border: 2px solid var(--accent); box-shadow: var(--shadow-1); }
+.slider.is-hover .thumb { transform: scale(1.15); }
+.slider.is-focus { outline: none; }
+.slider.is-focus .thumb { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
+.slider.is-disabled .fill { background: var(--text-disabled); }
+.slider.is-disabled .thumb { border-color: var(--text-disabled); background: var(--bg-active); box-shadow: none; }
+
+/* Dropdown */
+.select { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; height: var(--control-h); padding: 0 var(--space-1-5) 0 var(--space-2); border: 1px solid var(--border-control); border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--text-primary); font: inherit; cursor: pointer; text-align: left; }
+.select:hover, .select.is-hover { border-color: var(--text-muted); }
+.select[aria-expanded="true"] { border-color: var(--accent); }
+.select.is-error { border-color: var(--error); }
+.select:disabled, .select.is-disabled { border-color: var(--border-subtle); background: var(--bg-panel); color: var(--text-disabled); cursor: not-allowed; }
+.select .icon { color: var(--text-muted); }
+.menu { min-width: 180px; padding: var(--space-1); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-popover); }
+.menu-item { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; }
+.menu-item:hover, .menu-item.is-hover { background: var(--bg-hover); }
+.menu-item[aria-selected="true"] { color: var(--accent-text); }
+.menu-item.is-disabled { color: var(--text-disabled); cursor: not-allowed; }
+.menu-item .kbd, .menu-item .trail { margin-left: auto; color: var(--text-muted); }
+.menu-label { padding: var(--space-1-5) var(--space-2) var(--space-1); color: var(--text-muted); font-size: var(--fs-xs); }
+
+/* Tabs */
+.tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border-subtle); padding: 0 var(--space-2); }
+.tab { position: relative; height: calc(var(--control-h) + 6px); padding: 0 var(--space-2); border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
+.tab:hover, .tab.is-hover { color: var(--text-primary); }
+.tab[aria-selected="true"] { color: var(--text-primary); }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); bottom: -1px; height: 2px; border-radius: 1px; background: var(--accent); }
+.tab:disabled, .tab.is-disabled { color: var(--text-disabled); cursor: not-allowed; }
+
+/* Segmented Control (z. B. Interaktiv/Genau) */
+.segmented { display: inline-flex; justify-self: start; align-self: center; padding: 2px; gap: 2px; border-radius: var(--radius-sm); background: var(--bg-sunken); border: 1px solid var(--border-control); }
+.segmented button { height: calc(var(--control-h) - 6px); padding: 0 var(--space-2); border: 0; border-radius: 3px; background: transparent; color: var(--text-secondary); font: inherit; font-weight: var(--fw-medium); cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-1); }
+.segmented button:hover { color: var(--text-primary); background: var(--bg-hover); }
+.segmented button[aria-pressed="true"] { background: var(--bg-raised); color: var(--text-primary); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--border-control); }
+
+/* Schalter + Checkbox */
+.switch { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--hit-min); cursor: pointer; color: var(--text-primary); }
+.switch .knob { position: relative; width: 28px; height: 16px; border-radius: var(--radius-full); background: var(--bg-active); box-shadow: inset 0 0 0 1px var(--border-control); flex: none; }
+.switch .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--text-secondary); transition: transform var(--dur-fast) var(--ease-standard); }
+.switch[aria-checked="true"] .knob { background: var(--accent); box-shadow: none; }
+.switch[aria-checked="true"] .knob::after { transform: translateX(12px); background: var(--text-on-accent); }
+.switch.is-disabled { color: var(--text-disabled); cursor: not-allowed; }
+.switch.is-disabled .knob { opacity: .45; }
+.check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--hit-min); color: var(--text-primary); cursor: pointer; }
+.check .box { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border-control); background: var(--bg-sunken); display: grid; place-items: center; flex: none; }
+.check[aria-checked="true"] .box { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+
+/* Panels und Inspector-Abschnitte */
+.panel { background: var(--bg-panel); border: 1px solid var(--border-subtle); min-width: 0; }
+.panel-head { display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.panel-head .spacer { flex: 1; }
+.section { border-bottom: 1px solid var(--border-subtle); }
+.section-head { display: flex; width: 100%; align-items: center; gap: var(--space-1-5); height: 30px; padding: 0 var(--space-3) 0 var(--space-2); border: 0; background: transparent; color: var(--text-primary); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; text-align: left; }
+.section-head:hover { background: var(--bg-hover); }
+.section-head .icon { color: var(--text-muted); transition: transform var(--dur-base) var(--ease-standard); }
+.section-head[aria-expanded="false"] .icon.chev { transform: rotate(-90deg); }
+.section-head .trail { margin-left: auto; color: var(--text-muted); font-weight: var(--fw-regular); }
+.section-body { display: grid; gap: var(--space-1-5); padding: var(--space-1) var(--space-3) var(--space-3); }
+
+/* Listen */
+.list { display: grid; padding: var(--space-1); gap: 1px; }
+.list-item { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; }
+.list-item:hover, .list-item.is-hover { background: var(--bg-hover); }
+.list-item[aria-selected="true"] { background: var(--bg-selected); }
+.list-item.is-disabled { color: var(--text-disabled); }
+.list-item .meta { margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.swatch--line { width: 14px; height: 3px; border-radius: 2px; }
+
+/* Dialog */
+.dialog { width: 420px; max-width: 100%; background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-3); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-3) var(--space-1) var(--space-4); font-size: var(--fs-lg); line-height: var(--lh-lg); font-weight: var(--fw-semibold); }
+.dialog-body { padding: var(--space-2) var(--space-4) var(--space-4); color: var(--text-secondary); font-size: var(--fs-md); line-height: var(--lh-md); display: grid; gap: var(--space-3); }
+.dialog-foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-subtle); }
+.scrim { background: var(--scrim); }
+
+/* Toast */
+.toast { display: flex; align-items: flex-start; gap: var(--space-2); width: 340px; max-width: 100%; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+.toast .t-body { flex: 1; display: grid; gap: 2px; padding-top: 5px; }
+.toast .t-title { font-weight: var(--fw-semibold); }
+.toast .t-text { color: var(--text-secondary); }
+.toast > :first-child { display: inline-flex; margin-top: 6px; color: var(--accent-text); }
+.toast--ok { border-left-color: var(--ok); } .toast--ok > :first-child { color: var(--ok); }
+.toast--warn { border-left-color: var(--warn); } .toast--warn > :first-child { color: var(--warn); }
+.toast--error { border-left-color: var(--error); } .toast--error > :first-child { color: var(--error); }
+
+/* Tooltip */
+.tooltip { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 260px; padding: var(--space-1) var(--space-2); background: var(--bg-raised); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); box-shadow: var(--shadow-2); font-size: var(--fs-xs); line-height: var(--lh-xs); z-index: var(--z-tooltip); }
+.tooltip .kbd { margin-left: auto; }
+
+/* Badges / Ampel */
+.badge { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 22px; padding: 0 var(--space-2) 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--bg-active); color: var(--text-primary); font-size: var(--fs-xs); font-weight: var(--fw-medium); white-space: nowrap; }
+.badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
+.badge--ok { background: var(--ok-subtle); } .badge--ok .dot { background: var(--ok); } .badge--ok .b-state { color: var(--ok); }
+.badge--warn { background: var(--warn-subtle); } .badge--warn .dot { background: var(--warn); } .badge--warn .b-state { color: var(--warn); }
+.badge--error { background: var(--error-subtle); } .badge--error .dot { background: var(--error); } .badge--error .b-state { color: var(--error); }
+.badge .b-state { font-weight: var(--fw-semibold); }
+/* Ampel-Formen: OK = Kreis, Warnung = Dreieck, Fehler = Quadrat (nicht nur Farbe) */
+.badge--warn .dot { border-radius: 0; width: 0; height: 0; background: transparent !important; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid var(--warn); }
+.badge--error .dot { border-radius: 1px; }
+.badge--outline { background: transparent; box-shadow: inset 0 0 0 1px var(--border-control); color: var(--text-secondary); }
+
+/* Farbskalen-Legende */
+.legend { display: grid; gap: var(--space-1); color: var(--text-secondary); font-size: var(--fs-xs); line-height: var(--lh-xs); }
+.legend-title { color: var(--text-primary); font-weight: var(--fw-medium); display: flex; gap: var(--space-1); align-items: baseline; }
+.legend-title .u { color: var(--text-secondary); font-weight: var(--fw-regular); }
+.legend--v { grid-template-columns: 12px auto; grid-template-rows: auto 1fr; column-gap: var(--space-1-5); }
+.legend--v .legend-title { grid-column: 1 / -1; }
+.legend--v .ramp { width: 12px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border-subtle); }
+.legend--v .ticks { position: relative; font-variant-numeric: tabular-nums; }
+.legend--v .ticks span { position: absolute; left: 0; transform: translateY(-50%); white-space: nowrap; }
+.legend--v .ticks span::before { content: ""; position: absolute; left: -7px; top: 50%; width: 4px; height: 1px; background: var(--text-muted); }
+.legend--h .ramp { height: 10px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border-subtle); }
+.legend--h .ticks { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.legend .range-lock { color: var(--text-muted); display: inline-flex; align-items: center; gap: 2px; }
+
+/* Sensor-Marker auf dem Feld: achromatisch (weiß mit schwarzem Halo), Kennfarbe nur im Chip */
+.sensor { position: absolute; transform: translate(-50%, -50%); z-index: var(--z-overlay); width: 0; height: 0; }
+.sensor .pin { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo), inset 0 0 0 1px var(--overlay-halo); background: transparent; }
+.sensor .pin::after { content: ""; position: absolute; left: 3px; top: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo); }
+.sensor--flux .pin { border-radius: 2px; }
+.sensor--anemo .pin { transform: rotate(45deg); border-radius: 2px; }
+.sensor .chip { position: absolute; left: 11px; top: -10px; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px 0 5px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sensor--flip .chip { left: auto; right: 11px; }
+.sensor .chip .id { font-weight: var(--fw-semibold); }
+.sensor.is-hover .pin { transform: scale(1.2); }
+.sensor.is-selected .pin { box-shadow: 0 0 0 1px var(--overlay-halo), 0 0 0 4px color-mix(in srgb, var(--overlay-ink) 35%, transparent), 0 0 0 5px var(--overlay-halo); }
+.sensor.is-selected .chip { outline: 1px solid var(--overlay-ink); }
+.sensor.is-dragging .pin { opacity: .6; border-style: dashed; }
+
+/* Auswahl auf dem Feld */
+.sel-box { position: absolute; outline: 1.5px solid var(--overlay-ink); box-shadow: 0 0 0 1.5px var(--overlay-halo), inset 0 0 0 1px var(--overlay-halo); z-index: var(--z-overlay); pointer-events: none; }
+.sel-box .h { position: absolute; width: 8px; height: 8px; background: var(--overlay-ink); border: 1px solid var(--overlay-halo); }
+.sel-box .h.tl { left: -5px; top: -5px; } .sel-box .h.tr { right: -5px; top: -5px; } .sel-box .h.bl { left: -5px; bottom: -5px; } .sel-box .h.br { right: -5px; bottom: -5px; }
+.sel-box .h.t { left: calc(50% - 4px); top: -5px; } .sel-box .h.b { left: calc(50% - 4px); bottom: -5px; } .sel-box .h.l { left: -5px; top: calc(50% - 4px); } .sel-box .h.r { right: -5px; top: calc(50% - 4px); }
+
+/* Zeitsteuerung */
+.time { display: inline-flex; align-items: center; gap: var(--space-1); }
+.time .play { width: calc(var(--control-h) + 4px); height: calc(var(--control-h) + 4px); border-radius: 50%; background: var(--accent); color: var(--text-on-accent); }
+.time .play:hover { background: var(--accent-hover); color: var(--text-on-accent); }
+.time .play[aria-pressed="true"] { background: var(--bg-raised); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-control); }
+.time-readout { display: grid; padding: 0 var(--space-2); min-width: 112px; }
+.time-readout .t { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text-primary); }
+.time-readout .sub { font-size: var(--fs-xs); line-height: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* Mini-Graph */
+.graph { position: relative; background: var(--bg-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.graph svg { display: block; width: 100%; height: 100%; }
+.graph .grid line { stroke: var(--border-subtle); stroke-width: 1; }
+.graph .axis text { fill: var(--text-muted); font-size: 10px; font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
+.graph .series { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.graph .cursor { stroke: var(--text-muted); stroke-dasharray: 2 2; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--fs-xs); color: var(--text-secondary); }
+.graph-legend span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.graph-legend b { color: var(--text-primary); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+
+/* Statusleiste */
+.statusbar { display: flex; align-items: center; gap: var(--space-4); height: 24px; padding: 0 var(--space-3); background: var(--bg-panel); border-top: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
+.statusbar .num { color: var(--text-primary); }
+.statusbar .spacer { flex: 1; }
+.statusbar .item { display: inline-flex; align-items: center; gap: var(--space-1); }
+
+/* Touch-Dichte: alle Ziele >= 44 px */
+[data-density="touch"] .switch, [data-density="touch"] .check { min-height: var(--touch-target); }
+[data-density="touch"] .icon-btn { width: var(--touch-target); height: var(--touch-target); }
+[data-density="touch"] .list-item, [data-density="touch"] .menu-item { min-height: var(--touch-target); }
+[data-density="touch"] .section-head { height: var(--touch-target); }
+[data-density="touch"] .tab { height: var(--touch-target); }
+[data-density="touch"] .segmented button { height: calc(var(--touch-target) - 6px); padding: 0 var(--space-3); }
+[data-density="touch"] .slider .thumb { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+[data-density="touch"] .switch .knob { width: 40px; height: 24px; }
+[data-density="touch"] .switch .knob::after { width: 16px; height: 16px; top: 4px; left: 4px; }
+[data-density="touch"] .switch[aria-checked="true"] .knob::after { transform: translateX(16px); }
+[data-density="touch"] .check .box { width: 20px; height: 20px; }
+[data-density="touch"] .time-readout .t { font-size: var(--fs-xl); line-height: var(--lh-xl); }
+@media (prefers-reduced-motion: reduce) { .h2d * { transition: none !important; } }
+/* === ENDE BASE + KOMPONENTEN === */
+
+
+/* === Editor-Layout (Muster für die Umsetzung; Maße siehe docs/design.md) === */
+.ed { position: relative; display: grid; width: 100%; height: 100%; overflow: hidden; }
+.ed--desktop { grid-template-columns: 48px minmax(0, 1fr) 300px; grid-template-rows: 44px minmax(0, 1fr) 212px 24px; grid-template-areas: "top top top" "tools canvas insp" "tools bottom insp" "status status status"; }
+.ed--tablet-l { grid-template-columns: 64px minmax(0, 1fr) 72px; grid-template-rows: 56px minmax(0, 1fr) 76px; grid-template-areas: "top top top" "tools canvas rail" "bottom bottom bottom"; }
+.ed--tablet-p { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px 60px minmax(0, 1fr) 68px; grid-template-areas: "top" "time" "canvas" "dock"; }
+.ed-top { grid-area: top; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); background: var(--bg-panel); border-bottom: 1px solid var(--border-subtle); min-width: 0; }
+.ed-time { grid-area: time; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); background: var(--bg-panel); border-bottom: 1px solid var(--border-subtle); }
+.ed-brand { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.ed-doc { display: grid; line-height: 14px; padding: 0 var(--space-2); }
+.ed-doc b { font-weight: var(--fw-medium); font-size: var(--fs-sm); }
+.ed-doc span { color: var(--text-muted); font-size: var(--fs-xs); }
+.ed-spacer { flex: 1; }
+.ed-tools { grid-area: tools; align-items: center; border-right: 1px solid var(--border-subtle); }
+.ed-canvas { grid-area: canvas; position: relative; display: grid; grid-template-rows: 36px minmax(0, 1fr); background: var(--bg-canvas); min-height: 0; min-width: 0; }
+.ed--tablet-l .ed-canvas, .ed--tablet-p .ed-canvas { grid-template-rows: minmax(0, 1fr); }
+.ed-viewbar { display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-2) 0 var(--space-3); background: var(--bg-panel); border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.ed-viewbar .label { margin-right: calc(var(--space-2) * -1); }
+.ed-viewbar .select { width: 150px; height: var(--control-h-sm); }
+.ed-zoom { display: inline-flex; align-items: center; gap: 2px; color: var(--text-secondary); }
+.ed-stage { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--space-3); min-height: 0; }
+.ed--tablet-p .ed-stage { flex-direction: column; justify-content: flex-start; padding-top: var(--space-4); gap: var(--space-2); }
+.ed-field { position: relative; flex: none; box-shadow: 0 0 0 1px var(--border-subtle); }
+.ed-field canvas { display: block; width: 100%; height: 100%; }
+.ed-insp { grid-area: insp; display: flex; flex-direction: column; border-width: 0 0 0 1px; overflow: hidden; }
+.ed-insp-body { flex: 1; overflow: hidden; }
+.ed-insp-foot { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border-subtle); }
+.ed-objhead { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+.ed-objhead .input-wrap { flex: 1; }
+.ed-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1-5); }
+.ed-prop { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: var(--fs-xs); line-height: var(--lh-xs); }
+.ed-prop b { color: var(--text-primary); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.ed-bottom { grid-area: bottom; display: grid; grid-template-columns: 248px minmax(0, 1fr) 288px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle); min-height: 0; }
+.ed-bottom > div { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); }
+.ed-bottom > div:last-child { border-right: 0; }
+.ed-bottom .panel-head { border-bottom: 0; height: 30px; font-size: var(--fs-sm); }
+.ed-graphbox { flex: 1; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--space-1-5); padding: 0 var(--space-3) var(--space-2); min-height: 0; }
+.ed-balance { display: grid; gap: var(--space-1); padding: 0 var(--space-3) var(--space-2); }
+.ed-balance .row { display: flex; justify-content: space-between; align-items: center; min-height: 20px; }
+.ed-balance .row .num { color: var(--text-primary); }
+.ed-bar span { display: block; }
+.ed-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--bg-active); margin: var(--space-1) 0; }
+.ed-empty { flex: 1; display: grid; place-content: center; text-align: center; gap: var(--space-1); color: var(--text-muted); padding: var(--space-3); }
+.ed-empty b { color: var(--text-secondary); font-weight: var(--fw-medium); }
+.ed-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 340px; display: grid; gap: var(--space-2); padding: var(--space-4); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); z-index: var(--z-overlay); }
+.ed-hint h3 { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-lg); }
+.ed-hint p { margin: 0; color: var(--text-secondary); font-size: var(--fs-md); line-height: var(--lh-md); }
+.ed-hint .ds-row { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+.ed-amb { position: absolute; left: var(--space-2); bottom: var(--space-2); }
+.ed-toasts { position: absolute; right: var(--space-3); bottom: var(--space-3); display: grid; gap: var(--space-2); z-index: var(--z-toast); }
+.ed-rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; background: var(--bg-panel); border-left: 1px solid var(--border-subtle); }
+.ed-railbtn { display: grid; justify-items: center; gap: 2px; width: 60px; min-height: var(--touch-target); padding: var(--space-1) 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--fs-xs); line-height: 14px; cursor: pointer; }
+.ed-railbtn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.ed-railbtn[aria-pressed="true"] { background: var(--bg-selected); color: var(--accent-text); }
+.ed-strip { grid-area: bottom; display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-3); background: var(--bg-panel); border-top: 1px solid var(--border-subtle); }
+.ed-strip .graph { width: 260px; height: 48px; }
+.ed-strip .meta { display: grid; gap: 2px; color: var(--text-muted); font-size: var(--fs-xs); line-height: 14px; }
+.ed-strip .meta b { color: var(--text-primary); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.ed-pop { position: absolute; right: var(--space-2); top: 168px; width: 280px; display: grid; gap: var(--space-1); padding: var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-popover); }
+.ed-pop h4 { margin: 0 0 var(--space-1); font-size: var(--fs-md); }
+.ed-dock { grid-area: dock; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); background: var(--bg-panel); border-top: 1px solid var(--border-subtle); }
+.ed-dock .toolbar { padding: 0; background: transparent; gap: var(--touch-gap); }
+.ed-sheet { position: absolute; left: 0; right: 0; bottom: 68px; height: 470px; display: flex; flex-direction: column; background: var(--bg-panel); border-top: 1px solid var(--border-subtle); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-3); z-index: var(--z-panel); }
+.ed-grip { align-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--border-control); margin: var(--space-2) 0 var(--space-1); }
+.ed-sheet .ed-sheet-cols { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; overflow: hidden; }
+.ed-sheet .ed-sheet-cols > div { border-right: 1px solid var(--border-subtle); min-width: 0; }
+.ed-sheet .ed-sheet-cols > div:last-child { border-right: 0; }
+.ed-legend-h { width: 380px; }
+
+/* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
+html, body { margin: 0; }
+body.h2d { font-size: var(--fs-md); line-height: var(--lh-md); }
+.pg-top { position: sticky; top: 0; z-index: 100; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-6); background: var(--bg-panel); border-bottom: 1px solid var(--border-subtle); }
+.pg-top .title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.pg-top .title small { color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); margin-left: var(--space-2); }
+.pg-top nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.pg-top nav a { color: var(--text-secondary); text-decoration: none; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); font-size: var(--fs-sm); }
+.pg-top nav a:hover { background: var(--bg-hover); color: var(--text-primary); }
+.pg-main { padding: var(--space-6); max-width: 1560px; margin: 0 auto; }
+.pg-intro { color: var(--text-secondary); max-width: 80ch; }
+.pg-frame { margin: var(--space-8) 0; }
+.pg-frame h2 { font-size: 18px; line-height: 24px; margin: 0 0 var(--space-1); }
+.pg-frame .notes { color: var(--text-secondary); font-size: var(--fs-sm); line-height: 18px; margin: 0 0 var(--space-3); padding-left: 18px; max-width: 110ch; }
+.pg-scaler { overflow: hidden; }
+.pg-device { border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 0 0 1px var(--border-subtle), var(--shadow-3); }
+.pg-table { border-collapse: collapse; font-size: var(--fs-sm); margin: var(--space-3) 0; }
+.pg-table th, .pg-table td { text-align: left; padding: var(--space-1) var(--space-3) var(--space-1) 0; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+.pg-table th { color: var(--text-secondary); font-weight: var(--fw-medium); }
+@media (max-width: 640px) { .pg-main, .pg-top { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body class="h2d">
+<header class="pg-top">
+  <div class="title">Heat2D Haupt-Editor<small>Stand 2026-12-02, Task_02, auf Basis von design-system.html</small></div>
+  <div class="segmented" role="group" aria-label="Darstellungsgröße">
+    <button type="button" data-zoom="fit" aria-pressed="true">Einpassen</button>
+    <button type="button" data-zoom="1" aria-pressed="false">100 %</button>
+  </div>
+  <nav aria-label="Ansichten" id="pg-nav"></nav>
+</header>
+<main class="pg-main">
+  <p class="pg-intro">Der Haupt-Editor ist der einzige Kern-Screen. Das Feld sitzt in der Mitte, alles andere ist Rahmen: Zeitsteuerung und Genauigkeit oben (immer sichtbar), Werkzeuge links, Eigenschaften rechts, Messwerte unten. Auf dem Tablet klappen Inspector und Messbereich zu Leisten zusammen und öffnen als Popover bzw. Bottom-Sheet. Alle Ansichten benutzen ausschließlich Tokens und Komponenten aus <a href="design-system.html" style="color:var(--accent-text)">design-system.html</a>; das Temperaturfeld ist eine plausible Attrappe, keine Rechnung.</p>
+  <table class="pg-table">
+    <thead><tr><th>Bereich</th><th>Desktop ≥ 1280 px (Maus)</th><th>Tablet quer (Touch)</th><th>Tablet hoch (Touch)</th></tr></thead>
+    <tbody>
+      <tr><td>Kopfleiste</td><td>44 px: Menü, Rückgängig, Dokument, Zeitsteuerung, Stationär lösen, Modus, Ampel, Regime</td><td>56 px, gleiche Inhalte, Menü als Icon</td><td>56 px Kopf (Menü, Dokument, Modus, Ampel) + 60 px Zeitleiste</td></tr>
+      <tr><td>Werkzeuge</td><td>48 px breit links, Werkzeug 36 px</td><td>64 px breit links, Werkzeug 48 px</td><td>Dock unten 68 px, horizontal</td></tr>
+      <tr><td>Ansicht-Optionen</td><td>Leiste 36 px über dem Feld</td><td>Rail-Knopf „Ansicht“ öffnet Popover</td><td>Dock-Knopf „Ansicht“ öffnet Popover</td></tr>
+      <tr><td>Inspector</td><td>300 px rechts, volle Höhe</td><td>Rail 72 px rechts; öffnet als Sheet 320 px</td><td>Bottom-Sheet 470 px über dem Dock</td></tr>
+      <tr><td>Sensoren, Graph, Bilanz</td><td>212 px unten, drei Spalten 248 / flexibel / 288</td><td>Leiste 76 px: Sparkline, Werte, Bilanz; tippen öffnet Sheet</td><td>im Bottom-Sheet als Tab „Messwerte“</td></tr>
+      <tr><td>Statusleiste</td><td>24 px unten</td><td>in der unteren Leiste rechts</td><td>im Menü „Info“</td></tr>
+    </tbody>
+  </table>
+  <div id="frames"></div>
+</main>
+<script>
+/* === HEAT2D SHARED: Icons + Demo-Feld (identisch in beiden Design-Dateien) === */
+const ICONS = {
+  select: '<path d="M3.5 2.5 12.5 7l-4.1 1.3-1.8 4.2z"/>',
+  rect: '<rect x="2.5" y="4" width="11" height="8" rx=".5"/>',
+  ellipse: '<ellipse cx="8" cy="8" rx="5.5" ry="4"/>',
+  polygon: '<path d="M3 11.5 4.5 4 10 2.5 13.5 8 9 13z"/>',
+  thermo: '<path d="M6.5 9.3V3.5a1.5 1.5 0 0 1 3 0v5.8a2.8 2.8 0 1 1-3 0z"/><path d="M8 7v4"/>',
+  flux: '<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5 8h6M9 6l2 2-2 2"/>',
+  anemo: '<path d="M2 6h7.5a2 2 0 1 0-2-2M2 10h9.5a2 2 0 1 1-2 2"/>',
+  hand: '<path d="M5.5 8.5V4.2a1 1 0 0 1 2 0V7.5M7.5 7V3.2a1 1 0 0 1 2 0V7.5M9.5 7.5V4.5a1 1 0 0 1 2 0v4.8c0 2.6-1.7 4.2-4 4.2-1.5 0-2.5-.7-3.3-2L2.6 9.1a1 1 0 0 1 1.6-1.2l1.3 1.4"/>',
+  zoom: '<circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 13.5 13.5"/>',
+  play: '<path d="M5 3.3v9.4L12.6 8z" fill="currentColor"/>',
+  pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/>',
+  step: '<path d="M4 3.5v9L10 8z" fill="currentColor"/><path d="M12 3.5v9" stroke-width="1.8"/>',
+  reset: '<path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3.2 2.3v2.6h2.6"/>',
+  steady: '<path d="M2 13c3.2 0 4-7 8-7h4"/><path d="M2 3.5h12" stroke-dasharray="1.4 2"/>',
+  chevDown: '<path d="M4.5 6.2 8 9.8l3.5-3.6"/>',
+  chevRight: '<path d="M6.2 4.5 9.8 8l-3.6 3.5"/>',
+  chevUp: '<path d="M4.5 9.8 8 6.2l3.5 3.6"/>',
+  close: '<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>',
+  check: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
+  warn: '<path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.2v.3"/>',
+  error: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.5M8 10.8v.3"/>',
+  info: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.4V11M8 5.1v.3"/>',
+  isotherm: '<path d="M2 5c2-1.5 4 1.5 6 0s4-1.5 6 0M2 8.5c2-1.5 4 1.5 6 0s4-1.5 6 0M2 12c2-1.5 4 1.5 6 0s4-1.5 6 0"/>',
+  arrows: '<path d="M2.5 11h7.5M8 9l2 2-2 2M2.5 5H8M6 3l2 2-2 2"/><path d="M13.5 3v10" stroke-dasharray="1.4 2"/>',
+  stream: '<path d="M2 4c4 0 5 3 12 3M2 8.5c4 0 5 2 12 2M2 13c4 0 6-1.2 12-1.2"/>',
+  eye: '<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>',
+  chip: '<rect x="4" y="4" width="8" height="8" rx="1"/><path d="M6.3 1.5V4M9.7 1.5V4M6.3 12v2.5M9.7 12v2.5M1.5 6.3H4M1.5 9.7H4M12 6.3h2.5M12 9.7h2.5"/>',
+  cpu: '<rect x="3" y="3" width="10" height="10" rx="1.5"/><rect x="6" y="6" width="4" height="4" rx=".5"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  minus: '<path d="M3 8h10"/>',
+  more: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/>',
+  undo: '<path d="M5.5 4 2.5 7l3 3"/><path d="M2.5 7H10a3.5 3.5 0 0 1 0 7H8"/>',
+  redo: '<path d="M10.5 4l3 3-3 3"/><path d="M13.5 7H6a3.5 3.5 0 0 0 0 7h2"/>',
+  menu: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>',
+  moon: '<path d="M13 9.6A5.5 5.5 0 1 1 6.4 3a4.3 4.3 0 0 0 6.6 6.6z"/>',
+  sun: '<circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/>',
+  globe: '<circle cx="8" cy="8" r="5.8"/><path d="M2.2 8h11.6M8 2.2c1.7 1.6 2.5 3.6 2.5 5.8S9.7 12.2 8 13.8C6.3 12.2 5.5 10.2 5.5 8S6.3 3.8 8 2.2z"/>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
+  fit: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
+  flame: '<path d="M8 14c-2.5 0-4-1.6-4-3.8 0-2.6 2.4-3.6 2.4-6.7C8.6 4.8 12 7 12 10.2 12 12.4 10.5 14 8 14z"/>',
+  pin: '<path d="M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3"/><circle cx="8" cy="8" r="2.5"/>',
+  material: '<path d="M2.5 5.2 8 2.5l5.5 2.7L8 8z"/><path d="M2.5 5.2v5.6L8 13.5l5.5-2.7V5.2M8 8v5.5"/>',
+  chart: '<path d="M2.5 2.5v11h11"/><path d="M4.5 10.5l3-3.2 2 2 4-4.8"/>',
+  balance: '<path d="M8 2.5v11M5 13.5h6M3 4.5h10"/><path d="M3 4.5 1.5 8.5h3zM13 4.5l-1.5 4h3z"/>',
+  trash: '<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9"/>',
+  download: '<path d="M8 2.5v8M4.8 7.5 8 10.7l3.2-3.2M2.5 13.5h11"/>',
+  library: '<path d="M3 2.5v11M6 2.5v11M9 3l3.5 10.2"/>',
+  drag: '<path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01" stroke-width="2.2"/>',
+  panelR: '<rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M10 2.5v11"/>',
+  panelB: '<rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M2 10h12"/>',
+  sliders: '<path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>',
+};
+function icon(name, extra = '') {
+  return `<svg class="icon ${extra}" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+/* Colormap-LUT aus Stützstellen (lineare Interpolation in sRGB, 256 Einträge) */
+function buildLut(stops) {
+  const rgb = stops.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const p = (i / 255) * (rgb.length - 1);
+    const k = Math.min(Math.floor(p), rgb.length - 2);
+    const f = p - k;
+    for (let c = 0; c < 3; c++) lut[i * 3 + c] = rgb[k][c] + (rgb[k + 1][c] - rgb[k][c]) * f;
+  }
+  return lut;
+}
+
+/* Demo-Szene "Kühlkörper": Feld 240 mm x 120 mm, plausibles (nicht berechnetes) Temperaturfeld */
+const DEMO = {
+  W: 0.24, H: 0.12,
+  bodies: [
+    { id: 'board', kind: 'rect', x: 0.02, y: 0.088, w: 0.2, h: 0.008 },
+    { id: 'chip', kind: 'rect', x: 0.09, y: 0.078, w: 0.04, h: 0.01, source: true },
+    { id: 'sinkBase', kind: 'rect', x: 0.07, y: 0.07, w: 0.08, h: 0.008 },
+    ...[0, 1, 2, 3, 4].map((i) => ({ id: 'fin' + i, kind: 'rect', x: 0.072 + i * 0.0175, y: 0.032, w: 0.004, h: 0.038 })),
+    { id: 'wall', kind: 'rect', x: 0.232, y: 0, w: 0.008, h: 0.12, fixed: true },
+    { id: 'pipe', kind: 'ellipse', x: 0.185, y: 0.05, w: 0.022, h: 0.022 },
+  ],
+};
+function inBody(b, x, y) {
+  if (b.kind === 'ellipse') { const cx = b.x + b.w / 2, cy = b.y + b.h / 2; return ((x - cx) / (b.w / 2)) ** 2 + ((y - cy) / (b.h / 2)) ** 2 <= 1; }
+  return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+}
+function demoT(x, y, empty) {
+  if (empty) return 20;
+  const g = (cx, cy, sx, sy) => Math.exp(-(((x - cx) ** 2) / (2 * sx * sx) + ((y - cy) ** 2) / (2 * sy * sy)));
+  let T = 20 + 42 * g(0.11, 0.074, 0.028, 0.02);
+  const above = 1 / (1 + Math.exp((y - 0.07) / 0.006));
+  T += 16 * Math.exp(-((x - 0.11 - (0.07 - y) * 0.15) ** 2) / (2 * 0.018 ** 2)) * above * (0.4 + 0.6 * (y / 0.07));
+  T += 6 * g(0.11, 0.092, 0.06, 0.006);
+  T -= 9 * g(0.196, 0.061, 0.012, 0.012);
+  const wallBlend = Math.exp(-Math.max(0, 0.232 - x) / 0.012);
+  T = T * (1 - wallBlend) + 15 * wallBlend;
+  if (x > 0.232) T = 15;
+  for (const b of DEMO.bodies) if (b.id.startsWith('fin') && inBody(b, x, y)) T = 47 + 18 * ((y - 0.032) / 0.038);
+  if (inBody(DEMO.bodies[2], x, y)) T = 64 + 2 * g(0.11, 0.074, 0.03, 0.01);
+  if (inBody(DEMO.bodies[1], x, y)) T = 71 - 2 * Math.abs(x - 0.11) / 0.02;
+  return T;
+}
+/* opts: {cmap: stops[], tMin, tMax, empty, iso, arrows, outlines, step} */
+function drawField(canvas, opts) {
+  const w = canvas.width, h = canvas.height;
+  const ctx = canvas.getContext('2d');
+  const lut = buildLut(opts.cmap);
+  const img = ctx.createImageData(w, h);
+  const Tg = new Float32Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) Tg[j * w + i] = demoT(((i + 0.5) / w) * DEMO.W, ((j + 0.5) / h) * DEMO.H, opts.empty);
+  const span = opts.tMax - opts.tMin;
+  for (let p = 0; p < w * h; p++) {
+    const k = Math.max(0, Math.min(255, Math.round(((Tg[p] - opts.tMin) / span) * 255)));
+    img.data[p * 4] = lut[k * 3]; img.data[p * 4 + 1] = lut[k * 3 + 1]; img.data[p * 4 + 2] = lut[k * 3 + 2]; img.data[p * 4 + 3] = 255;
+  }
+  if (opts.iso && !opts.empty) {
+    const step = opts.isoStep || 5;
+    for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
+      const p = j * w + i, a = Math.floor(Tg[p] / step);
+      if (a !== Math.floor(Tg[p + 1] / step) || a !== Math.floor(Tg[p + w] / step)) {
+        for (let c = 0; c < 3; c++) img.data[p * 4 + c] = img.data[p * 4 + c] * 0.45 + 255 * 0.55;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const sx = w / DEMO.W, sy = h / DEMO.H;
+  const stroke = (fn, dash) => {
+    ctx.save(); ctx.setLineDash(dash || []);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; fn(); ctx.stroke();
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; fn(); ctx.stroke(); ctx.restore();
+  };
+  if (opts.arrows && !opts.empty) {
+    const gs = opts.arrowGrid || 30;
+    for (let y = gs / 2; y < h; y += gs) for (let x = gs / 2; x < w; x += gs) {
+      const i = Math.round(x), j = Math.round(y);
+      if (i < 1 || j < 1 || i >= w - 1 || j >= h - 1) continue;
+      const gx = (Tg[j * w + i + 1] - Tg[j * w + i - 1]) / 2, gy = (Tg[(j + 1) * w + i] - Tg[(j - 1) * w + i]) / 2;
+      const m = Math.hypot(gx, gy);
+      if (m < 0.04) continue;
+      const L = Math.min(gs * 0.8, 6 + Math.log10(1 + m * 40) * 9);
+      const ux = -gx / m, uy = -gy / m;
+      const x0 = x - (ux * L) / 2, y0 = y - (uy * L) / 2, x1 = x + (ux * L) / 2, y1 = y + (uy * L) / 2;
+      stroke(() => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.moveTo(x1 - ux * 4 - uy * 3, y1 - uy * 4 + ux * 3); ctx.lineTo(x1, y1); ctx.lineTo(x1 - ux * 4 + uy * 3, y1 - uy * 4 - ux * 3); });
+    }
+  }
+  if (opts.outlines && !opts.empty) {
+    for (const b of DEMO.bodies) {
+      stroke(() => {
+        ctx.beginPath();
+        if (b.kind === 'ellipse') ctx.ellipse((b.x + b.w / 2) * sx, (b.y + b.h / 2) * sy, (b.w / 2) * sx, (b.h / 2) * sy, 0, 0, Math.PI * 2);
+        else ctx.rect(Math.round(b.x * sx) + 0.5, Math.round(b.y * sy) + 0.5, Math.round(b.w * sx), Math.round(b.h * sy));
+      }, b.fixed ? [4, 3] : null);
+    }
+  }
+}
+/* === ENDE SHARED === */
+
+const CMAPS = {"inferno":{"label":"Inferno (Standard)","stops":["#000004","#1B0C41","#4A0C6B","#781C6D","#A52C60","#CF4446","#ED6925","#FB9B06","#F7D13D","#FCFFA4"],"note":"wahrnehmungslinear, Standard für Temperatur"},"viridis":{"label":"Viridis","stops":["#440154","#482878","#3E4989","#31688E","#26828E","#1F9E89","#35B779","#6ECE58","#B5DE2B","#FDE725"],"note":"wahrnehmungslinear, Standard für Geschwindigkeitsbetrag"},"cividis":{"label":"Cividis (farbfehlsichtig)","stops":["#00224E","#123570","#3B496C","#575D6D","#707173","#8A8678","#A59C74","#C3B369","#E1CC55","#FEE838"],"note":"wahrnehmungslinear, für Rot-Grün-Schwäche optimiert"},"waermebild":{"label":"Wärmebild (Iron)","stops":["#000000","#1E0B57","#4E0C8C","#8A1A8D","#C1306E","#E55A35","#F68C0F","#FBC02D","#FDE98A","#FFFFFF"],"note":"IR-Kamera-Look; Helligkeit monoton steigend, nicht streng wahrnehmungslinear"}};
+const grad = (stops, dir) => `linear-gradient(${dir}, ${stops.map((s, i) => `${s} ${(i / (stops.length - 1)) * 100}%`).join(', ')})`;
+
+const L = {
+  de: {
+    file: 'Datei', edit: 'Bearbeiten', view: 'Ansicht', help: 'Hilfe', doc: 'Kühlkörper', docEmpty: 'Neue Szene', saved: 'gespeichert', unsaved: 'nicht gespeichert',
+    reset: 'Auf t = 0 zurücksetzen', step: 'Einzelschritt', play: 'Start', pause: 'Pause', simTime: 'simulierte Zeit', running: 'läuft, × 96 erreicht', paused: 'pausiert',
+    steady: 'Stationär lösen', interactive: 'Interaktiv', accurate: 'Genau', accuracy: 'Genauigkeit', good: 'gut', check: 'prüfen', none: '–', regime: 'Leitung',
+    select: 'Auswahl (V)', rect: 'Rechteck (R)', ellipse: 'Ellipse (E)', polygon: 'Polygon (P)', sensor: 'Sensor (S)', hand: 'Hand (H)', zoom: 'Zoom (Z)',
+    colormap: 'Farbskala', iso: 'Isothermen', flux: 'Wärmestrom', stream: 'Stromlinien', fit: 'Einpassen',
+    obj: 'Objekt', scene: 'Szene', geometry: 'Geometrie', position: 'Position', size: 'Größe', rotation: 'Drehung', material: 'Material', thermal: 'Thermisch',
+    tNone: 'Keine', tSource: 'Wärmequelle', tFixed: 'Feste Temp.', power: 'Leistung', perDepth: 'je Meter Tiefe (2D-Schnitt)', initT: 'Anfangstemp.', display: 'Anzeige',
+    lib: 'Materialbibliothek öffnen', del: 'Löschen', rect1: 'Rechteck', chip: 'Chip',
+    sensors: 'Sensoren', history: 'Verlauf', last5: 'Letzte 5 min', balance: 'Energiebilanz', in: 'Zugeführt', out: 'Abgeführt', stored: 'Gespeichert', err: 'Bilanzfehler',
+    s1: 'T1 Chip-Oberseite', s2: 'T2 Rippenspitze', s3: 'T3 Luft oben', s4: 'Q1 Wand rechts',
+    noSensors: 'Noch keine Sensoren', noSensorsHint: 'Mit S einen Sensor ins Feld setzen.', noGraph: 'Hier erscheint der Verlauf, sobald ein Sensor misst.', noBalance: 'Startet mit der Simulation.',
+    grid: 'Gitter', dt: 'Δt', sps: 'Schritte/s', rt: 'Echtzeit', gpu: 'GPU (WebGPU)', cursor: 'Zeiger',
+    emptyTitle: 'Zeichne den ersten Körper', emptyText: 'Das Feld steht auf Umgebungstemperatur. Wähle Rechteck, Ellipse oder Polygon und ziehe im Feld. Die Simulation startet, sobald du auf Start tippst.',
+    emptyDraw: 'Rechteck zeichnen', emptyExample: 'Beispiel öffnen', amb: 'Umgebung 20,0 °C',
+    field: 'Feld', width: 'Breite', height: 'Höhe', gridRes: 'Auflösung', ambient: 'Umgebungstemp.', bounds: 'Ränder', top: 'Oben', bottom: 'Unten', left: 'Links', right: 'Rechts',
+    bFixed: 'Feste Temp. 20 °C', bAdia: 'Adiabat', physics: 'Physik', cond: 'Wärmeleitung', conv: 'Konvektion', rad: 'Strahlung',
+    rail_props: 'Eigen-schaften', rail_sens: 'Mess-werte', rail_view: 'Ansicht', more: 'Mehr', measure: 'Messwerte', props: 'Eigenschaften', units: 'mm',
+    warnTitle: 'Zeitschritt begrenzt', warnText: 'Im Modus „Interaktiv“ reicht die Iterationszahl nicht. Für verlässliche Werte zu „Genau“ wechseln.', warnBtn: 'Zu „Genau“ wechseln',
+  },
+  en: {
+    file: 'File', edit: 'Edit', view: 'View', help: 'Help', doc: 'Heat sink', docEmpty: 'New scene', saved: 'saved', unsaved: 'unsaved',
+    reset: 'Reset to t = 0', step: 'Single step', play: 'Run', pause: 'Pause', simTime: 'simulated time', running: 'running, × 96 reached', paused: 'paused',
+    steady: 'Solve steady state', interactive: 'Interactive', accurate: 'Accurate', accuracy: 'Accuracy', good: 'good', check: 'check', none: '–', regime: 'Conduction',
+    select: 'Select (V)', rect: 'Rectangle (R)', ellipse: 'Ellipse (E)', polygon: 'Polygon (P)', sensor: 'Sensor (S)', hand: 'Hand (H)', zoom: 'Zoom (Z)',
+    colormap: 'Colour scale', iso: 'Isotherms', flux: 'Heat flow', stream: 'Streamlines', fit: 'Fit',
+    obj: 'Object', scene: 'Scene', geometry: 'Geometry', position: 'Position', size: 'Size', rotation: 'Rotation', material: 'Material', thermal: 'Thermal',
+    tNone: 'None', tSource: 'Heat source', tFixed: 'Fixed temp.', power: 'Power', perDepth: 'per metre depth (2D section)', initT: 'Initial temp.', display: 'Display',
+    lib: 'Open material library', del: 'Delete', rect1: 'Rectangle', chip: 'Chip',
+    sensors: 'Sensors', history: 'History', last5: 'Last 5 min', balance: 'Energy balance', in: 'Supplied', out: 'Removed', stored: 'Stored', err: 'Balance error',
+    s1: 'T1 Chip top', s2: 'T2 Fin tip', s3: 'T3 Air above', s4: 'Q1 Right wall',
+    noSensors: 'No sensors yet', noSensorsHint: 'Press S to place a sensor.', noGraph: 'The history appears once a sensor measures.', noBalance: 'Starts with the simulation.',
+    grid: 'Grid', dt: 'Δt', sps: 'steps/s', rt: 'Real time', gpu: 'GPU (WebGPU)', cursor: 'Pointer',
+    emptyTitle: 'Draw the first body', emptyText: 'The field is at ambient temperature. Pick rectangle, ellipse or polygon and drag in the field. The simulation starts when you press Run.',
+    emptyDraw: 'Draw rectangle', emptyExample: 'Open example', amb: 'Ambient 20.0 °C',
+    field: 'Field', width: 'Width', height: 'Height', gridRes: 'Resolution', ambient: 'Ambient temp.', bounds: 'Boundaries', top: 'Top', bottom: 'Bottom', left: 'Left', right: 'Right',
+    bFixed: 'Fixed temp. 20 °C', bAdia: 'Adiabatic', physics: 'Physics', cond: 'Conduction', conv: 'Convection', rad: 'Radiation',
+    rail_props: 'Proper-ties', rail_sens: 'Read-ings', rail_view: 'View', more: 'More', measure: 'Readings', props: 'Properties', units: 'mm',
+    warnTitle: 'Time step limited', warnText: 'Interactive mode does not allow enough iterations. Switch to Accurate for reliable values.', warnBtn: 'Switch to Accurate',
+  },
+};
+/* Zahlenformat: DE Komma + schmales Leerzeichen, EN Punkt + Komma-Tausender */
+const n = (lang, v, d = 1) => new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v).replace(/\./g, lang === 'de' ? ' ' : '.');
+const ic = (k) => icon(k);
+const logo = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="#1B0C41"/><circle cx="8" cy="12" r="5" fill="#CF4446"/><circle cx="8" cy="12" r="2.4" fill="#FB9B06"/><path d="M13 4v8" stroke="#FCFFA4" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+function timeCtl(t, f) {
+  const run = f.running;
+  return `<div class="time">
+    <button class="icon-btn" type="button" aria-label="${t.reset}" title="${t.reset}">${ic('reset')}</button>
+    <button class="icon-btn" type="button" aria-label="${t.step}" title="${t.step}" ${run ? 'disabled' : ''}>${ic('step')}</button>
+    <button class="icon-btn play" type="button" aria-pressed="${run}" aria-label="${run ? t.pause : t.play}">${ic(run ? 'pause' : 'play')}</button>
+    <div class="time-readout"><span class="t">${f.empty ? '00:00:00,0' : f.lang === 'en' ? '00:02:41.3' : '00:02:41,3'}</span><span class="sub">${run ? t.running : f.empty ? t.simTime : t.paused}</span></div>
+    <button class="select" type="button" style="width:auto;gap:4px" aria-label="Zeitraffer"><span class="num">× 100</span>${ic('chevDown')}</button>
+  </div>`;
+}
+function badgeAcc(t, f) {
+  if (f.empty) return `<span class="badge"><span class="dot"></span>${t.accuracy} <span class="b-state">${t.none}</span></span>`;
+  if (f.warn) return `<span class="badge badge--warn"><span class="dot"></span>${t.accuracy} <span class="b-state">${t.check}</span></span>`;
+  return `<span class="badge badge--ok"><span class="dot"></span>${t.accuracy} <span class="b-state">${t.good}</span></span>`;
+}
+function modeSeg(t, f) {
+  const acc = f.mode === 'accurate';
+  return `<div class="segmented" role="group" aria-label="Modus"><button type="button" aria-pressed="${!acc}">${t.interactive}</button><button type="button" aria-pressed="${acc}">${t.accurate}</button></div>`;
+}
+function tools(t, horizontal) {
+  const tl = [['select', 'select', true], ['rect', 'rect'], ['ellipse', 'ellipse'], ['polygon', 'polygon'], '|', ['thermo', 'sensor', false, true], '|', ['hand', 'hand'], ['zoom', 'zoom']];
+  return `<div class="toolbar ${horizontal ? 'toolbar--h' : 'ed-tools'}" role="toolbar" aria-label="Werkzeuge">${tl.map((x) => x === '|' ? `<div class="${horizontal ? 'sep-v' : 'sep-h'}" style="${horizontal ? '' : 'width:24px'}"></div>` : `<button class="tool" type="button" aria-pressed="${!!x[2]}" aria-label="${t[x[1]]}" title="${t[x[1]]}">${ic(x[0])}${x[3] ? '<span class="flyout-mark"></span>' : ''}</button>`).join('')}</div>`;
+}
+function fieldBox(f, w, h) {
+  const overlays = f.empty ? `<div class="ed-amb"><span class="badge" style="background:color-mix(in srgb, var(--overlay-chip) 88%, transparent);color:var(--overlay-chip-text)">${L[f.lang].amb}</span></div>` : `
+    ${f.selected ? '<div class="sel-box" style="left:37.5%;top:65%;width:16.67%;height:8.33%"><i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i><i class="h t"></i><i class="h b"></i><i class="h l"></i><i class="h r"></i></div>' : ''}
+    <div class="sensor is-selected" style="left:45.8%;top:62.5%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-1)"></span><span class="id">T1</span> ${n(f.lang, 71.4)} °C</span></div>
+    <div class="sensor" style="left:45.4%;top:25%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-2)"></span><span class="id">T2</span> ${n(f.lang, 48.9)} °C</span></div>
+    <div class="sensor" style="left:45.8%;top:9%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-3)"></span><span class="id">T3</span> ${n(f.lang, 31.2)} °C</span></div>
+    <div class="sensor sensor--flux sensor--flip" style="left:93.5%;top:55%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-4)"></span><span class="id">Q1</span> ${n(f.lang, 7.6)} W/m</span></div>`;
+  return `<div class="ed-field" style="width:${w}px;height:${h}px"><canvas width="${w}" height="${h}" data-empty="${f.empty ? 1 : ''}"></canvas>${overlays}</div>`;
+}
+function legendV(f, h) {
+  const ticks = f.empty ? [65, 55, 45, 35, 25, 15] : [80, 70, 60, 50, 40, 30, 20];
+  return `<div class="legend legend--v" style="height:${h}px;grid-template-rows:auto 1fr auto"><div class="legend-title">T <span class="u">°C</span></div><div class="ramp" style="background:${grad(CMAPS.inferno.stops, 'to top')}"></div><div class="ticks">${ticks.map((v, i) => `<span style="top:${(i / (ticks.length - 1)) * 100}%">${v}</span>`).join('')}</div><div class="range-lock" style="grid-column:1/-1">${f.empty ? ic('lock') : ''}${f.empty ? '' : 'auto'}</div></div>`;
+}
+function legendH(f, w) {
+  return `<div class="legend legend--h" style="width:${w}px"><div class="legend-title">T <span class="u">°C</span><span class="range-lock" style="margin-left:auto">auto</span></div><div class="ramp" style="background:${grad(CMAPS.inferno.stops, 'to right')}"></div><div class="ticks"><span>20</span><span>35</span><span>50</span><span>65</span><span>80</span></div></div>`;
+}
+function viewbar(t) {
+  return `<div class="ed-viewbar"><span class="label">${t.colormap}</span><button class="select" type="button"><span><span class="swatch" style="display:inline-block;width:28px;height:8px;vertical-align:1px;margin-right:6px;background:${grad(CMAPS.inferno.stops, 'to right')}"></span>Inferno</span>${ic('chevDown')}</button>
+    <span class="switch" role="switch" aria-checked="true">${'<span class="knob"></span>'}${t.iso}</span>
+    <span class="switch" role="switch" aria-checked="true"><span class="knob"></span>${t.flux}</span>
+    <span class="switch" role="switch" aria-checked="false"><span class="knob"></span>${t.stream}</span>
+    <span class="ed-spacer"></span>
+    <span class="ed-zoom"><button class="icon-btn" type="button" aria-label="−">${ic('minus')}</button><span class="num" style="min-width:40px;text-align:center">100 %</span><button class="icon-btn" type="button" aria-label="+">${ic('plus')}</button><button class="icon-btn" type="button" aria-label="${t.fit}" title="${t.fit}">${ic('fit')}</button></span></div>`;
+}
+function inspObject(t, f, compact) {
+  const lg = f.lang;
+  return `<div class="ed-objhead">${ic('rect')}<div class="input-wrap"><input class="input" value="${t.chip}"></div><span class="badge badge--outline">${t.rect1}</span></div>
+  ${compact ? '' : `<div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.geometry}<span class="trail">${t.units}</span></button>
+    <div class="section-body">
+      <div class="field-row"><span class="label">${t.position}</span><div class="ed-pair"><div class="input-wrap"><span class="prefix">X</span><input class="input input--num" value="${n(lg, 90)}"></div><div class="input-wrap"><span class="prefix">Y</span><input class="input input--num" value="${n(lg, 78)}"></div></div></div>
+      <div class="field-row"><span class="label">${t.size}</span><div class="ed-pair"><div class="input-wrap"><span class="prefix">B</span><input class="input input--num" value="${n(lg, 40)}"></div><div class="input-wrap"><span class="prefix">H</span><input class="input input--num" value="${n(lg, 10)}"></div></div></div>
+      <div class="field-row"><span class="label">${t.rotation}</span><div class="input-wrap"><input class="input input--num" value="${n(lg, 0)}"><span class="unit">°</span></div></div>
+    </div></div>
+  <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.material}</button>
+    <div class="section-body">
+      <button class="select" type="button"><span>Silizium</span>${ic('chevDown')}</button>
+      <div class="ed-prop"><span>λ</span><b>${n(lg, 148, 0)} W/(m·K)</b></div>
+      <div class="ed-prop"><span>ρ</span><b>${n(lg, 2330, 0)} kg/m³</b></div>
+      <div class="ed-prop"><span>c<sub>p</sub></span><b>${n(lg, 712, 0)} J/(kg·K)</b></div>
+      <button class="btn btn--ghost btn--sm" type="button" style="justify-self:start;color:var(--accent-text)">${ic('library')}${t.lib}</button>
+    </div></div>`}
+  <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.thermal}</button>
+    <div class="section-body">
+      <div class="segmented" role="group" style="justify-self:stretch;display:grid;grid-template-columns:1fr 1.3fr 1.2fr"><button type="button" aria-pressed="false">${t.tNone}</button><button type="button" aria-pressed="true">${compact ? ic('flame') : ''}${t.tSource}</button><button type="button" aria-pressed="false">${compact ? ic('pin') : ''}${t.tFixed}</button></div>
+      <div class="field-row"><span class="label">${t.power}</span><div class="num-slider" style="grid-template-columns:1fr 92px"><div class="slider"><div class="track"><div class="fill" style="width:40%"></div></div><div class="thumb" style="left:40%"></div></div><div class="input-wrap"><input class="input input--num" value="${n(lg, 8)}"><span class="unit">W/m</span></div></div></div>
+      <div class="help" style="padding-left:104px;margin-top:-4px">${t.perDepth}</div>
+      <div class="field-row"><span class="label">${t.initT}</span><div class="input-wrap"><input class="input input--num" value="${n(lg, 20)}"><span class="unit">°C</span></div></div>
+    </div></div>
+  ${compact ? '' : `<div class="section"><button class="section-head" type="button" aria-expanded="false">${icon('chevDown', 'chev')}${t.display}<span class="trail">Kontur</span></button></div>`}`;
+}
+function inspScene(t, f) {
+  const lg = f.lang;
+  const b = (lab, val) => `<div class="field-row"><span class="label">${lab}</span><button class="select" type="button"><span>${val}</span>${ic('chevDown')}</button></div>`;
+  return `<div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.field}<span class="trail">${t.units}</span></button>
+    <div class="section-body">
+      <div class="field-row"><span class="label">${t.size}</span><div class="ed-pair"><div class="input-wrap"><span class="prefix">B</span><input class="input input--num" value="${n(lg, 240, 0)}"></div><div class="input-wrap"><span class="prefix">H</span><input class="input input--num" value="${n(lg, 120, 0)}"></div></div></div>
+      ${b(t.gridRes, `512 × 256 <span style="color:var(--text-muted)">(Δx ${n(lg, 0.47, 2)} mm)</span>`)}
+    </div></div>
+  <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.bounds}</button>
+    <div class="section-body">
+      <div class="field-row"><span class="label">${t.ambient}</span><div class="input-wrap"><input class="input input--num" value="${n(lg, 20)}"><span class="unit">°C</span></div></div>
+      ${b(t.top, t.bFixed)}${b(t.bottom, t.bAdia)}${b(t.left, t.bAdia)}${b(t.right, t.bFixed)}
+    </div></div>
+  <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.physics}</button>
+    <div class="section-body">
+      <span class="switch is-disabled" role="switch" aria-checked="true" aria-disabled="true"><span class="knob"></span>${t.cond}</span>
+      <span class="switch" role="switch" aria-checked="false"><span class="knob"></span>${t.conv}</span>
+      <span class="switch" role="switch" aria-checked="false"><span class="knob"></span>${t.rad}</span>
+    </div></div>`;
+}
+function sensorList(t, f) {
+  if (f.empty) return `<div class="ed-empty">${ic('thermo')}<b>${t.noSensors}</b><span>${t.noSensorsHint}</span></div>`;
+  const rows = [[1, t.s1, n(f.lang, 71.4) + ' °C'], [2, t.s2, n(f.lang, 48.9) + ' °C'], [3, t.s3, n(f.lang, 31.2) + ' °C'], [4, t.s4, n(f.lang, 7.6) + ' W/m']];
+  return `<div class="list">${rows.map(([i, a, v]) => `<div class="list-item" aria-selected="${i === 1}"><span class="swatch" style="background:var(--series-${i})"></span>${a}<span class="meta">${v}</span></div>`).join('')}</div>`;
+}
+function graphSvg(f, spark, H) {
+  const W = 600, padL = spark ? 2 : 28, padB = spark ? 2 : 14, padT = spark ? 2 : 6;
+  const xs = Array.from({ length: 80 }, (_, i) => i / 79);
+  const curve = (a, tau, base) => xs.map((x) => base + a * (1 - Math.exp(-x / tau)) + Math.sin(x * 47) * 0.12);
+  const series = spark ? [curve(51, 0.22, 20)] : [curve(51, 0.22, 20), curve(29, 0.3, 20), curve(11, 0.45, 20)];
+  const yMin = 15, yMax = 80;
+  const px = (x) => padL + x * (W - padL - 2), py = (y) => padT + (1 - (y - yMin) / (yMax - yMin)) * (H - padT - padB);
+  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Verlauf">`;
+  if (!spark) {
+    s += '<g class="grid">' + [20, 40, 60, 80].map((v) => `<line x1="${padL}" x2="${W}" y1="${py(v)}" y2="${py(v)}"/>`).join('') + '</g>';
+    s += '<g class="axis">' + [20, 40, 60, 80].map((v) => `<text x="${padL - 4}" y="${py(v) + 3}" text-anchor="end">${v}</text>`).join('') + `<text x="${padL}" y="${H - 2}">−5 min</text><text x="${W - 2}" y="${H - 2}" text-anchor="end">${f.lang === 'de' ? 'jetzt' : 'now'}</text></g>`;
+  }
+  if (!f.empty) series.forEach((ser, k) => { s += `<polyline class="series" stroke="var(--series-${k + 1})" vector-effect="non-scaling-stroke" points="${ser.map((y, i) => `${px(xs[i]).toFixed(1)},${py(y).toFixed(1)}`).join(' ')}"/>`; });
+  return s + '</svg>';
+}
+function balance(t, f) {
+  const lg = f.lang;
+  if (f.empty) return `<div class="ed-empty">${ic('balance')}<span>${t.noBalance}</span></div>`;
+  const errB = f.warn ? `<span class="badge badge--warn"><span class="dot"></span><span class="num">${n(lg, 0.19, 2)} W/m (${n(lg, 2.4)} %)</span></span>` : `<span class="badge badge--ok"><span class="dot"></span><span class="num">${n(lg, 0.03, 2)} W/m (${n(lg, 0.4)} %)</span></span>`;
+  return `<div class="ed-balance">
+    <div class="row"><span class="label">${t.in}</span><span class="num">${n(lg, 8, 2)} W/m</span></div>
+    <div class="row"><span class="label">${t.out}</span><span class="num">${n(lg, f.warn ? 7.46 : 7.62, 2)} W/m</span></div>
+    <div class="row"><span class="label">${t.stored}</span><span class="num">${n(lg, 0.35, 2)} W/m</span></div>
+    <div class="ed-bar" aria-hidden="true"><span style="width:${f.warn ? 93.2 : 95.2}%;background:var(--series-1)"></span><span style="width:4.4%;background:var(--series-3)"></span><span style="width:${f.warn ? 2.4 : 0.4}%;background:var(--${f.warn ? 'warn' : 'ok'})"></span></div>
+    <div class="row"><span class="label">${t.err}</span>${errB}</div>
+  </div>`;
+}
+function statusbar(t, f) {
+  const lg = f.lang;
+  return `<footer class="statusbar" style="grid-area:status">
+    <span class="item"><span class="badge badge--ok" style="height:18px"><span class="dot"></span>${t.gpu}</span></span>
+    <span class="item">${t.grid} <span class="num">512 × 256</span></span>
+    <span class="item">Δx <span class="num">${n(lg, 0.47, 2)} mm</span></span>
+    <span class="item">${t.dt} <span class="num">${f.empty ? '–' : n(lg, 4, 1) + ' ms'}</span></span>
+    <span class="item"><span class="num">${f.running ? n(lg, 2380, 0) : '–'}</span> ${t.sps}</span>
+    <span class="item">${t.rt} <span class="num">${f.running ? '× 96' : '–'}</span></span>
+    <span class="spacer"></span>
+    <span class="item">${t.cursor} <span class="num">x ${n(lg, 112.4)} mm</span> <span class="num">y ${n(lg, 41)} mm</span> <span class="num">T ${f.empty ? n(lg, 20) : n(lg, 58.3)} °C</span></span>
+    <span class="item">f32</span>
+  </footer>`;
+}
+function topbar(t, f, compact) {
+  return `<header class="ed-top">
+    <div class="ed-brand">${logo}${compact ? '' : 'Heat2D'}</div>
+    ${compact ? `<button class="icon-btn" type="button" aria-label="Menü">${ic('menu')}</button>` : `<nav style="display:flex;gap:2px">${['file', 'edit', 'view', 'help'].map((k) => `<button class="btn btn--ghost btn--sm" type="button">${t[k]}</button>`).join('')}</nav>`}
+    <div class="sep-v"></div>
+    <button class="icon-btn" type="button" aria-label="Rückgängig">${ic('undo')}</button><button class="icon-btn" type="button" aria-label="Wiederholen" disabled>${ic('redo')}</button>
+    <div class="ed-doc"><b>${f.empty ? t.docEmpty : t.doc}</b><span>${f.empty ? t.unsaved : t.saved}</span></div>
+    <span class="ed-spacer"></span>
+    ${f.device === 'tablet-p' ? '' : `${timeCtl(t, f)}<button class="btn" type="button">${ic('steady')}${t.steady}</button><span class="ed-spacer"></span>`}
+    ${modeSeg(t, f)}${badgeAcc(t, f)}${f.device === 'desktop' ? `<span class="badge badge--outline">${t.regime}</span>` : ''}
+    <div class="sep-v"></div>
+    ${f.device === 'desktop' ? `<button class="icon-btn" type="button" aria-label="Theme">${ic(f.theme === 'dark' ? 'moon' : 'sun')}</button><button class="btn btn--ghost btn--sm" type="button">${ic('globe')}${f.lang.toUpperCase()}</button><button class="icon-btn" type="button" aria-label="Einstellungen">${ic('gear')}</button>` : `<button class="icon-btn" type="button" aria-label="${t.more}">${ic('more')}</button>`}
+  </header>`;
+}
+
+function desktop(f) {
+  const t = L[f.lang];
+  return `<div class="ed ed--desktop h2d" data-theme="${f.theme}" lang="${f.lang}">
+    ${topbar(t, f)}
+    ${tools(t)}
+    <section class="ed-canvas">${viewbar(t)}
+      <div class="ed-stage">${fieldBox(f, 960, 480)}${legendV(f, 420)}
+        ${f.empty ? `<div class="ed-hint" style="left:calc(50% - 36px)"><h3>${t.emptyTitle}</h3><p>${t.emptyText}</p><div class="ds-row"><button class="btn btn--primary" type="button">${ic('rect')}${t.emptyDraw}<span class="kbd" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.5)">R</span></button><button class="btn" type="button">${t.emptyExample}</button></div></div>` : ''}
+        ${f.warn ? `<div class="ed-toasts"><div class="toast toast--warn" role="status"><span>${ic('warn')}</span><div class="t-body"><span class="t-title">${t.warnTitle}</span><span class="t-text">${t.warnText}</span><span style="margin-top:4px"><button class="btn btn--sm" type="button">${t.warnBtn}</button></span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
+      </div>
+    </section>
+    <aside class="ed-insp panel">
+      <div class="tabs" role="tablist"><button class="tab" role="tab" type="button" aria-selected="${!f.empty}">${t.obj}</button><button class="tab" role="tab" type="button" aria-selected="${!!f.empty}">${t.scene}</button></div>
+      <div class="ed-insp-body">${f.empty ? inspScene(t, f) : inspObject(t, f)}</div>
+      ${f.empty ? '' : `<div class="ed-insp-foot"><span class="help">${f.lang === 'de' ? 'Simulation läuft beim Bearbeiten weiter' : 'Simulation keeps running while you edit'}</span><button class="btn btn--danger btn--sm" type="button">${ic('trash')}${t.del}</button></div>`}
+    </aside>
+    <section class="ed-bottom">
+      <div><div class="panel-head">${t.sensors}<span class="spacer"></span><button class="icon-btn" type="button" aria-label="+">${ic('plus')}</button></div>${sensorList(t, f)}</div>
+      <div><div class="panel-head">${t.history}<span class="spacer"></span><button class="select" type="button" style="width:auto;height:var(--control-h-sm);gap:4px"><span>${t.last5}</span>${ic('chevDown')}</button><button class="icon-btn" type="button" aria-label="CSV">${ic('download')}</button></div>
+        <div class="ed-graphbox"><div class="graph" style="position:relative">${graphSvg(f, false, 136)}${f.empty ? `<div class="ed-empty" style="position:absolute;inset:0">${t.noGraph}</div>` : ''}</div>
+        ${f.empty ? '' : `<div class="graph-legend"><span><i class="swatch swatch--line" style="background:var(--series-1)"></i>T1 <b>${n(f.lang, 71.4)} °C</b></span><span><i class="swatch swatch--line" style="background:var(--series-2)"></i>T2 <b>${n(f.lang, 48.9)} °C</b></span><span><i class="swatch swatch--line" style="background:var(--series-3)"></i>T3 <b>${n(f.lang, 31.2)} °C</b></span></div>`}</div></div>
+      <div><div class="panel-head">${t.balance}<span class="spacer"></span>${f.empty ? '' : f.warn ? '<span class="badge badge--warn" style="height:20px"><span class="dot"></span>2.4 %</span>' : `<span class="badge badge--ok" style="height:20px"><span class="dot"></span>${n(f.lang, 0.4)} %</span>`}</div>${balance(t, f)}</div>
+    </section>
+    ${statusbar(t, f)}
+  </div>`;
+}
+function tabletL(f) {
+  const t = L[f.lang];
+  return `<div class="ed ed--tablet-l h2d" data-theme="${f.theme}" data-density="touch" lang="${f.lang}">
+    ${topbar(t, f, true)}
+    ${tools(t)}
+    <section class="ed-canvas"><div class="ed-stage">${fieldBox(f, 900, 450)}${legendV(f, 400)}</div></section>
+    <nav class="ed-rail" aria-label="Panels">
+      <button class="ed-railbtn" type="button" aria-pressed="false">${ic('panelR')}<span>${t.props}</span></button>
+      <button class="ed-railbtn" type="button" aria-pressed="false">${ic('chart')}<span>${t.measure}</span></button>
+      <button class="ed-railbtn" type="button" aria-pressed="true">${ic('sliders')}<span>${t.rail_view}</span></button>
+    </nav>
+    <div class="ed-pop" role="dialog" aria-label="${t.view}"><h4>${t.view}</h4>
+      <div class="field"><span class="label">${t.colormap}</span><button class="select" type="button"><span>Inferno</span>${ic('chevDown')}</button></div>
+      <span class="switch" role="switch" aria-checked="true"><span class="knob"></span>${t.iso}</span>
+      <span class="switch" role="switch" aria-checked="true"><span class="knob"></span>${t.flux}</span>
+      <span class="switch" role="switch" aria-checked="false"><span class="knob"></span>${t.stream}</span>
+    </div>
+    <footer class="ed-strip">
+      <div class="graph">${graphSvg(f, true, 48)}</div>
+      <div class="meta"><span><i class="swatch" style="display:inline-block;background:var(--series-1)"></i> T1 <b>${n(f.lang, 71.4)} °C</b></span><span><i class="swatch" style="display:inline-block;background:var(--series-2)"></i> T2 <b>${n(f.lang, 48.9)} °C</b></span></div>
+      <div class="meta"><span><i class="swatch" style="display:inline-block;background:var(--series-3)"></i> T3 <b>${n(f.lang, 31.2)} °C</b></span><span><i class="swatch" style="display:inline-block;background:var(--series-4)"></i> Q1 <b>${n(f.lang, 7.6)} W/m</b></span></div>
+      <div class="meta"><span>${t.err}</span><span class="badge badge--ok" style="height:20px"><span class="dot"></span><span class="num">${n(f.lang, 0.4)} %</span></span></div>
+      <button class="icon-btn" type="button" aria-label="${t.measure}">${ic('chevUp')}</button>
+      <span class="ed-spacer"></span>
+      <div class="meta" style="text-align:right"><span><span class="badge badge--ok" style="height:18px"><span class="dot"></span>GPU</span></span><span><b>${n(f.lang, 2380, 0)}</b> ${t.sps}, 512 × 256</span></div>
+    </footer>
+  </div>`;
+}
+function tabletP(f) {
+  const t = L[f.lang];
+  return `<div class="ed ed--tablet-p h2d" data-theme="${f.theme}" data-density="touch" lang="${f.lang}">
+    ${topbar(t, f, true)}
+    <div class="ed-time">${timeCtl(t, f)}<span class="ed-spacer"></span><button class="btn" type="button">${ic('steady')}${t.steady}</button></div>
+    <section class="ed-canvas"><div class="ed-stage">${fieldBox(f, 780, 390)}${legendH(f, 420)}</div></section>
+    <div class="ed-sheet" role="dialog" aria-label="${t.props}">
+      <div class="ed-grip"></div>
+      <div class="tabs" role="tablist"><button class="tab" role="tab" type="button" aria-selected="true">${t.obj}</button><button class="tab" role="tab" type="button" aria-selected="false">${t.measure}</button><button class="tab" role="tab" type="button" aria-selected="false">${t.scene}</button><span class="ed-spacer"></span><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div>
+      <div class="ed-sheet-cols">
+        <div>${inspObject(t, f, true)}</div>
+        <div>
+          <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.geometry}<span class="trail">${t.units}</span></button>
+          <div class="section-body">
+            <div class="field-row" style="grid-template-columns:80px 1fr"><span class="label">${t.position}</span><div class="ed-pair"><div class="input-wrap"><span class="prefix">X</span><input class="input input--num" value="${n(f.lang, 90)}"></div><div class="input-wrap"><span class="prefix">Y</span><input class="input input--num" value="${n(f.lang, 78)}"></div></div></div>
+            <div class="field-row" style="grid-template-columns:80px 1fr"><span class="label">${t.size}</span><div class="ed-pair"><div class="input-wrap"><span class="prefix">B</span><input class="input input--num" value="${n(f.lang, 40)}"></div><div class="input-wrap"><span class="prefix">H</span><input class="input input--num" value="${n(f.lang, 10)}"></div></div></div>
+          </div></div>
+          <div class="section"><button class="section-head" type="button" aria-expanded="false">${icon('chevDown', 'chev')}${t.material}<span class="trail">Silizium</span></button></div>
+          <div class="section" style="border:0"><button class="section-head" type="button" aria-expanded="false">${icon('chevDown', 'chev')}${t.display}</button></div>
+        </div>
+      </div>
+    </div>
+    <nav class="ed-dock">${tools(t, true)}<span class="ed-spacer"></span>
+      <button class="ed-railbtn" type="button" aria-pressed="false">${ic('sliders')}<span>${t.rail_view}</span></button>
+      <button class="ed-railbtn" type="button" aria-pressed="true">${ic('panelB')}<span>${t.props}</span></button>
+    </nav>
+  </div>`;
+}
+
+const FRAMES = [
+  { id: 'desktop-befuellt', nav: 'Desktop befüllt', title: 'Desktop 1440 × 900, dunkel: Szene mit Inhalt, Teil ausgewählt, Simulation läuft', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive',
+    notes: ['Der Chip (Wärmequelle 8 W/m) ist ausgewählt: doppelte Kontur mit acht Griffen, Inspector zeigt Geometrie, Material und Thermisch.', 'Simulation läuft während des Bearbeitens weiter; Play wird zu einem neutralen Pause-Knopf, die Ampel steht auf „gut“.', 'Sensoren T1 bis T3 und Q1 im Feld (Chip dunkel, Kennfarbe im Chip) entsprechen den Zeilen und Linien im unteren Bereich.', 'Isothermen alle 5 K und Wärmestrompfeile sind eingeschaltet, Stromlinien aus (erst mit Konvektion sinnvoll).'] },
+  { id: 'desktop-leer', nav: 'Desktop leer', title: 'Desktop 1440 × 900, dunkel: leere Ausgangsszene (ruhiger Start)', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', empty: true, mode: 'interactive',
+    notes: ['Feld gleichmäßig auf Umgebungstemperatur, fester Legendenbereich 15 bis 65 °C, damit 20 °C fast schwarz-indigo und ruhig erscheint.', 'Eine Karte mit Handlungsaufforderung und zwei Aktionen; sie verschwindet mit dem ersten Körper.', 'Inspector zeigt den Tab „Szene“: Feldgröße, Auflösung, Ränder, Physik-Schalter. Graph und Bilanz zeigen Leerzustände statt Nullen.'] },
+  { id: 'desktop-hell', nav: 'Desktop hell', title: 'Desktop 1440 × 900, hell: Szene mit Inhalt', w: 1440, h: 900, theme: 'light', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive',
+    notes: ['Gleicher Zustand wie oben im hellen Theme. Das Feld bleibt unverändert, nur der Rahmen wechselt; Overlays und Wert-Chips sind in beiden Themes identisch.'] },
+  { id: 'desktop-en-warnung', nav: 'Englisch, Warnung', title: 'Desktop 1440 × 900, dunkel, Englisch: Warnzustand der Genauigkeitsampel', w: 1440, h: 900, theme: 'dark', lang: 'en', device: 'desktop', running: true, warn: true, selected: true, mode: 'interactive',
+    notes: ['Englische Beschriftung mit englischem Zahlenformat (Punkt). Deutsche Labels sind im Mittel länger, daher wird auf Deutsch dimensioniert und Englisch passt immer.', 'Warnzustand: Ampel „check“ (Dreieck), Bilanzfehler 2,4 % gelb in Kopfzeile und Bilanz, Toast mit konkreter Abhilfe („Switch to Accurate“).'] },
+  { id: 'tablet-quer', nav: 'Tablet quer', title: 'Tablet quer 1180 × 820, dunkel, Touch: Panels eingeklappt, Ansicht-Popover offen', w: 1180, h: 820, theme: 'dark', lang: 'de', device: 'tablet-l', running: true, selected: true, mode: 'accurate',
+    notes: ['Touch-Dichte: alle Ziele mindestens 44 px, Werkzeuge 48 px, Zeitanzeige größer.', 'Inspector, Messwerte und Ansicht sind Knöpfe in der rechten Rail; der Inspector öffnet als Sheet (320 px) von rechts, die Messwerte als Bottom-Sheet.', 'Untere Leiste: Sparkline, aktuelle Sensorwerte, Bilanzfehler, GPU und Schritte/s.', 'Gesten: ein Finger zeichnet bzw. verschiebt mit dem aktiven Werkzeug, zwei Finger schwenken, Pinch zoomt, langes Drücken öffnet das Kontextmenü, Doppeltipp auf ein Teil öffnet den Inspector. Der Stift verhält sich wie die Maus.'] },
+  { id: 'tablet-hoch', nav: 'Tablet hoch', title: 'Tablet hoch 820 × 1180, dunkel, Touch: Bottom-Sheet mit Inspector', w: 820, h: 1180, theme: 'dark', lang: 'de', device: 'tablet-p', running: true, selected: true, mode: 'interactive',
+    notes: ['Zeitsteuerung in eigener Leiste unter dem Kopf, Werkzeuge als Dock unten (Daumenzone).', 'Legende horizontal unter dem Feld. Das Bottom-Sheet überdeckt nur den freien Bereich unter dem Feld; hochziehen vergrößert es, herunterziehen schließt es.', 'Tabs im Sheet: Objekt, Messwerte (Graph, Bilanz, Sensorliste), Szene.'] },
+];
+const box = document.getElementById('frames');
+document.getElementById('pg-nav').innerHTML = FRAMES.map((f) => `<a href="#${f.id}">${f.nav}</a>`).join('');
+for (const f of FRAMES) {
+  const html = f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
+  box.insertAdjacentHTML('beforeend', `<section class="pg-frame" id="${f.id}"><h2>${f.title}</h2><ul class="notes">${f.notes.map((x) => `<li>${x}</li>`).join('')}</ul><div class="pg-scaler" data-w="${f.w}" data-h="${f.h}"><div class="pg-device" style="width:${f.w}px;height:${f.h}px">${html}</div></div></section>`);
+}
+document.querySelectorAll('.ed canvas').forEach((c) => {
+  const empty = !!c.dataset.empty;
+  drawField(c, { cmap: CMAPS.inferno.stops, tMin: empty ? 15 : 20, tMax: empty ? 65 : 80, empty, iso: true, arrows: true, outlines: true, arrowGrid: 32 });
+});
+let zoomMode = 'fit';
+function applyZoom() {
+  document.querySelectorAll('.pg-scaler').forEach((s) => {
+    const w = +s.dataset.w, h = +s.dataset.h, avail = s.parentElement.clientWidth;
+    const z = zoomMode === 'fit' ? Math.min(1, avail / w) : 1;
+    const dev = s.firstElementChild;
+    dev.style.transform = `scale(${z})`; dev.style.transformOrigin = '0 0';
+    s.style.height = `${h * z}px`; s.style.overflowX = zoomMode === 'fit' ? 'hidden' : 'auto';
+  });
+}
+document.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
+  zoomMode = b.dataset.zoom;
+  document.querySelectorAll('[data-zoom]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  applyZoom();
+}));
+window.addEventListener('resize', applyZoom);
+applyZoom();
+</script>
+</body>
+</html>
