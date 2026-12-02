@@ -43,7 +43,7 @@ Lies nur die Dateien, die für deine aktuelle Aufgabe relevant sind:
 - [docs/code-style.md](docs/code-style.md) – Lies das vor dem Schreiben oder Formatieren von Code. Einheiten, Tokens, i18n, WGSL-Stil.
 - [docs/conventions.md](docs/conventions.md) – Lies das bei Benennung, Dateiorganisation oder Commits.
 - [docs/project-brief.md](docs/project-brief.md) – Lies das, wenn Ziel, Umfang oder Nicht-Ziele unklar sind.
-- `docs/design.md` – Lies das, bevor du an der Oberfläche arbeitest (entsteht mit der Design-Abnahme in den Design-Tasks).
+- [docs/design.md](docs/design.md) – Lies das, bevor du an der Oberfläche arbeitest. Tokens, Komponenten, Farbskalen, Touch-/Fokusregeln, Editor-Layout; Quellen unter `docs/design/`.
 - `docs/research/` – Lies die passende Aufarbeitung, bevor du Physik oder Numerik änderst.
 - [Roadmap/AGENTS.md](Roadmap/AGENTS.md) – Lies das, bevor du einen Task anlegst oder abarbeitest.
 

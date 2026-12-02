@@ -13,6 +13,7 @@ Das Temperaturfeld wird mit wählbaren wahrnehmungslinearen Farbskalen samt Lege
 
 - **Voraussetzung:** Task_09 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Visualisierungshinweise (inferno/viridis/cividis/turbo, IR-Kamera-Look), PhET-Regel „jedes visuelle Detail wird als physikalisch gelesen“. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+- **Aus dem Design-System (Task_01):** Farbskalen und ihre Stützstellen stehen in `docs/design.md` (inferno = Standard Temperatur, viridis = Standard Geschwindigkeit, cividis, Wärmebild); Turbo/Jet werden bewusst nicht angeboten. Alle Overlays auf dem Feld (Konturen, Auswahl, Isothermen, Pfeile) sind achromatisch: weißer Kern, 1 px schwarzer Halo (`--overlay-ink`/`--overlay-halo`); Körper werden nur als Kontur gezeichnet, feste Temperaturen gestrichelt.
 
 ## Umfang
 

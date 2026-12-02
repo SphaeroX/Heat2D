@@ -14,11 +14,11 @@ Heat2D ist ein interaktiver 2D-Sandkasten für Wärmeleitung, Konvektion und Wä
 
 ## Aktueller Status
 
-Stand: 2026-12-02 – Roadmap angelegt, noch kein Task begonnen.
+Stand: 2026-12-02 – Task_01 (Design-System) erledigt, Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus.
 
 | Task | Titel | Status |
 |---|---|---|
-| 01 | Design-System festlegen (Abnahme) | offen |
+| 01 | Design-System festlegen (Abnahme) | erledigt |
 | 02 | Haupt-Editor entwerfen (Abnahme) | offen |
 | 03 | Durchstich: WebGPU-Gerüst | offen |
 | 04 | f64-Referenzlöser Wärmeleitung (Research) | offen |
@@ -47,7 +47,7 @@ Status ist `offen`, `läuft` (Datei trägt das Präfix `RUN_`) oder `erledigt` (
 
 Verbindlich für alle Oberflächen-Tasks (Regeln: [AGENTS.md](AGENTS.md), Abschnitt "Design-Abnahme"). Die abgenommenen Werte stehen in `docs/design.md`.
 
-- **Design-System:** noch nicht abgenommen – entsteht in Task_01.
+- **Design-System:** [`docs/design/design-system.html`](../docs/design/design-system.html), Stand 2026-12-02, Werte in [`docs/design.md`](../docs/design.md). **Abnahme per Delegation; finale Sichtprüfung durch den Nutzer steht aus.** Der Nutzer hat am 2026-12-02 alle Entscheidungen an den Agenten delegiert („Du darfst die Entscheidungen etc. selber treffen.“) und schaut sich alles am Ende an – Änderungen danach sind möglich und werden zuerst in der HTML-Datei und `docs/design.md` nachgezogen.
 - **Kern-Screens:** noch nicht abgenommen – entstehen in Task_02.
 
 ## Taskübergreifende Entwicklungsinfos
@@ -60,6 +60,9 @@ Globale Informationen, Architekturentscheidungen und Wissen, das für das gesamt
 - **[Roadmap] Numerik-Leitlinien:** Finite Volumen in Flussform, zellzentriert; versetztes (MAC-)Gitter für Strömung; harmonisches Mittel der Leitfähigkeit an Flächen; Körper als Abstandsfelder mit Teilzellen-Volumen- und Flächenanteilen; float32 auf der GPU in Differenzform (T − T_ref, Druckzuwachs), paarweise Reduktionen, Solver-Toleranz 1e-4…1e-5 relativ; jedes Gleichungssystem wird auf Toleranz gelöst, nie mit fester kleiner Iterationszahl (Kernfehler von Energy2D).
 - **[Roadmap] Vorhandene Recherche zuerst:** Bericht unter `reports/` und Notizen unter `research_notes/Energy2D Nachfolger Recherche und Plan/` sind die Wissensbasis des Projekts. Research-Schritte in Tasks bauen darauf auf, schließen nur Lücken und prüfen dort als ungeprüft markierte Werte; sie recherchieren nicht von vorn.
 - **[Roadmap] Verifikation:** Der f64-Referenzlöser (Task_04) ist das Testorakel für alle GPU-Löser. Benchmarks mit Sollwerten stehen im Bericht, Abschnitt "Verifikation und Validierung mit Sollwerten".
+
+- **[Task_01] Design-Leitregeln:** UI neutralgrau, ein blauer Akzent; alle Overlays auf dem Simulationsfeld achromatisch (weiß + 1 px schwarzer Halo), Wert-Chips auf dem Feld immer dunkel; Semantikfarben (ok/warn/error, Serien) nie als Fläche auf dem Feld; Ampel immer Form + Text; Messwerte mit Einheit und Tabellenziffern; Touch-Dichte über `[data-density="touch"]`/`pointer: coarse` (Ziele ≥ 44 px). Standard-Farbskala Temperatur: inferno, Geschwindigkeit: viridis; kein Jet/Turbo.
+- **[Task_01] Design-Dateien statt Claude-Artefakt:** Design liegt als eigenständige HTML-Dateien unter `docs/design/` im Repo (versioniert, offline). Erweiterungen des Designs (neue Ansichten vor Task_08/18/21 usw.) dort ergänzen und `docs/design.md` synchron halten.
 
 ## Auffälligkeiten & Details
 

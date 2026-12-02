@@ -1,0 +1,429 @@
+# Design – Heat2D
+
+> Wann lesen: bevor du an der Oberfläche arbeitest (Komponenten, Layout, Farben, Feld-Overlays). Maschinenlesbare Zusammenfassung des abgenommenen Designs.
+
+**Status:** Abnahme per Delegation am 2026-12-02 (Nutzer: „Du darfst die Entscheidungen etc. selber treffen.“); finale Sichtprüfung durch den Nutzer steht aus, Änderungen sind möglich. Details: `Roadmap/README.md`, Abschnitt "Design-Referenz".
+
+**Quellen (verbindlich, bei Widerspruch gilt die HTML-Datei):**
+
+- Design-System (Task_01): [`docs/design/design-system.html`](design/design-system.html)
+- Haupt-Editor (Task_02): entsteht in Task_02
+
+Beide Dateien sind eigenständig (keine Netzabhängigkeit) und enthalten denselben Token- und Komponenten-CSS-Block (Marker `=== HEAT2D TOKENS ===` und `=== HEAT2D BASE + KOMPONENTEN ===`). Dieser Block ist die Vorlage für die zentrale Token-Datei im Code (Task_03). Gestaltungswerte im Code kommen ausschließlich aus diesen Tokens.
+
+## Grundsätze
+
+1. **Das Feld ist der Star.** UI-Chrome ist neutralgrau mit leichtem Blaustich, ohne Verläufe, Glas oder Deko. Keine Animation über dem Feld.
+2. **Overlays auf dem Feld sind achromatisch:** Kern `--overlay-ink` (weiß), 1 px Halo `--overlay-halo` (schwarz). Gilt für Körperkonturen, Auswahl, Griffe, Sensor-Pins, Isothermen, Wärmestrompfeile, Stromlinien. Wert-Chips auf dem Feld sind in beiden Themes dunkel (`--overlay-chip` mit 88 % Deckkraft, Text `--overlay-chip-text`).
+3. **UI-Semantikfarben (ok/warn/error, Akzent, Serienfarben) erscheinen nie als Fläche auf dem Feld**, nur in Panels, Badges, Graphen und als kleines Kennfarben-Quadrat im Sensor-Chip.
+4. **Zustand nie nur über Farbe:** Ampel = Form (Kreis ok, Dreieck warn, Quadrat error) + Text; Sensoren tragen IDs (T1, Q1, U1).
+5. **Jede Zahl mit Einheit**, Tabellenziffern (`font-variant-numeric: tabular-nums`), DE: Dezimalkomma und schmales geschütztes Leerzeichen (U+202F) als Tausendertrenner; EN: Punkt und Komma.
+6. **Dicht mit Maus, groß mit Finger:** gleiche Komponenten, Dichte über Tokens (`[data-density="touch"]`, automatisch bei `pointer: coarse`).
+7. **Ruhiger Start:** leere Szene zeigt Feld bei Umgebungstemperatur, eine Hinweis-Karte, Leerzustände statt Nullen.
+8. Dunkles Theme ist Standard beim ersten Start; Einstellung „System/Dunkel/Hell“.
+
+## Tokens
+
+Theme-Umschaltung über `data-theme="dark|light"` auf einem beliebigen Container (verschachtelbar), Standard `:root` = dunkel.
+
+### Farb-Tokens
+
+| Token | Dunkel | Hell | Verwendung |
+|---|---|---|---|
+| `--bg-app` | `#0F1115` | `#E6E8EC` | App-Hintergrund, Fläche hinter Panels |
+| `--bg-canvas` | `#0A0C0F` | `#D3D7DD` | Umgebung des Simulationsfelds (Canvas-Bereich) |
+| `--bg-panel` | `#181B20` | `#F5F6F8` | Panels, Leisten, Inspector |
+| `--bg-raised` | `#20242B` | `#FFFFFF` | Karten, Popover, Menüs, Dialoge |
+| `--bg-sunken` | `#121418` | `#FFFFFF` | Eingabefelder, Graph-Fläche |
+| `--bg-hover` | `#272C34` | `#EBEDF1` | Hover-Hintergrund für Zeilen, Ghost-Buttons, Werkzeuge |
+| `--bg-active` | `#303641` | `#DFE3E9` | Gedrückt (active) |
+| `--bg-selected` | `#1C2D48` | `#DCE8FD` | Ausgewählte Listenzeile, aktives Werkzeug |
+| `--border-subtle` | `#2A2F37` | `#D9DCE2` | Trennlinien, Panel-Kanten (dekorativ, kein Kontrastzwang) |
+| `--border-control` | `#6C7481` | `#848C98` | Rahmen von Eingabefeldern, Checkboxen, Slidern (mind. 3:1) |
+| `--text-primary` | `#E7E9EC` | `#1A1E24` | Haupttext, Werte |
+| `--text-secondary` | `#AAB1BC` | `#48505B` | Beschriftungen (Labels), Einheiten |
+| `--text-muted` | `#9AA2AE` | `#59616D` | Hilfstexte, Achsenbeschriftung |
+| `--text-disabled` | `#5B626C` | `#A2A8B1` | Deaktivierte Texte (von WCAG ausgenommen) |
+| `--text-on-accent` | `#FFFFFF` | `#FFFFFF` | Text auf Akzentfläche (Primär-Button) |
+| `--accent` | `#2F6FE0` | `#2160D4` | Primäraktion, aktive Zustände, Slider-Füllung |
+| `--accent-hover` | `#2B66D2` | `#1B55C0` | Primär-Button hover |
+| `--accent-active` | `#2559B8` | `#174AA8` | Primär-Button gedrückt |
+| `--accent-text` | `#7DB0FF` | `#1D56C0` | Akzent als Text/Icon (Links, aktives Werkzeug-Icon) |
+| `--focus-ring` | `#8AB8FF` | `#2160D4` | Tastatur-Fokusrahmen (2 px) |
+| `--ok` | `#4CC38A` | `#17744A` | Ampel grün, Erfolg |
+| `--ok-subtle` | `#15301F` | `#DDF3E6` | Hintergrund für OK-Badge/Toast |
+| `--warn` | `#E8B043` | `#895808` | Ampel gelb, Warnung |
+| `--warn-subtle` | `#33280F` | `#FBEFD6` | Hintergrund für Warn-Badge/Toast |
+| `--error` | `#FF6B63` | `#B82A24` | Ampel rot, Fehler, ungültige Eingabe |
+| `--error-subtle` | `#3A1A19` | `#FBE1DF` | Hintergrund für Fehler-Badge/Toast |
+| `--series-1` | `#6CB6FF` | `#1F6FD1` | Graph-Serie 1 / Sensor-Kennfarbe |
+| `--series-2` | `#F5A35C` | `#B0560D` | Graph-Serie 2 |
+| `--series-3` | `#C69CF5` | `#7D4BC4` | Graph-Serie 3 |
+| `--series-4` | `#4FD1B5` | `#0B7A66` | Graph-Serie 4 |
+| `--series-5` | `#F07FA9` | `#C23A72` | Graph-Serie 5 |
+| `--series-6` | `#D8D26A` | `#7A7414` | Graph-Serie 6 |
+| `--overlay-ink` | `#FFFFFF` | `#FFFFFF` | Zeichnungen auf dem Feld (Konturen, Pfeile, Marker): Kern |
+| `--overlay-halo` | `#000000` | `#000000` | Zeichnungen auf dem Feld: Halo, 1 px außen |
+| `--overlay-chip` | `#0F1115` | `#0F1115` | Wert-Chips auf dem Feld (88 % Deckkraft), in beiden Themes dunkel |
+| `--overlay-chip-text` | `#E7E9EC` | `#E7E9EC` | Text in Wert-Chips auf dem Feld |
+| `--scrim` | `rgba(5, 7, 10, 0.62)` | `rgba(20, 24, 30, 0.38)` | Abdunklung hinter Dialogen und Sheets |
+
+### Schatten (Ebenen)
+
+| Token | Dunkel | Hell | Verwendung |
+|---|---|---|---|
+| `--shadow-1` | `0 1px 2px rgba(0, 0, 0, 0.45)` | `0 1px 2px rgba(16, 24, 40, 0.10)` | Leichte Abhebung: Chips, schwebende Gruppen |
+| `--shadow-2` | `0 6px 16px rgba(0, 0, 0, 0.50)` | `0 6px 16px rgba(16, 24, 40, 0.14)` | Menüs, Popover, Tooltips, Toasts |
+| `--shadow-3` | `0 18px 48px rgba(0, 0, 0, 0.60)` | `0 18px 48px rgba(16, 24, 40, 0.22)` | Dialoge, Bottom-Sheets |
+
+### Theme-unabhängige Tokens
+
+| Token | Wert | Verwendung |
+|---|---|---|
+| `--font-ui` | `"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif` | UI-Schrift (Systemschrift, kein Download) |
+| `--font-mono` | `"Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace` | Simulierte Zeit, Skriptkonsole, Code |
+| `--fs-xs` | `11px` | Achsen, Chips auf dem Feld, Statusleiste |
+| `--fs-sm` | `12px` | Standard-UI-Text (dicht), Labels, Inputs |
+| `--fs-md` | `13px` | Panel-Überschriften, Menüs, Dialog-Text |
+| `--fs-lg` | `15px` | Dialog-Titel, Leerzustand-Titel |
+| `--fs-xl` | `18px` | Große Messwerte (Zeitanzeige im Touch-Modus) |
+| `--lh-xs` | `16px` | Zeilenhöhe zu fs-xs |
+| `--lh-sm` | `16px` | Zeilenhöhe zu fs-sm |
+| `--lh-md` | `18px` | Zeilenhöhe zu fs-md |
+| `--lh-lg` | `20px` | Zeilenhöhe zu fs-lg |
+| `--lh-xl` | `24px` | Zeilenhöhe zu fs-xl |
+| `--fw-regular` | `400` | Fließtext, Werte |
+| `--fw-medium` | `500` | Buttons, Tabs, Labels von Abschnitten |
+| `--fw-semibold` | `600` | Überschriften, hervorgehobene Werte |
+| `--space-0-5` | `2px` |  |
+| `--space-1` | `4px` |  |
+| `--space-1-5` | `6px` |  |
+| `--space-2` | `8px` |  |
+| `--space-3` | `12px` |  |
+| `--space-4` | `16px` |  |
+| `--space-5` | `20px` |  |
+| `--space-6` | `24px` |  |
+| `--space-8` | `32px` |  |
+| `--space-12` | `48px` |  |
+| `--radius-xs` | `2px` | Chips auf dem Feld, Tastenkürzel |
+| `--radius-sm` | `4px` | Buttons, Inputs, Werkzeuge |
+| `--radius-md` | `6px` | Menüs, Toasts, Karten |
+| `--radius-lg` | `8px` | Dialoge, Sheets |
+| `--radius-full` | `999px` | Badges, Schalter, Sensor-Marker |
+| `--control-h` | `28px` | Höhe Buttons/Inputs (Maus, pointer: fine) |
+| `--control-h-sm` | `24px` | Kompakte Controls (Statusleiste, Tabellen) |
+| `--touch-target` | `44px` | Minimale Trefferfläche bei pointer: coarse (Finger/Stift) |
+| `--touch-gap` | `8px` | Mindestabstand zwischen Touch-Zielen |
+| `--hit-min` | `24px` | Minimale Trefferfläche bei Maus (WCAG 2.5.8) |
+| `--tool-size` | `36px` | Werkzeug-Button in der Werkzeugleiste (Maus) |
+| `--icon-size` | `16px` | Icon-Größe (Maus) |
+| `--icon-stroke` | `1.5` | Strichstärke der Icons im 16er-Raster |
+| `--focus-width` | `2px` | Fokusrahmen-Stärke |
+| `--focus-offset` | `2px` | Abstand Fokusrahmen |
+| `--dur-fast` | `80ms` | Hover, Press |
+| `--dur-base` | `160ms` | Aufklappen, Menüs |
+| `--ease-standard` | `cubic-bezier(0.2, 0, 0, 1)` | Standard-Kurve |
+| `--z-overlay` | `10` | Feld-Overlays (Marker, Auswahl) |
+| `--z-panel` | `20` | Panels |
+| `--z-popover` | `40` | Menüs, Popover |
+| `--z-toast` | `50` | Toasts |
+| `--z-dialog` | `60` | Dialoge |
+| `--z-tooltip` | `70` | Tooltips |
+
+### Touch-Dichte (`[data-density="touch"]`, automatisch bei `pointer: coarse`)
+
+| Token | Wert |
+|---|---|
+| `--control-h` | `44px` |
+| `--control-h-sm` | `36px` |
+| `--tool-size` | `48px` |
+| `--icon-size` | `20px` |
+| `--fs-sm` | `13px` |
+| `--lh-sm` | `18px` |
+
+### Geprüfte Kontraste (WCAG 2.1 AA)
+
+| Vordergrund | Hintergrund | Art | Soll | Dunkel | Hell |
+|---|---|---|---|---|---|
+| `--text-primary` | `--bg-panel` | Text | ≥ 4.5 | 14.19 | 15.47 |
+| `--text-primary` | `--bg-raised` | Text | ≥ 4.5 | 12.80 | 16.73 |
+| `--text-primary` | `--bg-sunken` | Text | ≥ 4.5 | 15.16 | 16.73 |
+| `--text-primary` | `--bg-hover` | Text | ≥ 4.5 | 11.54 | 14.27 |
+| `--text-primary` | `--bg-active` | Text | ≥ 4.5 | 9.98 | 12.99 |
+| `--text-primary` | `--bg-selected` | Text | ≥ 4.5 | 11.37 | 13.55 |
+| `--text-primary` | `--bg-canvas` | Text | ≥ 4.5 | 16.10 | 11.58 |
+| `--text-secondary` | `--bg-panel` | Text | ≥ 4.5 | 7.99 | 7.54 |
+| `--text-secondary` | `--bg-raised` | Text | ≥ 4.5 | 7.21 | 8.16 |
+| `--text-secondary` | `--bg-hover` | Text | ≥ 4.5 | 6.50 | 6.96 |
+| `--text-secondary` | `--bg-active` | Text | ≥ 4.5 | 5.62 | 6.33 |
+| `--text-secondary` | `--bg-selected` | Text | ≥ 4.5 | 6.40 | 6.61 |
+| `--text-secondary` | `--bg-canvas` | Text | ≥ 4.5 | 9.07 | 5.65 |
+| `--text-muted` | `--bg-panel` | Text | ≥ 4.5 | 6.70 | 5.79 |
+| `--text-muted` | `--bg-raised` | Text | ≥ 4.5 | 6.05 | 6.26 |
+| `--text-muted` | `--bg-sunken` | Text | ≥ 4.5 | 7.16 | 6.26 |
+| `--text-muted` | `--bg-hover` | Text | ≥ 4.5 | 5.45 | 5.34 |
+| `--text-muted` | `--bg-active` | Text | ≥ 4.5 | 4.71 | 4.86 |
+| `--accent-text` | `--bg-panel` | Text | ≥ 4.5 | 7.83 | 6.18 |
+| `--accent-text` | `--bg-raised` | Text | ≥ 4.5 | 7.06 | 6.68 |
+| `--accent-text` | `--bg-selected` | Text | ≥ 4.5 | 6.27 | 5.41 |
+| `--text-on-accent` | `--accent` | Text | ≥ 4.5 | 4.70 | 5.69 |
+| `--text-on-accent` | `--accent-hover` | Text | ≥ 4.5 | 5.34 | 6.76 |
+| `--text-on-accent` | `--accent-active` | Text | ≥ 4.5 | 6.56 | 8.14 |
+| `--ok` | `--bg-panel` | Text | ≥ 4.5 | 7.79 | 5.34 |
+| `--ok` | `--ok-subtle` | Text | ≥ 4.5 | 6.43 | 4.96 |
+| `--warn` | `--bg-panel` | Text | ≥ 4.5 | 8.81 | 5.61 |
+| `--warn` | `--warn-subtle` | Text | ≥ 4.5 | 7.39 | 5.32 |
+| `--error` | `--bg-panel` | Text | ≥ 4.5 | 6.19 | 5.72 |
+| `--error` | `--error-subtle` | Text | ≥ 4.5 | 5.62 | 4.99 |
+| `--error` | `--bg-sunken` | Text | ≥ 4.5 | 6.62 | 6.19 |
+| `--text-primary` | `--ok-subtle` | Text | ≥ 4.5 | 11.71 | 14.37 |
+| `--text-primary` | `--warn-subtle` | Text | ≥ 4.5 | 11.90 | 14.68 |
+| `--text-primary` | `--error-subtle` | Text | ≥ 4.5 | 12.87 | 13.49 |
+| `--overlay-chip-text` | `--overlay-chip` | Text | ≥ 4.5 | 15.54 | 15.54 |
+| `--border-control` | `--bg-panel` | UI | ≥ 3 | 3.66 | 3.14 |
+| `--border-control` | `--bg-sunken` | UI | ≥ 3 | 3.91 | 3.39 |
+| `--border-control` | `--bg-raised` | UI | ≥ 3 | 3.30 | 3.39 |
+| `--focus-ring` | `--bg-panel` | UI | ≥ 3 | 8.53 | 5.27 |
+| `--focus-ring` | `--bg-app` | UI | ≥ 3 | 9.34 | 4.64 |
+| `--focus-ring` | `--bg-raised` | UI | ≥ 3 | 7.70 | 5.69 |
+| `--focus-ring` | `--bg-canvas` | UI | ≥ 3 | 9.68 | 3.94 |
+| `--accent` | `--bg-panel` | UI | ≥ 3 | 3.68 | 5.27 |
+| `--accent` | `--bg-sunken` | UI | ≥ 3 | 3.93 | 5.69 |
+| `--series-1` | `--bg-sunken` | UI | ≥ 3 | 8.58 | 4.94 |
+| `--series-2` | `--bg-sunken` | UI | ≥ 3 | 9.02 | 5.02 |
+| `--series-3` | `--bg-sunken` | UI | ≥ 3 | 8.32 | 5.71 |
+| `--series-4` | `--bg-sunken` | UI | ≥ 3 | 9.76 | 5.26 |
+| `--series-5` | `--bg-sunken` | UI | ≥ 3 | 7.30 | 5.07 |
+| `--series-6` | `--bg-sunken` | UI | ≥ 3 | 11.72 | 4.84 |
+
+### Feldfarbskalen (Stützstellen, gleichmäßig verteilt von 0 bis 1, lineare Interpolation)
+
+- **`inferno`** – Inferno (Standard); wahrnehmungslinear, Standard für Temperatur: `#000004`, `#1B0C41`, `#4A0C6B`, `#781C6D`, `#A52C60`, `#CF4446`, `#ED6925`, `#FB9B06`, `#F7D13D`, `#FCFFA4`
+- **`viridis`** – Viridis; wahrnehmungslinear, Standard für Geschwindigkeitsbetrag: `#440154`, `#482878`, `#3E4989`, `#31688E`, `#26828E`, `#1F9E89`, `#35B779`, `#6ECE58`, `#B5DE2B`, `#FDE725`
+- **`cividis`** – Cividis (farbfehlsichtig); wahrnehmungslinear, für Rot-Grün-Schwäche optimiert: `#00224E`, `#123570`, `#3B496C`, `#575D6D`, `#707173`, `#8A8678`, `#A59C74`, `#C3B369`, `#E1CC55`, `#FEE838`
+- **`waermebild`** – Wärmebild (Iron); IR-Kamera-Look; Helligkeit monoton steigend, nicht streng wahrnehmungslinear: `#000000`, `#1E0B57`, `#4E0C8C`, `#8A1A8D`, `#C1306E`, `#E55A35`, `#F68C0F`, `#FBC02D`, `#FDE98A`, `#FFFFFF`
+
+### CSS-Block (direkt übernehmbar)
+
+```css
+/* === HEAT2D TOKENS (generiert, identisch in beiden Design-Dateien und docs/design.md) === */
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+  --lh-xs: 16px;
+  --lh-sm: 16px;
+  --lh-md: 18px;
+  --lh-lg: 20px;
+  --lh-xl: 24px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 999px;
+  --control-h: 28px;
+  --control-h-sm: 24px;
+  --touch-target: 44px;
+  --touch-gap: 8px;
+  --hit-min: 24px;
+  --tool-size: 36px;
+  --icon-size: 16px;
+  --icon-stroke: 1.5;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --dur-fast: 80ms;
+  --dur-base: 160ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --z-overlay: 10;
+  --z-panel: 20;
+  --z-popover: 40;
+  --z-toast: 50;
+  --z-dialog: 60;
+  --z-tooltip: 70;
+}
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0F1115;
+  --bg-canvas: #0A0C0F;
+  --bg-panel: #181B20;
+  --bg-raised: #20242B;
+  --bg-sunken: #121418;
+  --bg-hover: #272C34;
+  --bg-active: #303641;
+  --bg-selected: #1C2D48;
+  --border-subtle: #2A2F37;
+  --border-control: #6C7481;
+  --text-primary: #E7E9EC;
+  --text-secondary: #AAB1BC;
+  --text-muted: #9AA2AE;
+  --text-disabled: #5B626C;
+  --text-on-accent: #FFFFFF;
+  --accent: #2F6FE0;
+  --accent-hover: #2B66D2;
+  --accent-active: #2559B8;
+  --accent-text: #7DB0FF;
+  --focus-ring: #8AB8FF;
+  --ok: #4CC38A;
+  --ok-subtle: #15301F;
+  --warn: #E8B043;
+  --warn-subtle: #33280F;
+  --error: #FF6B63;
+  --error-subtle: #3A1A19;
+  --series-1: #6CB6FF;
+  --series-2: #F5A35C;
+  --series-3: #C69CF5;
+  --series-4: #4FD1B5;
+  --series-5: #F07FA9;
+  --series-6: #D8D26A;
+  --overlay-ink: #FFFFFF;
+  --overlay-halo: #000000;
+  --overlay-chip: #0F1115;
+  --overlay-chip-text: #E7E9EC;
+  --scrim: rgba(5, 7, 10, 0.62);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 6px 16px rgba(0, 0, 0, 0.50);
+  --shadow-3: 0 18px 48px rgba(0, 0, 0, 0.60);
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #E6E8EC;
+  --bg-canvas: #D3D7DD;
+  --bg-panel: #F5F6F8;
+  --bg-raised: #FFFFFF;
+  --bg-sunken: #FFFFFF;
+  --bg-hover: #EBEDF1;
+  --bg-active: #DFE3E9;
+  --bg-selected: #DCE8FD;
+  --border-subtle: #D9DCE2;
+  --border-control: #848C98;
+  --text-primary: #1A1E24;
+  --text-secondary: #48505B;
+  --text-muted: #59616D;
+  --text-disabled: #A2A8B1;
+  --text-on-accent: #FFFFFF;
+  --accent: #2160D4;
+  --accent-hover: #1B55C0;
+  --accent-active: #174AA8;
+  --accent-text: #1D56C0;
+  --focus-ring: #2160D4;
+  --ok: #17744A;
+  --ok-subtle: #DDF3E6;
+  --warn: #895808;
+  --warn-subtle: #FBEFD6;
+  --error: #B82A24;
+  --error-subtle: #FBE1DF;
+  --series-1: #1F6FD1;
+  --series-2: #B0560D;
+  --series-3: #7D4BC4;
+  --series-4: #0B7A66;
+  --series-5: #C23A72;
+  --series-6: #7A7414;
+  --overlay-ink: #FFFFFF;
+  --overlay-halo: #000000;
+  --overlay-chip: #0F1115;
+  --overlay-chip-text: #E7E9EC;
+  --scrim: rgba(20, 24, 30, 0.38);
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.10);
+  --shadow-2: 0 6px 16px rgba(16, 24, 40, 0.14);
+  --shadow-3: 0 18px 48px rgba(16, 24, 40, 0.22);
+}
+[data-density="touch"] {
+  --control-h: 44px;
+  --control-h-sm: 36px;
+  --tool-size: 48px;
+  --icon-size: 20px;
+  --fs-sm: 13px;
+  --lh-sm: 18px;
+}
+@media (pointer: coarse) {
+  :root:not([data-density="mouse"]) {
+    --control-h: 44px;
+    --control-h-sm: 36px;
+    --tool-size: 48px;
+    --icon-size: 20px;
+    --fs-sm: 13px;
+    --lh-sm: 18px;
+  }
+}
+/* === ENDE TOKENS === */
+```
+
+## Typografie
+
+| Rolle | Token | Größe/Zeile | Gewicht |
+|---|---|---|---|
+| Messwert groß (Touch-Zeitanzeige) | `--fs-xl` | 18/24 | 600 |
+| Dialog-Titel, Leerzustand-Titel | `--fs-lg` | 15/20 | 600 |
+| Panel-Kopf, Abschnittstitel, Dialog-Text | `--fs-md` | 13/18 | 600 bzw. 400 |
+| Standard-UI (Labels, Inputs, Listen) | `--fs-sm` | 12/16 (Touch 13/18) | 400, Buttons/Tabs 500 |
+| Achsen, Statusleiste, Chips, Hilfstext | `--fs-xs` | 11/16 | 400 |
+
+- UI-Schrift `--font-ui` (Systemschrift, kein Webfont), Messwerte mit `tabular-nums`. `--font-mono` nur für simulierte Zeit und Skriptkonsole.
+- Labels in Satzschreibung, keine Versalien, keine Eyebrows.
+
+## Icons
+
+- Eigenes Set (in beiden HTML-Dateien als `ICONS`-Objekt, SVG-Pfade im `viewBox="0 0 16 16"`): `select, rect, ellipse, polygon, thermo, flux, anemo, hand, zoom, play, pause, step, reset, steady, chevDown, chevRight, chevUp, close, check, warn, error, info, isotherm, arrows, stream, eye, gear, chip, cpu, plus, minus, more, undo, redo, menu, moon, sun, globe, lock, fit, flame, pin, material, chart, balance, trash, download, library, drag, panelR, panelB, sliders`.
+- Stil: Linie `--icon-stroke` (1,5), runde Enden/Ecken, `stroke: currentColor`, `fill: none` (Ausnahme play/step gefüllt). Größe `--icon-size` (16, Touch 20).
+- Icon-only-Buttons brauchen `aria-label` und Tooltip mit Kürzel.
+
+## Komponenten und Zustände
+
+Klassennamen aus dem CSS-Block (Vorlage für Svelte-Komponenten). Zustände: Normal, Hover (`:hover`), Fokus (`:focus-visible`), Gedrückt (`:active`), Deaktiviert (`:disabled`/`aria-disabled`), Fehler (`.is-error`). In den Design-Dateien erzwingen `.is-hover/.is-focus/.is-active/.is-disabled` die Zustände zur Ansicht.
+
+| Komponente | Klassen / ARIA | Varianten | Zustände |
+|---|---|---|---|
+| Button | `.btn`, `.btn--primary`, `.btn--ghost`, `.btn--danger`, `.btn--sm` | Primär (eine pro Bereich), Sekundär, Ghost, Gefahr | alle 5 |
+| Icon-Button | `.icon-btn`, `aria-pressed` | Toggle (`aria-pressed="true"` → `--bg-selected` + `--accent-text`) | alle 5 + an |
+| Werkzeugleiste | `.toolbar` (`.toolbar--h`), `.tool[aria-pressed]`, `.flyout-mark` | vertikal (Desktop/Tablet quer), horizontal (Dock) | aktiv: `--bg-selected` + 2-px-Akzentkante innen |
+| Eingabefeld mit Einheit | `.field`, `.label`, `.input-wrap > .prefix? .input(.input--num) .unit`, `.help`, `.help--error` | Zahl rechtsbündig, Text linksbündig; Kürzel-Präfix (X, Y, B, H) scrubbar | Normal, Hover, Fokus, Fehler, Deaktiviert |
+| Zahlen-Slider | `.num-slider > .slider(.track .fill .thumb) + .input-wrap` | – | Normal, Hover, Fokus, Deaktiviert |
+| Dropdown | `.select[aria-expanded]` + `.menu > .menu-label/.menu-item[aria-selected]` | mit Trail-Wert, mit Kürzel | Normal, Hover, Fokus, offen, Fehler, Deaktiviert |
+| Tabs | `.tabs > .tab[aria-selected]` | – | Normal, Hover, Fokus, ausgewählt (2-px-Akzentlinie), Deaktiviert |
+| Segmented Control | `.segmented > button[aria-pressed]` | Modus Interaktiv/Genau, Randbedingung Keine/Wärmequelle/Feste Temp. | Normal, Hover, gewählt |
+| Schalter / Checkbox | `.switch[role=switch][aria-checked]`, `.check[role=checkbox]` | – | an, aus, Fokus, Deaktiviert |
+| Panel / Inspector-Abschnitt | `.panel`, `.panel-head`, `.section > .section-head[aria-expanded] + .section-body`, `.field-row` (96 px Label + Feld) | – | auf-/zugeklappt, Hover |
+| Liste | `.list > .list-item[aria-selected]`, `.swatch`, `.meta` | Sensorliste mit Kennfarbe und Wert | Normal, Hover, ausgewählt, Deaktiviert |
+| Dialog | `.scrim` + `.dialog > .dialog-head/.dialog-body/.dialog-foot` | – | – |
+| Toast | `.toast(--ok/--warn/--error)` | mit Aktion | – |
+| Tooltip | `.tooltip` + `.kbd` | – | – |
+| Badge / Ampel | `.badge(--ok/--warn/--error/--outline) > .dot + .b-state` | Genauigkeit, Regime, GPU-Status | ok (Kreis), warn (Dreieck), error (Quadrat), neutral (–) |
+| Farbskalen-Legende | `.legend.legend--v` / `.legend--h` mit `.legend-title .u`, `.ramp`, `.ticks`, `.range-lock` | vertikal (Desktop/Tablet quer), horizontal (Tablet hoch, Export) | auto / Bereich fest |
+| Sensor-Marker | `.sensor(--flux/--anemo/--flip) > .pin + .chip(.swatch .id Wert)` | Kreis Thermometer, Quadrat Wärmestrom, Raute Anemometer; `--flip` setzt den Chip links (rechter Feldrand) | Normal, Hover, ausgewählt, Ziehen |
+| Auswahl auf dem Feld | `.sel-box > .h.tl/.tr/.bl/.br/.t/.b/.l/.r` | – | – |
+| Zeitsteuerung | `.time` mit Reset, Schritt, `.play[aria-pressed]`, `.time-readout(.t .sub)`, Zeitraffer-`.select`; dazu Button „Stationär lösen“ und Segmented Interaktiv/Genau | – | gestoppt (Play = Akzent), läuft (Pause neutral, Schritt deaktiviert) |
+| Mini-Graph | `.graph` (SVG: `.grid`, `.axis`, `.series` mit `stroke: var(--series-N)`), `.graph-legend` | Graph, Sparkline | Leerzustand mit Hinweis |
+| Statusleiste | `.statusbar > .item`, `.spacer` | – | – |
+
+**Genauigkeitsampel (Vorschlag, Task_09 legt die Schwellen endgültig fest):** gut < 1 % Bilanzfehler (Genau) bzw. < 5 % (Interaktiv), prüfen bis 10 %, darüber unzuverlässig; nicht konvergierter Löser = unzuverlässig.
+
+## Touch- und Fokusregeln
+
+- Touch-Ziel mindestens **44 × 44 px** (`--touch-target`), Abstand mindestens **8 px** (`--touch-gap`); Maus mindestens 24 × 24 px (`--hit-min`).
+- Touch-Dichte (`[data-density="touch"]` bzw. `pointer: coarse`): Controls 44 px, Werkzeuge 48 px, Icons 20 px, Standardschrift 13/18, Slider-Daumen 22 px, Schalter 40 × 24 px. Sensor-Pin bleibt 14 px, Trefferfläche 44-px-Kreis.
+- Gesten auf dem Feld: ein Finger = aktives Werkzeug (zeichnen/verschieben), zwei Finger = schwenken, Pinch = zoomen, langes Drücken = Kontextmenü, Doppeltipp auf ein Teil = Inspector öffnen. Stift wie Maus.
+- Fokus: 2 px `--focus-ring`, Abstand 2 px (Eingabefelder 0), nur `:focus-visible`. Auf dem Feld statt Ring die doppelte Kontur (weiß über schwarz).
+- Reihenfolge: Kopfleiste → Werkzeugleiste → Feld → Inspector → unteres Panel → Statusleiste; F6 springt zwischen Bereichen; Werkzeugleiste und Segmented Controls mit Roving Tabindex (Pfeiltasten).
+- Kürzel: V Auswahl, R Rechteck, E Ellipse, P Polygon, S Sensor, H Hand, Z Zoom, Leertaste Start/Pause, `.` Schritt, Strg+0 Einpassen, Strg+Enter Stationär lösen.
+- `prefers-reduced-motion`: Übergänge aus.
+
+## Haupt-Editor
+
+Folgt mit Task_02 (Layout, Bereiche, Maße, Breakpoints).

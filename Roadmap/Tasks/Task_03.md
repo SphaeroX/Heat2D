@@ -13,6 +13,7 @@ Die App startet im Browser mit den abgenommenen Design-Tokens, erkennt WebGPU un
 
 - **Voraussetzung:** Task_02 archiviert; Projekt über `project-init` aufgesetzt (Build, Testing-Suite, `docs/`).
 - **Relevantes Vorwissen:** Architektur-Schichten und Numerik-Leitlinien in `Roadmap/README.md`; Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`, Abschnitte zu WebGPU-Status, Architektur und Leistung (Basilisk-Tabelle). Die Diffusion hier ist bewusst ein naiver expliziter Platzhalter-Kernel; der echte Löser kommt in Task_05. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+- **Aus dem Design-System (Task_01):** `docs/design.md` enthält am Ende des Token-Abschnitts einen fertigen CSS-Block mit allen Custom Properties (`:root`/`[data-theme="dark"]`, `[data-theme="light"]`, `[data-density="touch"]`, `@media (pointer: coarse)`); er ist Grundlage der Token-Datei. Klassen- und Komponentenmuster stehen im Block `HEAT2D BASE + KOMPONENTEN` in `docs/design/design-system.html`. Für den Render-Pass die Inferno-Stützstellen aus `docs/design.md` verwenden (lineare Interpolation, 256er-LUT).
 
 ## Umfang
 

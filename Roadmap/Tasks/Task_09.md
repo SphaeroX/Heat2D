@@ -13,6 +13,7 @@ Thermometer und Wärmestromsensoren lassen sich in die Szene setzen; ihre Werte 
 
 - **Voraussetzung:** Task_08 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Pflichtumfang“ (PhET-Befund: Lernende vertrauen Simulationen fast blind → sichtbare Plausibilitätsanzeigen), Architektur (Reduktion auf GPU, asynchroner Readback-Ring). Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+- **Aus dem Design-System (Task_01):** Sensor-Marker (Kreis Thermometer, Quadrat Wärmestrom, Raute Anemometer; weißer Pin mit schwarzem Halo, dunkler Wert-Chip mit ID und Kennfarbe `--series-N`), Mini-Graph, Energiebilanz-Karte und Genauigkeitsampel (Form + Text, Komponente `.badge`) sind in `docs/design.md` beschrieben. Die Ampel-Schwellen sind dort nur als Vorschlag notiert (gut < 1 % Genau bzw. < 5 % Interaktiv, prüfen bis 10 %, darüber unzuverlässig); dieser Task legt sie fest und trägt sie in `docs/design.md` nach.
 
 ## Umfang
 
