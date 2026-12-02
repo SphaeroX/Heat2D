@@ -1,13 +1,16 @@
 <script lang="ts">
 // Simulationsfeld mit Zoom/Schwenken und Overlay (Konturen, Auswahl mit acht Griffen, Polygon-Entwurf,
-// Maß-Chip). Zeiger-Ereignisse gehen an den EditorController; Overlays sind achromatisch (docs/design.md).
+// Maß-Chip, Sensoren mit Wert-Chip). Zeiger-Ereignisse gehen an den EditorController; Overlays sind
+// achromatisch (docs/design.md), Kennfarbe nur als Quadrat im Sensor-Chip.
 import { localToWorld } from "../../core/scene/geometry";
-import type { SceneDocument, Shape } from "../../core/scene/types";
+import { sceneSensors } from "../../core/scene/sensors";
+import type { SceneDocument, Sensor, Shape } from "../../core/scene/types";
 import type { EditorController, PointerInput } from "../editor/controller";
 import { localBox } from "../editor/shape-ops";
 import { screenToWorld, type View, worldToScreen } from "../editor/viewport";
 import { formatNumber } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
+import { seriesColor } from "../measure/graph";
 
 let {
   t,
@@ -20,6 +23,8 @@ let {
   onResize,
   onPointer = () => {},
   onDoubleTap = () => {},
+  selectedSensor = null,
+  sensorText = new Map(),
 }: {
   t: Translate;
   locale: Locale;
@@ -33,9 +38,42 @@ let {
   /** Weltposition des Zeigers (null = außerhalb) */
   onPointer?: (w: [number, number] | null) => void;
   onDoubleTap?: (id: string | null) => void;
+  selectedSensor?: string | null;
+  /** angezeigter Wert je Sensor-ID (mit Einheit) */
+  sensorText?: ReadonlyMap<string, string>;
 } = $props();
 
 let host = $state<HTMLElement | null>(null);
+let hostW = $state(0);
+const sensors = $derived(sceneSensors(doc));
+/** Linie, Pfeil (Richtung der Normalen) bzw. Rechteck eines Sensors in Bildschirmkoordinaten. */
+function sensorShape(s: Sensor): { line?: string; arrow?: string; area?: string } {
+  if (s.kind === "heatFlux") {
+    const tx = -Math.sin(s.angle);
+    const ty = Math.cos(s.angle);
+    const h = s.length / 2;
+    const a = worldToScreen(view, [s.x - tx * h, s.y - ty * h]);
+    const b = worldToScreen(view, [s.x + tx * h, s.y + ty * h]);
+    // Pfeil bei drei Vierteln der Linie (nicht unter dem Wert-Chip am Pin)
+    const c: [number, number] = [a[0] + 0.75 * (b[0] - a[0]), a[1] + 0.75 * (b[1] - a[1])];
+    // Normale in Bildschirmrichtung (y nach unten)
+    const nx = Math.cos(s.angle);
+    const ny = -Math.sin(s.angle);
+    const tip: [number, number] = [c[0] + nx * 12, c[1] + ny * 12];
+    const bx = c[0] + nx * 4;
+    const by = c[1] + ny * 4;
+    const arrow = [tip, [bx - ny * 4, by + nx * 4] as const, [bx + ny * 4, by - nx * 4] as const]
+      .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
+      .join(" ");
+    return { line: `${a[0]},${a[1]} ${b[0]},${b[1]}`, arrow };
+  }
+  if (s.kind === "areaMean") {
+    const a = worldToScreen(view, [s.x - s.width / 2, s.y - s.height / 2]);
+    const b = worldToScreen(view, [s.x + s.width / 2, s.y + s.height / 2]);
+    return { area: `${a[0]},${a[1]} ${b[0]},${a[1]} ${b[0]},${b[1]} ${a[0]},${b[1]}` };
+  }
+  return {};
+}
 let tick = $state(0);
 let cursor = $state("default");
 
@@ -140,6 +178,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
 <div
   class="ed-viewport"
   bind:this={host}
+  bind:clientWidth={hostW}
   style:cursor
   role="application"
   aria-label={t("view.fieldLabel")}
@@ -168,6 +207,17 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       <polygon class="ol-halo" points={pts} />
       <polygon class="ol-ink" class:ol-fixed={s.role.kind === "fixed"} points={pts} data-shape={s.id} />
     {/each}
+    {#each sensors as s (s.id)}
+      {@const g = sensorShape(s)}
+      {#if g.line}
+        <polyline class="ol-halo" points={g.line} />
+        <polyline class="ol-ink" points={g.line} data-sensor-line={s.id} />
+        <polygon class="ol-arrow" points={g.arrow} />
+      {:else if g.area}
+        <polygon class="ol-halo" points={g.area} />
+        <polygon class="ol-ink ol-area" points={g.area} data-sensor-area={s.id} />
+      {/if}
+    {/each}
     {#if overlay.polygon}
       {@const pl = [...overlay.polygon.points, ...(overlay.polygon.rubber ? [overlay.polygon.rubber] : [])]
         .map(([x, y]) => `${x},${y}`)
@@ -179,6 +229,25 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       {/each}
     {/if}
   </svg>
+  <div class="ed-sensors">
+    {#each sensors as s, i (s.id)}
+      {@const c = worldToScreen(view, [s.x, s.y])}
+      <div
+        class="sensor"
+        class:sensor--flux={s.kind === "heatFlux"}
+        class:sensor--area={s.kind === "areaMean"}
+        class:sensor--flip={c[0] > hostW - 140}
+        class:is-selected={s.id === selectedSensor}
+        style:left="{c[0]}px"
+        style:top="{c[1]}px"
+        data-testid="sensor-marker"
+        data-sensor={s.id}
+      >
+        <span class="pin"></span>
+        <span class="chip"><span class="swatch" style:background="var(--series-{seriesColor(i)})"></span><span class="id">{s.id}</span> {sensorText.get(s.id) ?? "–"}</span>
+      </div>
+    {/each}
+  </div>
   {#if selBox}
     <div
       class="sel-box"

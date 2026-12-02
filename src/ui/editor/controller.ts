@@ -4,7 +4,8 @@
 
 import { applyCommand, type Command } from "../../core/scene/commands";
 import { isSimplePolygon, type Point } from "../../core/scene/geometry";
-import type { SceneDocument, Shape } from "../../core/scene/types";
+import { nextSensorId, sceneSensors } from "../../core/scene/sensors";
+import type { SceneDocument, Sensor, SensorGeometry, SensorKind, Shape } from "../../core/scene/types";
 import {
   containsPoint,
   HANDLES,
@@ -23,8 +24,20 @@ import {
 import { snap, snapStep } from "./units";
 import { panBy, screenToWorld, type View, worldToScreen, zoomAt } from "./viewport";
 
-export type Tool = "select" | "rect" | "ellipse" | "polygon" | "hand" | "zoom";
-export const TOOLS: readonly Tool[] = ["select", "rect", "ellipse", "polygon", "hand", "zoom"];
+export type Tool = "select" | "rect" | "ellipse" | "polygon" | SensorKind | "hand" | "zoom";
+export const TOOLS: readonly Tool[] = [
+  "select",
+  "rect",
+  "ellipse",
+  "polygon",
+  "thermometer",
+  "heatFlux",
+  "areaMean",
+  "hand",
+  "zoom",
+];
+export const SENSOR_TOOLS: readonly SensorKind[] = ["thermometer", "heatFlux", "areaMean"];
+export const isSensorTool = (t: Tool): t is SensorKind => (SENSOR_TOOLS as readonly string[]).includes(t);
 
 export interface PointerInput {
   /** pointerId */
@@ -53,6 +66,11 @@ export interface EditorHost {
   select(id: string | null): void;
   /** Name (sprachabhängig) und Material neuer Formen */
   newShapeDefaults(kind: ShapeKind): { name: string; material: string };
+  /** ausgewählter Sensor (Task_09; Formauswahl und Sensorauswahl schließen sich aus) */
+  selectedSensor?(): string | null;
+  selectSensor?(id: string | null): void;
+  /** Name (sprachabhängig) eines neuen Sensors */
+  newSensorName?(kind: SensorKind, id: string): string;
 }
 
 /** Overlay-Zustand für die Darstellung (Bildschirm-Pixel bzw. m für Maße). */
@@ -64,7 +82,14 @@ export interface EditorOverlay {
 }
 
 type Gesture =
-  | { kind: "pending"; start: [number, number]; target: "move" | "draw" | "pan" | "zoom"; id?: string }
+  | {
+      kind: "pending";
+      start: [number, number];
+      target: "move" | "draw" | "pan" | "zoom" | "sensor" | "moveSensor";
+      id?: string;
+    }
+  | { kind: "sensorDraw"; sensor: SensorKind; a: Point }
+  | { kind: "sensorMove"; id: string; start: Point; orig: Sensor }
   | { kind: "draw"; shape: "rect" | "ellipse"; a: Point }
   | { kind: "move"; id: string; start: Point; orig: Shape }
   | { kind: "resize"; id: string; handle: Handle; orig: Shape }
@@ -83,6 +108,10 @@ const CLOSE_PX = { mouse: 8, pen: 10, touch: 22 } as const;
 /** Drehung mit Umschalt rastet auf 15°. */
 const ROTATE_STEP = Math.PI / 12;
 const WHEEL_ZOOM = 0.0015;
+/** Trefferradius eines Sensor-Pins (px): Pin 14 px; Touch halbe --touch-target. */
+const SENSOR_PX = { mouse: 8, pen: 10, touch: 22 } as const;
+/** Standardgrößen per Klick gesetzter Sensoren (Bildschirm-px): Linienlänge, Rechteckkante. */
+const SENSOR_DEFAULT_PX = { heatFlux: 60, areaMean: 40 } as const;
 const CLICK_ZOOM = 2;
 
 const dist = (a: readonly number[], b: readonly number[]) =>
@@ -186,8 +215,12 @@ export class EditorController {
       case "rect":
       case "ellipse":
       case "polygon":
+      case "thermometer":
+      case "heatFlux":
+      case "areaMean":
         return "crosshair";
       case "select": {
+        if (this.sensorAt(p)) return "move";
         const h = this.handleAt(p);
         if (h?.rotate) return "grab";
         if (h) {
@@ -246,7 +279,21 @@ export class EditorController {
       case "polygon":
         this.polygonClick(p);
         return;
+      case "thermometer":
+      case "heatFlux":
+      case "areaMean":
+        this.gesture = { kind: "pending", start, target: "sensor" };
+        return;
       case "select": {
+        const hitS = this.sensorAt(p);
+        if (hitS) {
+          if (hitS !== this.host.selectedSensor?.()) {
+            this.host.selectSensor?.(hitS);
+            this.changed();
+          }
+          this.gesture = { kind: "pending", start, target: "moveSensor", id: hitS };
+          return;
+        }
         const h = this.handleAt(p);
         const s = this.selectedShape();
         if (h && s) {
@@ -257,6 +304,10 @@ export class EditorController {
         }
         const tol = HANDLE_PX[p.type] / 4 / this.host.view().scale;
         const id = hitShape(this.host.doc(), screenToWorld(this.host.view(), start), tol);
+        if (this.host.selectedSensor?.()) {
+          this.host.selectSensor?.(null);
+          this.changed();
+        }
         if (id !== this.host.selected()) {
           this.host.select(id);
           this.changed();
@@ -332,6 +383,28 @@ export class EditorController {
         this.setDims(pl, p);
         return;
       }
+      case "sensorDraw": {
+        const b = this.world(p, snapOn);
+        const s = sensorFromDrag(cur.sensor, cur.a, b, this.minSize());
+        this.showPreview(this.addSensorCommand(cur.sensor, s));
+        return;
+      }
+      case "sensorMove": {
+        const w = screenToWorld(this.host.view(), [p.x, p.y]);
+        let dx = w[0] - cur.start[0];
+        let dy = w[1] - cur.start[1];
+        if (snapOn) {
+          const st = snapStep(this.host.view().scale);
+          dx = snap(dx, st);
+          dy = snap(dy, st);
+        }
+        this.showPreview({
+          type: "updateSensor",
+          id: cur.id,
+          changes: { x: cur.orig.x + dx, y: cur.orig.y + dy },
+        });
+        return;
+      }
       case "rotate": {
         const pl = rotateShape(cur.orig, cur.start, screenToWorld(this.host.view(), [p.x, p.y]), {
           ...(p.shift ? { step: ROTATE_STEP } : {}),
@@ -357,6 +430,11 @@ export class EditorController {
       }
       return;
     }
+    if (g.kind === "pending" && g.target === "sensor" && isSensorTool(this._tool)) {
+      this.gesture = null;
+      this.placeSensor(this._tool, this.world(p, !p.alt));
+      return;
+    }
     if (g.kind === "pending" && g.target === "zoom") {
       const f = p.alt ? 1 / CLICK_ZOOM : CLICK_ZOOM;
       this.host.setView(zoomAt(this.host.view(), f, [p.x, p.y], this.host.fitView()));
@@ -376,6 +454,10 @@ export class EditorController {
         this.host.commit(cmd);
         if (g.kind === "draw") {
           this.host.select(last.shapes[last.shapes.length - 1]?.id ?? null);
+          this._tool = "select";
+        }
+        if (g.kind === "sensorDraw" && cmd.type === "addSensor") {
+          this.host.selectSensor?.(cmd.sensor.id);
           this._tool = "select";
         }
       }
@@ -511,6 +593,20 @@ export class EditorController {
         this.gesture = s ? { kind: "move", id: s.id, start: screenToWorld(v, g.start), orig: s } : null;
         return;
       }
+      case "sensor": {
+        const kind = isSensorTool(this._tool) ? this._tool : "thermometer";
+        const a = screenToWorld(v, g.start);
+        const st = snapStep(v.scale);
+        const a2: Point = p.alt ? a : [snap(a[0], st), snap(a[1], st)];
+        // Thermometer: Ziehen verschiebt nur den Setzpunkt (gesetzt beim Loslassen)
+        this.gesture = { kind: "sensorDraw", sensor: kind, a: a2 };
+        return;
+      }
+      case "moveSensor": {
+        const s = sceneSensors(this.host.doc()).find((x) => x.id === g.id);
+        this.gesture = s ? { kind: "sensorMove", id: s.id, start: screenToWorld(v, g.start), orig: s } : null;
+        return;
+      }
       case "pan":
         this.gesture = { kind: "pan", last: g.start };
         return;
@@ -590,9 +686,61 @@ export class EditorController {
         const s = last.shapes.find((x) => x.id === g.id);
         return s ? this.placeCommand(g.id, { geometry: s.geometry, transform: s.transform }) : null;
       }
+      case "sensorDraw": {
+        const s = sceneSensors(last).at(-1);
+        return s ? { type: "addSensor", sensor: s } : null;
+      }
+      case "sensorMove": {
+        const s = sceneSensors(last).find((x) => x.id === g.id);
+        if (!s || (s.x === g.orig.x && s.y === g.orig.y)) return null;
+        return { type: "updateSensor", id: g.id, changes: { x: s.x, y: s.y } };
+      }
       default:
         return null;
     }
+  }
+
+  /** Sensor, dessen Pin unter dem Zeiger liegt (der zuletzt gezeichnete gewinnt), sonst null. */
+  sensorAt(p: PointerInput): string | null {
+    const v = this.host.view();
+    const r = SENSOR_PX[p.type];
+    let best: { id: string; d: number } | null = null;
+    for (const s of sceneSensors(this.host.doc())) {
+      const d = dist(worldToScreen(v, [s.x, s.y]), [p.x, p.y]);
+      if (d <= r && (!best || d <= best.d)) best = { id: s.id, d };
+    }
+    return best?.id ?? null;
+  }
+
+  private addSensorCommand(kind: SensorKind, geo: SensorGeometry): Command {
+    const doc = this.host.doc();
+    const id = nextSensorId(doc, kind);
+    const name = this.host.newSensorName?.(kind, id) ?? id;
+    return { type: "addSensor", sensor: { id, name, ...geo } as Sensor };
+  }
+
+  /** Klick mit einem Sensor-Werkzeug: Sensor mit Standardgröße am Punkt setzen. */
+  private placeSensor(kind: SensorKind, at: Point): void {
+    const px = 1 / this.host.view().scale;
+    const geo: SensorGeometry =
+      kind === "thermometer"
+        ? { kind, x: at[0], y: at[1] }
+        : kind === "heatFlux"
+          ? { kind, x: at[0], y: at[1], length: SENSOR_DEFAULT_PX.heatFlux * px, angle: 0 }
+          : {
+              kind,
+              x: at[0],
+              y: at[1],
+              width: SENSOR_DEFAULT_PX.areaMean * px,
+              height: SENSOR_DEFAULT_PX.areaMean * px,
+            };
+    const cmd = this.addSensorCommand(kind, geo);
+    this.host.preview(null);
+    this.lastDoc = null;
+    this.host.commit(cmd);
+    if (cmd.type === "addSensor") this.host.selectSensor?.(cmd.sensor.id);
+    this._tool = "select";
+    this.changed();
   }
 
   /** Zeigertyp des offenen Polygons (für Trefferradien in der Darstellung). */
@@ -612,4 +760,32 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
   const o3 = orient(c, d, a);
   const o4 = orient(c, d, b);
   return o1 * o2 < 0 && o3 * o4 < 0;
+}
+
+/**
+ * Sensor aus einer Ziehgeste a → b: Thermometer am Endpunkt; Wärmestromlinie von a nach b mit der Normalen
+ * rechts der Zugrichtung (nach oben ziehen → Fluss nach +x); Bereichsmittel als Rechteck a–b.
+ */
+export function sensorFromDrag(kind: SensorKind, a: Point, b: Point, minSize: number): SensorGeometry {
+  if (kind === "thermometer") return { kind, x: b[0], y: b[1] };
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  if (kind === "heatFlux") {
+    const len = Math.max(minSize, Math.hypot(dx, dy));
+    const angle = Math.hypot(dx, dy) > 0 ? Math.atan2(dy, dx) - Math.PI / 2 : 0;
+    return {
+      kind,
+      x: (a[0] + b[0]) / 2,
+      y: (a[1] + b[1]) / 2,
+      length: len,
+      angle: Math.atan2(Math.sin(angle), Math.cos(angle)),
+    };
+  }
+  return {
+    kind,
+    x: (a[0] + b[0]) / 2,
+    y: (a[1] + b[1]) / 2,
+    width: Math.max(minSize, Math.abs(dx)),
+    height: Math.max(minSize, Math.abs(dy)),
+  };
 }

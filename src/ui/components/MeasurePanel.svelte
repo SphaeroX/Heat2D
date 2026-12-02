@@ -1,0 +1,243 @@
+<script lang="ts">
+// Unteres Panel (docs/design.md, „Sensoren, Graph, Energiebilanz“; Task_09): Sensorliste mit Kennfarbe
+// und Wert, Live-Graph mit Zeitraum/Pause/CSV, Energiebilanz mit Genauigkeitskriterien.
+import type { Sensor } from "../../core/scene/types";
+import type { AccuracyLevel, AccuracyVerdict, BalanceSummary } from "../../sim/balance";
+import type { SensorLog } from "../../sim/sensors/log";
+import { formatInteger, formatNumber } from "../i18n/format";
+import type { Locale, Translate } from "../i18n/translate";
+import { formatPercent, formatPower, formatSensorValue, type MeasureUnits } from "../measure/format";
+import { formatSpan, GRAPH_RANGES, type GraphRange, seriesColor } from "../measure/graph";
+import Icon from "./Icon.svelte";
+import Select from "./Select.svelte";
+import SensorGraph from "./SensorGraph.svelte";
+
+let {
+  t,
+  locale,
+  sensors,
+  values,
+  log,
+  revision,
+  units,
+  balance,
+  verdict,
+  selectedSensor = null,
+  onSelectSensor = () => {},
+  onAddSensor = () => {},
+  onExportCsv = () => {},
+  collapsible = false,
+  collapsed = $bindable(false),
+}: {
+  t: Translate;
+  locale: Locale;
+  sensors: readonly Sensor[];
+  /** letzte Werte je Sensor-ID (SI) */
+  values: ReadonlyMap<string, number>;
+  log: SensorLog;
+  revision: number;
+  units: MeasureUnits;
+  balance: BalanceSummary | null;
+  verdict: AccuracyVerdict;
+  selectedSensor?: string | null;
+  onSelectSensor?: (id: string) => void;
+  onAddSensor?: () => void;
+  onExportCsv?: () => void;
+  collapsible?: boolean;
+  collapsed?: boolean;
+} = $props();
+
+let range = $state<GraphRange>("all");
+let frozen = $state<[number, number] | null>(null);
+/** Verlauf enthält Werte (hängt von `revision` ab, weil der Verlauf selbst nicht reaktiv ist) */
+const hasData = $derived(revision >= 0 && log.length > 0);
+
+const rangeOptions = $derived(
+  GRAPH_RANGES.map((r) => ({
+    value: r === "all" ? "all" : String(r),
+    label:
+      r === "all"
+        ? t("graph.all")
+        : r === 60
+          ? t("graph.last1m")
+          : r === 300
+            ? t("graph.last5m")
+            : t("graph.last1h"),
+  })),
+);
+const value = (s: Sensor) => formatSensorValue(s.kind, values.get(s.id) ?? Number.NaN, units, locale);
+const LEVEL_CLASS: Record<AccuracyLevel, string> = {
+  ok: "badge--ok",
+  warn: "badge--warn",
+  error: "badge--error",
+  none: "",
+};
+const check = (k: "balance" | "timeStep" | "resolution") => verdict.checks.find((c) => c.key === k);
+function togglePause() {
+  if (frozen) {
+    frozen = null;
+    return;
+  }
+  const tt = log.times();
+  if (tt.length === 0) return;
+  const last = tt[tt.length - 1] as number;
+  const first = tt[0] as number;
+  frozen = range === "all" ? [first, last] : [last - range, last];
+}
+const bar = $derived.by(() => {
+  if (!balance) return null;
+  const total = Math.max(balance.supplied, balance.removed + Math.max(0, balance.storedChange), 1e-300);
+  const pct = (v: number) => `${Math.min(100, Math.max(0, (100 * v) / total)).toFixed(2)}%`;
+  return {
+    removed: pct(balance.removed),
+    stored: pct(Math.abs(balance.storedChange)),
+    error: pct(Math.abs(balance.imbalance)),
+  };
+});
+</script>
+
+<section class="ed-bottom" data-testid="measure-panel">
+  <div>
+    <div class="panel-head">
+      {#if collapsible}
+        <button
+          class="icon-btn"
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={t("bottom.collapse")}
+          title={t("bottom.collapse")}
+          data-testid="bottom-collapse"
+          onclick={() => (collapsed = !collapsed)}
+        >
+          <Icon name={collapsed ? "chevUp" : "chevDown"} />
+        </button>
+      {/if}
+      {t("bottom.sensors")}<span class="spacer"></span>
+      <button class="icon-btn" type="button" aria-label={t("bottom.addSensor")} title={t("bottom.addSensor")} data-testid="add-sensor" onclick={onAddSensor}>
+        <Icon name="plus" />
+      </button>
+    </div>
+    {#if !collapsed}
+      {#if sensors.length === 0}
+        <div class="ed-empty"><Icon name="thermo" /><b>{t("bottom.sensorsEmpty")}</b><span>{t("bottom.sensorsHint")}</span></div>
+      {:else}
+        <div class="list ed-sensorlist" role="listbox" aria-label={t("bottom.sensors")} data-testid="sensor-list">
+          {#each sensors as s, i (s.id)}
+            <div
+              class="list-item"
+              role="option"
+              tabindex="0"
+              aria-selected={s.id === selectedSensor}
+              data-sensor={s.id}
+              onclick={() => onSelectSensor(s.id)}
+              onkeydown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelectSensor(s.id))}
+            >
+              <span class="swatch" style:background="var(--series-{seriesColor(i)})"></span>
+              <span class="id">{s.id}</span>
+              <span class="name">{s.name}</span>
+              <span class="meta" data-testid="sensor-value">{value(s)}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </div>
+  <div>
+    <div class="panel-head">
+      {t("bottom.graph")}<span class="spacer"></span>
+      <span class="graph-tools">
+        <Select
+          value={range === "all" ? "all" : String(range)}
+          options={rangeOptions}
+          label={t("graph.range")}
+          testid="graph-range"
+          onchange={(v) => {
+            range = v === "all" ? "all" : Number(v);
+            frozen = null;
+          }}
+        />
+        <button class="icon-btn" type="button" aria-pressed={frozen !== null} aria-label={frozen ? t("graph.resume") : t("graph.pause")} title={frozen ? t("graph.resume") : t("graph.pause")} data-testid="graph-pause" onclick={togglePause} disabled={sensors.length === 0}>
+          <Icon name={frozen ? "play" : "pause"} />
+        </button>
+        <button class="icon-btn" type="button" aria-label={t("graph.csv")} title={t("graph.csv")} data-testid="graph-csv" onclick={onExportCsv} disabled={!hasData}>
+          <Icon name="download" />
+        </button>
+      </span>
+    </div>
+    {#if !collapsed}
+      <div class="ed-graphbox">
+        <div class="graph-wrap">
+          <SensorGraph {t} {locale} {log} {revision} {sensors} {units} {range} bind:frozen />
+          {#if !hasData || sensors.length === 0}<div class="ed-empty graph-empty">{t("bottom.graphEmpty")}</div>{/if}
+        </div>
+        {#if sensors.length > 0}
+          <div class="graph-legend">
+            {#each sensors as s, i (s.id)}
+              <span><i class={s.kind === "heatFlux" ? "swatch swatch--dash" : "swatch swatch--line"} style:background={s.kind === "heatFlux" ? undefined : `var(--series-${seriesColor(i)})`} style:color="var(--series-{seriesColor(i)})"></i>{s.id} <b>{value(s)}</b></span>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+  <div>
+    <div class="panel-head">
+      {t("bottom.balance")}<span class="spacer"></span>
+      {#if balance && Number.isFinite(balance.relError)}
+        {@const c = check("balance")}
+        <span class="badge {LEVEL_CLASS[c?.level ?? 'none']} head-badge" data-testid="balance-badge"><span class="dot"></span>{formatPercent(balance.relError, locale)}</span>
+      {/if}
+    </div>
+    {#if !collapsed}
+      {#if !balance}
+        <div class="ed-empty"><Icon name="balance" /><span>{t("bottom.balanceEmpty")}</span></div>
+      {:else}
+        {@const c = check("balance")}
+        {@const ts = check("timeStep")}
+        {@const rs = check("resolution")}
+        <div class="ed-balance" data-testid="balance" title={t("balance.window", { t: formatSpan(balance.window, locale) })}>
+          <div class="row"><span class="label">{t("balance.supplied")}</span><span class="num" data-testid="balance-supplied">{formatPower(balance.suppliedPower, units, locale)}</span></div>
+          <div class="row"><span class="label">{t("balance.removed")}</span><span class="num">{formatPower(balance.removedPower, units, locale)}</span></div>
+          <div class="row"><span class="label">{t("balance.stored")}</span><span class="num">{formatPower(balance.storedPower, units, locale)}</span></div>
+          {#if bar}
+            <div class="ed-bar" aria-hidden="true">
+              <span style:width={bar.removed} style:background="var(--series-1)"></span>
+              <span style:width={bar.stored} style:background="var(--series-3)"></span>
+              <span style:width={bar.error} style:background="var(--{c?.level === 'error' ? 'error' : c?.level === 'warn' ? 'warn' : 'ok'})"></span>
+            </div>
+          {/if}
+          <div class="row">
+            <span class="label">{t("balance.error")}</span>
+            <span class="badge {LEVEL_CLASS[c?.level ?? 'none']}" data-testid="balance-error"><span class="dot"></span><span class="num">{formatPower(balance.errorPower, units, locale)} ({formatPercent(balance.relError, locale)})</span></span>
+          </div>
+          <div class="row row--crit">
+            <span>{t("balance.timeStep")}</span>
+            {#if ts && Number.isFinite(ts.value)}
+              <span class="badge {LEVEL_CLASS[ts.level]}"><span class="dot"></span><span class="num">{t("balance.timeStepValue", { v: formatNumber(ts.value, locale, ts.value < 10 ? 1 : 0) })}</span></span>
+            {:else}<span class="num">–</span>{/if}
+          </div>
+          <div class="row row--crit">
+            <span>{t("balance.resolution")}</span>
+            {#if rs && Number.isFinite(rs.value)}
+              <span class="badge {LEVEL_CLASS[rs.level]}"><span class="dot"></span><span class="num">{t("balance.resolutionValue", { v: formatInteger(rs.value, locale) })}</span></span>
+            {:else}<span class="num">{t("balance.noBodies")}</span>{/if}
+          </div>
+        </div>
+      {/if}
+    {/if}
+  </div>
+</section>
+
+<style>
+  .graph-wrap {
+    position: relative;
+    min-height: 0;
+  }
+  .graph-empty {
+    position: absolute;
+    inset: 0;
+  }
+  .head-badge {
+    height: 20px;
+  }
+</style>

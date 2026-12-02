@@ -57,6 +57,7 @@ export const ICONS = {
   panelB: '<rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M2 10h12"/>',
   sliders:
     '<path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>',
+  area: '<rect x="2.5" y="3.5" width="11" height="9" rx=".5" stroke-dasharray="2 1.6"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
 } as const satisfies Record<string, string>;
 
 export type IconName = keyof typeof ICONS;

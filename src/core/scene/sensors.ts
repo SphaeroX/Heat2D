@@ -1,0 +1,45 @@
+// Hilfen zu Sensoren im Szenendokument (Task_09). Kern, ohne DOM.
+
+import type { SceneDocument, Sensor, SensorKind } from "./types";
+
+const NO_SENSORS: readonly Sensor[] = Object.freeze([]);
+
+/** Sensoren der Szene (leere Liste, wenn das optionale Feld fehlt). */
+export function sceneSensors(doc: Pick<SceneDocument, "sensors">): readonly Sensor[] {
+  return doc.sensors ?? NO_SENSORS;
+}
+
+/** Kennbuchstabe der Sensor-ID je Typ: T Thermometer, Q Wärmestrom, M Bereichsmittel. */
+export const SENSOR_PREFIX: Record<SensorKind, string> = { thermometer: "T", heatFlux: "Q", areaMean: "M" };
+
+/** Kleinste freie ID des Typs (T1, T2, …), eindeutig gegen Sensoren und Formen. */
+export function nextSensorId(doc: SceneDocument, kind: SensorKind): string {
+  const used = new Set([...sceneSensors(doc).map((s) => s.id), ...doc.shapes.map((s) => s.id)]);
+  let n = 1;
+  while (used.has(`${SENSOR_PREFIX[kind]}${n}`)) n++;
+  return `${SENSOR_PREFIX[kind]}${n}`;
+}
+
+/** Gemessene Größe eines Sensors (Temperatur in K oder Leistung je Meter Tiefe in W/m). */
+export function sensorQuantity(kind: SensorKind): "temperature" | "power" {
+  return kind === "heatFlux" ? "power" : "temperature";
+}
+
+/** Felder, die nur Anzeige bzw. Messung betreffen und die Rechnung nicht verändern. */
+const DISPLAY_ONLY = new Set(["name", "sensors", "depth"]);
+
+/**
+ * true, wenn sich zwei Dokumente nur in Name, Tiefe oder Sensoren unterscheiden – der Löser muss dann
+ * weder neu gerastert noch zurückgesetzt werden (die Energiebilanz läuft weiter).
+ */
+export function physicsUnchanged(a: SceneDocument, b: SceneDocument): boolean {
+  if (a === b) return true;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    if (DISPLAY_ONLY.has(k)) continue;
+    const va = (a as unknown as Record<string, unknown>)[k];
+    const vb = (b as unknown as Record<string, unknown>)[k];
+    if (va !== vb && JSON.stringify(va) !== JSON.stringify(vb)) return false;
+  }
+  return true;
+}

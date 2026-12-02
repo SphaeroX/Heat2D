@@ -62,6 +62,26 @@ export type BoundarySpec =
   /** Wärmeübergang h in W/(m²·K), Umgebungstemperatur in K */
   | { type: "robin"; h: number; Tinf: number };
 
+/** Sensortypen (Task_09); Anemometer folgt mit der Strömung (Task_15). */
+export type SensorKind = "thermometer" | "heatFlux" | "areaMean";
+
+/**
+ * Messfühler in der Szene. Sensoren beeinflussen die Rechnung nicht. Lage in m (Gebietskoordinaten).
+ * - Thermometer: Temperatur am Punkt (x, y), bilinear aus den Zellmittelpunkten interpoliert.
+ * - Wärmestrom: Leistung je Meter Tiefe durch die Linie der Länge `length` um (x, y), W/m; positiv in
+ *   Richtung der Normalen `(cos angle, sin angle)` (angle = 0: Linie senkrecht, Fluss nach +x).
+ * - Bereichsmittel: flächengewichtetes Mittel der Temperatur über das achsparallele Rechteck
+ *   `width × height` um (x, y).
+ */
+export type Sensor =
+  | { id: string; name: string; kind: "thermometer"; x: number; y: number }
+  | { id: string; name: string; kind: "heatFlux"; x: number; y: number; length: number; angle: number }
+  | { id: string; name: string; kind: "areaMean"; x: number; y: number; width: number; height: number };
+
+type WithoutIdName<T> = T extends unknown ? Omit<T, "id" | "name"> : never;
+/** Sensor-Geometrie ohne ID und Namen (je Typ). */
+export type SensorGeometry = WithoutIdName<Sensor>;
+
 export interface SceneDocument {
   name: string;
   /** Rechengebiet [0, width] × [0, height], m; y nach oben */
@@ -81,6 +101,8 @@ export interface SceneDocument {
   materials: Record<string, Material>;
   /** Zeichenreihenfolge: spätere Formen liegen oben und verdecken frühere */
   shapes: Shape[];
+  /** Sensoren in Listenreihenfolge (optional, seit Task_09; fehlt das Feld, gibt es keine) */
+  sensors?: Sensor[];
 }
 
 /** Standardtiefe des 2D-Schnitts, m. */

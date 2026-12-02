@@ -3,23 +3,41 @@ import { onMount, untrack } from "svelte";
 import { applyCommand, type Command } from "../core/scene/commands";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
+import { nextSensorId, sceneSensors } from "../core/scene/sensors";
 import { parseScene } from "../core/scene/serialize";
-import type { SceneDocument, Shape } from "../core/scene/types";
+import { type SceneDocument, type SensorKind, type Shape, sceneDepth } from "../core/scene/types";
 import { COLORMAPS } from "../render/colormap";
+import {
+  type AccuracyVerdict,
+  accuracyVerdict,
+  type BalanceSummary,
+  minCellsAcrossBodies,
+  summarizeBalance,
+} from "../sim/balance";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
-import BottomPanel from "./components/BottomPanel.svelte";
+import { sensorCsv } from "../sim/sensors/csv";
+import { SensorLog } from "../sim/sensors/log";
 import FieldView from "./components/FieldView.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
 import MaterialLibrary from "./components/MaterialLibrary.svelte";
+import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
+import SensorGraph from "./components/SensorGraph.svelte";
 import StatusBar from "./components/StatusBar.svelte";
 import TimeControls from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
-import { EditorController, type EditorHost, type Tool } from "./editor/controller";
+import { downloadText } from "./download";
+import {
+  EditorController,
+  type EditorHost,
+  isSensorTool,
+  SENSOR_TOOLS,
+  type Tool,
+} from "./editor/controller";
 import { type EditorLayout, layoutFor } from "./editor/layout";
 import type { MaterialTarget } from "./editor/materials";
 import { nextShapeId, type ShapeKind } from "./editor/shape-ops";
@@ -27,9 +45,11 @@ import { shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
 import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
 import { type GpuState, gpuMessage } from "./gpu-state";
-import { formatInteger, formatQuantity } from "./i18n/format";
+import { formatInteger, formatNumber, formatQuantity } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
-import { openSceneFile, saveSceneFile } from "./scene-file";
+import { formatPercent, formatSensorValue, type MeasureUnits } from "./measure/format";
+import { seriesColor } from "./measure/graph";
+import { openSceneFile, saveSceneFile, sceneFileName } from "./scene-file";
 import { HOT_SPOT_DELTA_T, type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
   nextThemePreference,
@@ -59,12 +79,15 @@ let {
   autoplay = true,
   /** feste Ansicht statt automatischer Breakpoints (Tests) */
   forceLayout = undefined,
+  /** Testhaken: Zugriff auf die Laufzeit (z. B. künstlicher Bilanzfehler) */
+  onRuntime = undefined,
 }: {
   nav?: NavigatorLike | undefined;
   storage?: StorageLike | null;
   initialLocale?: Locale | undefined;
   autoplay?: boolean;
   forceLayout?: EditorLayout | undefined;
+  onRuntime?: ((rt: SimRuntime | null) => void) | undefined;
 } = $props();
 
 const read = (k: string) => {
@@ -120,12 +143,14 @@ let canUndo = $state(false);
 let canRedo = $state(false);
 let fileError = $state<{ title: string; text: string } | null>(null);
 let selectedId = $state<string | null>(null);
+let selectedSensorId = $state<string | null>(null);
 let tab = $state<"object" | "scene">("scene");
 history.subscribe((d) => {
   doc = d;
   canUndo = history.canUndo;
   canRedo = history.canRedo;
   if (selectedId && !d.shapes.some((s) => s.id === selectedId)) selectedId = null;
+  if (selectedSensorId && !sceneSensors(d).some((s) => s.id === selectedSensorId)) selectedSensorId = null;
 });
 
 let gpu = $state<GpuState>({ kind: "pending" });
@@ -145,6 +170,10 @@ let stats = $state<RuntimeStats>({
   realtimeFactor: Number.NaN,
   sceneUpdates: 0,
   editLatencyMs: Number.NaN,
+  sensors: null,
+  pointerT: null,
+  sensorLagFrames: Number.NaN,
+  logRevision: 0,
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let runtime = $state.raw<SimRuntime | null>(null);
@@ -191,6 +220,8 @@ const selected = $derived(shown.shapes.find((s) => s.id === selectedId) ?? null)
 
 // Editor-Gesten
 let clipboard: Shape | null = null;
+/** leerer Verlauf, solange keine Laufzeit besteht */
+const emptyLog = new SensorLog(8);
 let tool = $state<Tool>("select");
 const KIND_NAME: Record<ShapeKind, "shape.rect" | "shape.ellipse" | "shape.polygon"> = {
   rect: "shape.rect",
@@ -229,19 +260,44 @@ const host: EditorHost = {
   selected: () => selectedId,
   select: (id) => {
     selectedId = id;
-    tab = id ? "object" : "scene";
+    if (id) selectedSensorId = null;
+    tab = id || selectedSensorId ? "object" : "scene";
   },
+  selectedSensor: () => selectedSensorId,
+  selectSensor: (id) => {
+    selectedSensorId = id;
+    if (id) {
+      selectedId = null;
+      tab = "object";
+    } else if (!selectedId) tab = "scene";
+  },
+  newSensorName: (kind, id) => `${t(SENSOR_NAME[kind])} ${id.slice(1)}`,
   newShapeDefaults: (kind) => {
     const n = history.doc.shapes.filter((s) => s.geometry.kind === kind).length + 1;
     return { name: `${t(KIND_NAME[kind])} ${n}`, material: defaultMaterial(history.doc) };
   },
 };
+const SENSOR_NAME: Record<SensorKind, "sensor.thermometer" | "sensor.heatFlux" | "sensor.areaMean"> = {
+  thermometer: "sensor.thermometer",
+  heatFlux: "sensor.heatFlux",
+  areaMean: "sensor.areaMean",
+};
 const controller = new EditorController(host);
+/** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
+let sensorKind = $state<SensorKind>("thermometer");
 controller.subscribe(() => {
   tool = controller.tool;
+  if (isSensorTool(tool)) sensorKind = tool;
 });
 function setTool(next: Tool) {
   controller.setTool(next);
+}
+/** Kürzel S: Sensor-Werkzeug; erneut S wechselt den Typ. */
+function sensorShortcut() {
+  if (isSensorTool(tool)) {
+    const i = SENSOR_TOOLS.indexOf(tool);
+    setTool(SENSOR_TOOLS[(i + 1) % SENSOR_TOOLS.length] as SensorKind);
+  } else setTool(sensorKind);
 }
 
 $effect(() => {
@@ -307,10 +363,16 @@ $effect(() => {
     stats = s;
   });
   runtime = rt;
+  untrack(() => onRuntime?.(rt));
   return () => {
     rt.destroy();
     if (runtime === rt) runtime = null;
+    untrack(() => onRuntime?.(null));
   };
+});
+$effect(() => {
+  const p = pointer;
+  runtime?.setPointer(p);
 });
 // Wichtig: Werte vor dem optionalen Aufruf lesen, sonst verfolgt Svelte die Abhängigkeit nicht.
 $effect(() => {
@@ -357,6 +419,7 @@ function loadDoc(d: SceneDocument) {
   libraryTarget = null;
   preview = null;
   selectedId = null;
+  selectedSensorId = null;
   tab = "scene";
   custom = null;
   history.reset(d);
@@ -395,7 +458,8 @@ function togglePlay() {
 
 // Bearbeiten: Löschen, Kopieren/Einfügen, Duplizieren, Verschieben per Pfeiltaste
 function deleteSelected() {
-  if (selectedId) execute({ type: "deleteShape", id: selectedId });
+  if (selectedSensorId) execute({ type: "deleteSensor", id: selectedSensorId });
+  else if (selectedId) execute({ type: "deleteShape", id: selectedId });
 }
 function copySelected(): boolean {
   const s = history.doc.shapes.find((x) => x.id === selectedId);
@@ -421,6 +485,12 @@ function paste() {
   }
 }
 function nudge(dx: number, dy: number) {
+  const sn = sceneSensors(history.doc).find((x) => x.id === selectedSensorId);
+  if (sn) {
+    const st = snapStep(view.scale);
+    execute({ type: "updateSensor", id: sn.id, changes: { x: sn.x + dx * st, y: sn.y + dy * st } });
+    return;
+  }
   const s = history.doc.shapes.find((x) => x.id === selectedId);
   if (!s) return;
   const st = snapStep(view.scale);
@@ -441,15 +511,24 @@ function onKeydown(e: KeyboardEvent) {
     return;
   }
   const el = e.target instanceof Element ? e.target : null;
-  if (el?.closest("input, textarea, select, [contenteditable=true], [role=menu], [role=listbox]")) return;
+  if (
+    el?.closest(
+      "input, textarea, select, [contenteditable=true], [role=menu], [role=listbox]:not(.ed-sensorlist)",
+    )
+  )
+    return;
   const sc = shortcutFor(e);
   if (!sc) return;
   // Leertaste/Enter auf einem fokussierten Knopf lösen den Knopf aus, nicht das Kürzel
-  if ((sc.kind === "playPause" || sc.kind === "enter") && el?.closest("button, [role=slider]")) return;
+  if ((sc.kind === "playPause" || sc.kind === "enter") && el?.closest("button, [role=slider], [role=option]"))
+    return;
   e.preventDefault();
   switch (sc.kind) {
     case "tool":
       setTool(sc.tool);
+      break;
+    case "sensor":
+      sensorShortcut();
       break;
     case "delete":
       deleteSelected();
@@ -478,7 +557,10 @@ function onKeydown(e: KeyboardEvent) {
       if (copySelected()) paste();
       break;
     case "escape":
-      if (!controller.cancel()) host.select(null);
+      if (!controller.cancel()) {
+        host.select(null);
+        host.selectSensor?.(null);
+      }
       break;
     case "enter":
       controller.finishPolygon();
@@ -539,6 +621,91 @@ const editEntries = $derived<(MenuEntry | "sep")[]>([
     testid: "edit-delete",
   },
 ]);
+// Messwerte (Task_09): Sensorwerte, Energiebilanz, Genauigkeitsampel
+const sensors = $derived(sceneSensors(shown));
+const measureUnits = $derived<MeasureUnits>({ ...units, depth: sceneDepth(shown) });
+const sensorValues = $derived.by(() => {
+  const m = new Map<string, number>();
+  const r = stats.sensors;
+  if (r) {
+    r.ids.forEach((id, k) => {
+      m.set(id, r.values[k] as number);
+    });
+  }
+  return m;
+});
+const sensorText = $derived(
+  new Map(
+    sensors.map((s) => [
+      s.id,
+      formatSensorValue(s.kind, sensorValues.get(s.id) ?? Number.NaN, measureUnits, locale),
+    ]),
+  ),
+);
+const selectedSensor = $derived(sensors.find((s) => s.id === selectedSensorId) ?? null);
+/** letzte gültige Bilanz; nach dem Zurücksetzen (Szenenänderung) bleibt sie stehen, bis eine neue vorliegt */
+let balance = $state.raw<BalanceSummary | null>(null);
+$effect(() => {
+  const e = stats.energy;
+  if (e && e.time > 0) balance = summarizeBalance(e);
+});
+const verdict = $derived<AccuracyVerdict>(
+  accuracyVerdict({
+    balance: stats.plan ? balance : null,
+    dtRatio: stats.plan ? stats.plan.dt / stats.plan.dtPos : null,
+    minCells: minCellsAcrossBodies(shown),
+  }),
+);
+const accuracyDetail = $derived(
+  verdict.checks
+    .filter((c) => Number.isFinite(c.value))
+    .map((c) =>
+      c.key === "balance"
+        ? t("accuracy.reason.balance", { v: formatPercent(c.value, locale) })
+        : c.key === "timeStep"
+          ? t("accuracy.reason.timeStep", { v: formatInteger(c.value, locale) })
+          : t("accuracy.reason.resolution", { v: formatInteger(c.value, locale) }),
+    )
+    .join(" · "),
+);
+/** Warn-Toast: erscheint beim Wechsel auf prüfen/unzuverlässig, bis er geschlossen wird */
+let toastDismissed = $state(false);
+$effect(() => {
+  if (verdict.level === "ok" || verdict.level === "none") toastDismissed = false;
+});
+const accuracyToast = $derived(
+  (verdict.level === "warn" || verdict.level === "error") && !toastDismissed
+    ? {
+        level: verdict.level,
+        reasons: verdict.checks
+          .filter((c) => c.level === "warn" || c.level === "error")
+          .map((c) =>
+            c.key === "balance"
+              ? t("accuracy.reason.balance", { v: formatPercent(c.value, locale) })
+              : c.key === "timeStep"
+                ? t("accuracy.reason.timeStep", { v: formatInteger(c.value, locale) })
+                : t("accuracy.reason.resolution", { v: formatNumber(c.value, locale, 1) }),
+          )
+          .join(" · "),
+      }
+    : null,
+);
+function exportCsv() {
+  const rt = runtime;
+  if (!rt) return;
+  const csv = sensorCsv(rt.log, sensors, measureUnits);
+  downloadText(sceneFileName(shown).replace(/\.heat2d\.json$/, "-sensoren.csv"), csv, "text/csv");
+}
+function addSensorFromPanel() {
+  setTool(sensorKind);
+}
+function selectSensorFromList(id: string) {
+  host.selectSensor?.(id);
+  if (tablet) {
+    panel = "props";
+    sheetTab = "object";
+  }
+}
 const zoomText = $derived(`${formatInteger(zoomPercent(view, fit), locale)} %`);
 const legendH = $derived(Math.max(120, 0.9 * fit.scale * shown.domain.height));
 function openProps(id: string | null) {
@@ -559,6 +726,7 @@ function openProps(id: string | null) {
   data-layout={layout}
   data-scene-updates={stats.sceneUpdates}
   data-edit-ms={Number.isFinite(stats.editLatencyMs) ? stats.editLatencyMs.toFixed(1) : undefined}
+  data-sensor-lag={Number.isFinite(stats.sensorLagFrames) ? stats.sensorLagFrames : undefined}
   lang={locale}
   bind:this={edRoot}
 >
@@ -584,6 +752,8 @@ function openProps(id: string | null) {
     onRedo={() => history.redo()}
     {fileEntries}
     {editEntries}
+    accuracy={verdict}
+    {accuracyDetail}
   />
   {#if layout === "tablet-p"}
     <div class="ed-time">
@@ -602,7 +772,7 @@ function openProps(id: string | null) {
       <button class="btn" type="button" disabled><Icon name="steady" />{t("time.steady")}</button>
     </div>
   {:else}
-    <ToolBar {t} {tool} onTool={setTool} />
+    <ToolBar {t} {tool} onTool={setTool} {sensorKind} />
   {/if}
   <section class="ed-canvas">
     {#if !tablet}
@@ -649,6 +819,20 @@ function openProps(id: string | null) {
           </button>
         </div>
       {/if}
+      {#if accuracyToast && !fileError}
+        <div class="ed-toasts">
+          <div class="toast {accuracyToast.level === 'error' ? 'toast--error' : 'toast--warn'}" role="status" data-testid="accuracy-toast">
+            <span><Icon name={accuracyToast.level === "error" ? "error" : "warn"} /></span>
+            <div class="t-body">
+              <span class="t-title">{accuracyToast.level === "error" ? t("accuracy.toastUnreliable") : t("accuracy.toastCheck")}</span>
+              <span class="t-text">{accuracyToast.reasons}</span>
+            </div>
+            <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (toastDismissed = true)}>
+              <Icon name="close" />
+            </button>
+          </div>
+        </div>
+      {/if}
       {#if message}
         <div class="ed-hint" role="alert" data-testid="gpu-message">
           <h3>{t(message[0])}</h3>
@@ -667,6 +851,8 @@ function openProps(id: string | null) {
           onResize={(w, h) => (viewport = { w, h })}
           onPointer={(p) => (pointer = p)}
           onDoubleTap={openProps}
+          selectedSensor={selectedSensorId}
+          {sensorText}
         />
         {#if layout === "tablet-p"}
           <div class="legend legend--h ed-legend-h">
@@ -725,8 +911,26 @@ function openProps(id: string | null) {
       {units}
       onUnits={setUnits}
       onOpenLibrary={(target) => (libraryTarget = target)}
+      {selectedSensor}
+      sensorValue={selectedSensor ? (sensorText.get(selectedSensor.id) ?? "–") : "–"}
     />
-    <BottomPanel {t} collapsible={layout === "compact"} bind:collapsed={bottomCollapsed} />
+    <MeasurePanel
+      {t}
+      {locale}
+      {sensors}
+      values={sensorValues}
+      log={runtime?.log ?? emptyLog}
+      revision={stats.logRevision}
+      units={measureUnits}
+      {balance}
+      {verdict}
+      selectedSensor={selectedSensorId}
+      onSelectSensor={selectSensorFromList}
+      onAddSensor={addSensorFromPanel}
+      onExportCsv={exportCsv}
+      collapsible={layout === "compact"}
+      bind:collapsed={bottomCollapsed}
+    />
     <StatusBar
       {t}
       {locale}
@@ -739,6 +943,7 @@ function openProps(id: string | null) {
       realtimeFactor={stats.realtimeFactor}
       stepCount={stats.stepCount}
       {pointer}
+      pointerT={stats.pointerT !== null ? formatSensorValue("thermometer", stats.pointerT, measureUnits, locale) : ""}
     />
   {:else}
     {#if layout === "tablet-l"}
@@ -754,7 +959,29 @@ function openProps(id: string | null) {
         </button>
       </nav>
       <footer class="ed-strip">
-        <div class="meta"><span>{t("bottom.sensors")}</span><b>{t("bottom.sensorsEmpty")}</b></div>
+        {#if sensors.length === 0}
+          <div class="meta"><span>{t("bottom.sensors")}</span><b>{t("bottom.sensorsEmpty")}</b></div>
+        {:else}
+          <div class="graph"><SensorGraph {t} {locale} log={runtime?.log ?? emptyLog} revision={stats.logRevision} {sensors} units={measureUnits} spark /></div>
+          {#each [sensors.slice(0, 2), sensors.slice(2, 4)].filter((g) => g.length > 0) as group}
+            <div class="meta">
+              {#each group as s (s.id)}
+                {@const i = sensors.indexOf(s)}
+                <span><i class="swatch strip-swatch" style:background="var(--series-{seriesColor(i)})"></i> {s.id} <b>{sensorText.get(s.id)}</b></span>
+              {/each}
+            </div>
+          {/each}
+        {/if}
+        <div class="meta">
+          <span>{t("balance.error")}</span>
+          {#if balance && Number.isFinite(balance.relError)}
+            {@const lv = verdict.checks[0]?.level ?? "none"}
+            <span class="badge {lv === 'ok' ? 'badge--ok' : lv === 'warn' ? 'badge--warn' : lv === 'error' ? 'badge--error' : ''}"><span class="dot"></span><span class="num">{formatPercent(balance.relError, locale)}</span></span>
+          {:else}<b>–</b>{/if}
+        </div>
+        <button class="icon-btn" type="button" aria-label={t("panel.readings")} title={t("panel.readings")} onclick={() => (panel = panel === "readings" ? null : "readings")}>
+          <Icon name="chevUp" />
+        </button>
         <span class="ed-spacer"></span>
         <div class="meta strip-right">
           <span><span class="badge status-badge {gpu.kind === 'ok' ? (gpu.summary.isFallback ? 'badge--warn' : 'badge--ok') : ''}"><span class="dot"></span>GPU</span></span>
@@ -763,7 +990,7 @@ function openProps(id: string | null) {
       </footer>
     {:else}
       <nav class="ed-dock" aria-label={t("toolbar.label")}>
-        <ToolBar {t} {tool} onTool={setTool} horizontal />
+        <ToolBar {t} {tool} onTool={setTool} horizontal {sensorKind} />
         <span class="ed-spacer"></span>
         <button class="ed-railbtn" type="button" aria-pressed={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")}>
           <Icon name="sliders" /><span>{t("panel.view")}</span>
@@ -833,9 +1060,25 @@ function openProps(id: string | null) {
               {units}
               onUnits={setUnits}
               onOpenLibrary={(target) => (libraryTarget = target)}
+              {selectedSensor}
+              sensorValue={selectedSensor ? (sensorText.get(selectedSensor.id) ?? "–") : "–"}
             />
           {:else}
-            <BottomPanel {t} />
+            <MeasurePanel
+              {t}
+              {locale}
+              {sensors}
+              values={sensorValues}
+              log={runtime?.log ?? emptyLog}
+              revision={stats.logRevision}
+              units={measureUnits}
+              {balance}
+              {verdict}
+              selectedSensor={selectedSensorId}
+              onSelectSensor={selectSensorFromList}
+              onAddSensor={addSensorFromPanel}
+              onExportCsv={exportCsv}
+            />
           {/if}
         </div>
       </div>
@@ -893,5 +1136,8 @@ function openProps(id: string | null) {
   }
   .strip-right {
     text-align: right;
+  }
+  .strip-swatch {
+    display: inline-block;
   }
 </style>

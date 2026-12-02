@@ -1,0 +1,173 @@
+// Energiebilanz-Anzeige und Genauigkeitsampel (Task_09). Kein DOM. Schwellen und Begründung:
+// docs/design.md, Abschnitt „Sensoren, Graph und Energiebilanz (Task_09)“.
+//
+// Bilanzfenster: seit dem letzten Zurücksetzen der Löserbilanz (Reset, Laden, jede Szenenänderung, die
+// das Problem ändert). Alle Größen je Meter Tiefe (J/m bzw. W/m).
+
+import { shapeBounds } from "../core/scene/geometry";
+import type { SceneDocument } from "../core/scene/types";
+import type { EnergyReport } from "./solver";
+
+export interface BalanceSummary {
+  /** Länge des Bilanzfensters (simulierte Zeit), s */
+  window: number;
+  /** Summe aller zuführenden Terme (Quellen, Ränder, feste Körper mit Zufluss), J/m */
+  supplied: number;
+  /** Summe aller abführenden Terme, J/m (positiv) */
+  removed: number;
+  /** Änderung der gespeicherten Energie, J/m */
+  storedChange: number;
+  /** ΔE − Σ Zufuhr, J/m (ideal 0) */
+  imbalance: number;
+  /** mittlere Leistungen über das Fenster, W/m */
+  suppliedPower: number;
+  removedPower: number;
+  storedPower: number;
+  errorPower: number;
+  /** Umsatz = größere Seite von Zu- und Abfluss (Speicher eingerechnet), J/m */
+  turnover: number;
+  /** |Rest| / Umsatz; Umsatz = größere Seite von Zu- und Abfluss (Speicher eingerechnet); NaN ohne Umsatz */
+  relError: number;
+  /** Messgrenze (f32-Auflösung von E und E₀) relativ zum Umsatz */
+  floor: number;
+}
+
+/** Relative Auflösung einer f32-Paarsummen-Reduktion der gespeicherten Energie (Aufarbeitung Task_05, 4.3). */
+export const STORED_ENERGY_RESOLUTION = 1e-6;
+
+export function summarizeBalance(r: EnergyReport): BalanceSummary {
+  const s = r.supplied;
+  const terms = [s.west, s.east, s.south, s.north, s.source, s.fixed];
+  let supplied = 0;
+  let removed = 0;
+  for (const v of terms) {
+    if (v > 0) supplied += v;
+    else removed -= v;
+  }
+  const dE = r.storedChange;
+  const inflow = supplied + Math.max(0, -dE);
+  const outflow = removed + Math.max(0, dE);
+  const turnover = Math.max(inflow, outflow);
+  const e0 = r.stored - dE;
+  const sigma = STORED_ENERGY_RESOLUTION * (Math.abs(r.stored) + Math.abs(e0));
+  const w = r.time > 0 ? r.time : Number.NaN;
+  return {
+    window: r.time,
+    supplied,
+    removed,
+    storedChange: dE,
+    imbalance: r.imbalance,
+    suppliedPower: supplied / w,
+    removedPower: removed / w,
+    storedPower: dE / w,
+    errorPower: r.imbalance / w,
+    turnover,
+    relError: turnover > 0 ? Math.abs(r.imbalance) / turnover : Number.NaN,
+    floor: turnover > 0 ? sigma / turnover : Number.NaN,
+  };
+}
+
+export type AccuracyLevel = "ok" | "warn" | "error" | "none";
+
+/**
+ * Schwellen der Ampel (festgelegt in Task_09):
+ * - Bilanzfehler: das Schema ist konservativ, gemessen werden ≈ 1e-7 (Aufarbeitung Task_05, 8). Ein Rest
+ *   ab 1e-4 zeigt einen Fehler in Löser/Rasterung oder f32-Drift → prüfen; ab 1e-2 unzuverlässig.
+ * - Zeitschritt τ/Δt_pos: RKL2 ist für jedes τ stabil, die Genauigkeit schneller Vorgänge sinkt aber mit
+ *   der Stufenzahl s ≈ 2·√(τ/Δt_pos) (Aufarbeitung Task_05, 7: „s > ~100“). Gut bis 100 (s ≈ 20),
+ *   prüfen bis 2500 (s ≈ 100), darüber unzuverlässig.
+ * - Auflösung: kleinste Körperausdehnung in Zellen. Ab 10 Zellen Flächenfehler < 0,05 %, bei 1×1 Zellen
+ *   bis 5 % (Aufarbeitung Task_06, 6) → gut ab 10, prüfen ab 2, darunter unzuverlässig.
+ */
+export const ACCURACY_THRESHOLDS = {
+  balance: { ok: 1e-4, warn: 1e-2 },
+  timeStep: { ok: 100, warn: 2500 },
+  resolution: { ok: 10, warn: 2 },
+} as const;
+
+export interface AccuracyCheck {
+  key: "balance" | "timeStep" | "resolution";
+  level: AccuracyLevel;
+  /** bewerteter Wert (Bilanz: relativer Fehler nach Abzug der Messgrenze) */
+  value: number;
+}
+
+export interface AccuracyVerdict {
+  level: AccuracyLevel;
+  checks: AccuracyCheck[];
+}
+
+export interface AccuracyInputs {
+  balance: BalanceSummary | null;
+  /** τ/Δt_pos des aktuellen Schritts (null ohne Plan) */
+  dtRatio: number | null;
+  /** kleinste Körperausdehnung in Zellen (null ohne Körper) */
+  minCells: number | null;
+}
+
+const RANK: Record<AccuracyLevel, number> = { none: 0, ok: 1, warn: 2, error: 3 };
+
+export function accuracyVerdict(inp: AccuracyInputs): AccuracyVerdict {
+  const T = ACCURACY_THRESHOLDS;
+  const checks: AccuracyCheck[] = [];
+  const b = inp.balance;
+  if (b && Number.isFinite(b.relError)) {
+    const eff = Math.max(0, b.relError - (Number.isFinite(b.floor) ? b.floor : 0));
+    checks.push({
+      key: "balance",
+      value: eff,
+      level: eff < T.balance.ok ? "ok" : eff < T.balance.warn ? "warn" : "error",
+    });
+  } else {
+    checks.push({ key: "balance", value: Number.NaN, level: "none" });
+  }
+  if (inp.dtRatio !== null && Number.isFinite(inp.dtRatio)) {
+    const r = inp.dtRatio;
+    checks.push({
+      key: "timeStep",
+      value: r,
+      level: r <= T.timeStep.ok ? "ok" : r <= T.timeStep.warn ? "warn" : "error",
+    });
+  } else {
+    checks.push({ key: "timeStep", value: Number.NaN, level: "none" });
+  }
+  if (inp.minCells !== null && Number.isFinite(inp.minCells)) {
+    const c = inp.minCells;
+    checks.push({
+      key: "resolution",
+      value: c,
+      level: c >= T.resolution.ok ? "ok" : c >= T.resolution.warn ? "warn" : "error",
+    });
+  } else {
+    checks.push({ key: "resolution", value: Number.NaN, level: "ok" });
+  }
+  let worst: AccuracyLevel = "none";
+  for (const c of checks) if (RANK[c.level] > RANK[worst]) worst = c.level;
+  // ohne Bilanz keine Gesamtaussage „gut“ (nur Warnungen anderer Kriterien werden schon gezeigt)
+  const balanceKnown = checks[0]?.level !== "none";
+  const level: AccuracyLevel = !balanceKnown && RANK[worst] <= RANK.ok ? "none" : worst;
+  return { level, checks };
+}
+
+/** Kleinste Ausdehnung aller Körper (lokale Maße, d. h. ohne Drehung) in Zellen der gröberen Richtung. */
+export function minCellsAcrossBodies(doc: SceneDocument): number | null {
+  if (doc.shapes.length === 0) return null;
+  const h = Math.max(doc.domain.width / doc.grid.nx, doc.domain.height / doc.grid.ny);
+  let min = Number.POSITIVE_INFINITY;
+  for (const s of doc.shapes) {
+    const g = s.geometry;
+    let ext: number;
+    if (g.kind === "polygon") {
+      const xs = g.points.map((p) => p[0]);
+      const ys = g.points.map((p) => p[1]);
+      ext = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    } else {
+      ext = Math.min(g.width, g.height);
+    }
+    // Formen ganz außerhalb des Gebiets spielen keine Rolle
+    const b = shapeBounds(s);
+    if (b.x1 <= 0 || b.y1 <= 0 || b.x0 >= doc.domain.width || b.y0 >= doc.domain.height) continue;
+    min = Math.min(min, ext);
+  }
+  return Number.isFinite(min) ? min / h : null;
+}

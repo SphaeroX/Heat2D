@@ -18,6 +18,8 @@ Auf Geräten ohne WebGPU läuft die Wärmeleitung mit dem f64-Referenzlöser in 
 - **Aus der GPU-Leitung (Task_05):** Die gemeinsame Löserschnittstelle steht: `HeatSolver` (`src/sim/solver.ts`) mit der f64-Implementierung `RefHeatSolver` (`src/sim/ref-solver.ts`, explizit + RKL2 + exakte Bilanz je Term). Der Worker-Wrapper kapselt `RefHeatSolver`; `readTemperature`/`readEnergy` sind bereits asynchron. Für 128² im Worker RKL2 mit moderatem s nutzen (s Operator-Auswertungen je Schritt, `stepRkl2Balanced` wertet zusätzlich je Stufe `powerTerms` aus – für Geschwindigkeit eine Variante ohne Bilanz je Stufe vorsehen).
 
 - **Aus dem Szenenmodell (Task_06):** Die CPU-Rasterung existiert schon als f64-Referenz (`rasterizeCpu`/`rasterizeScene` in `src/sim/raster/raster-cpu.ts`, Backend `CpuRasterBackend` für den `SceneCompiler`) – im Worker einfach `new SceneCompiler(new CpuRasterBackend())` verwenden; sie ist DOM-/GPU-frei. Kosten in JS etwa S² = 16 Teilzellen × Formen je Zelle; für 128² unkritisch.
+- **Aus Task_09 (Sensoren/Bilanz):** f64-Sensorauswertung `evaluateSensorsCpu` (`src/sim/sensors/program.ts`) ist die Referenz der GPU-Auswertung und direkt für den CPU-Modus nutzbar (gleiches `compileSensors`-Programm); `SensorLog`, `sensorCsv`, `summarizeBalance`/`accuracyVerdict` sind DOM-frei. `SimRuntime` wertet Sensoren je Bild über `GpuSensorProbe` aus – der CPU-Pfad braucht eine gleichwertige Quelle (Werte je Bild aus dem Worker). Toleranz GPU ↔ f64 der Sensoren: Thermometer ≈ 2·10⁻⁶ K, Wärmestrom ≤ 3·10⁻⁵ relativ (`tests/browser/sim/gpu/sensors.test.ts`).
+
 ## Umfang
 
 **Gehört dazu:**

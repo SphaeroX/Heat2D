@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { AccuracyVerdict } from "../../sim/balance";
 import type { EditorLayout } from "../editor/layout";
 import type { Locale, Translate } from "../i18n/translate";
 import type { Theme } from "../theme/theme";
@@ -29,6 +30,8 @@ let {
   onRedo = () => {},
   fileEntries = [],
   editEntries = [],
+  accuracy = { level: "none", checks: [] },
+  accuracyDetail = "",
 }: {
   t: Translate;
   locale: Locale;
@@ -51,7 +54,19 @@ let {
   onRedo?: () => void;
   fileEntries?: readonly (MenuEntry | "sep")[];
   editEntries?: readonly (MenuEntry | "sep")[];
+  /** Genauigkeitsampel (Task_09) und Begründung als Tooltip */
+  accuracy?: AccuracyVerdict;
+  accuracyDetail?: string;
 } = $props();
+
+const ACC = $derived(
+  {
+    ok: { cls: "badge--ok", text: t("accuracy.good") },
+    warn: { cls: "badge--warn", text: t("accuracy.check") },
+    error: { cls: "badge--error", text: t("accuracy.unreliable") },
+    none: { cls: "", text: "–" },
+  }[accuracy.level],
+);
 
 const tablet = $derived(layout === "tablet-l" || layout === "tablet-p");
 const moreEntries = $derived<MenuEntry[]>([
@@ -118,7 +133,9 @@ const moreEntries = $derived<MenuEntry[]>([
     <button type="button" aria-pressed="true" disabled>{t("mode.interactive")}</button>
     <button type="button" aria-pressed="false" disabled>{t("mode.accurate")}</button>
   </div>
-  <span class="badge"><span class="dot"></span>{t("accuracy.label")} <span class="b-state">–</span></span>
+  <span class="badge {ACC.cls}" data-testid="accuracy" data-level={accuracy.level} title={accuracyDetail || undefined}>
+    <span class="dot"></span>{t("accuracy.label")} <span class="b-state">{ACC.text}</span>
+  </span>
   <div class="sep-v"></div>
   {#if tablet}
     <MenuButton entries={moreEntries} label={t("menu.more")} btnClass="icon-btn" align="right" testid="more-menu">

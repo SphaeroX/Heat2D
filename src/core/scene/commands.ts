@@ -2,7 +2,18 @@
 // der Kommando-API in Task_18); `applyCommand` liefert das neue Dokument und das inverse Kommando.
 // Der Simulationszustand gehört nicht dazu ("Reset auf t = 0" ist eine eigene Aktion der Laufzeit).
 
-import type { BoundarySpec, Geometry, Material, Role, SceneDocument, Shape, Side, Transform } from "./types";
+import { sceneSensors } from "./sensors";
+import type {
+  BoundarySpec,
+  Geometry,
+  Material,
+  Role,
+  SceneDocument,
+  Sensor,
+  Shape,
+  Side,
+  Transform,
+} from "./types";
 import { decodeScene, SceneValidationError } from "./validate";
 
 export interface ShapeChanges {
@@ -25,6 +36,17 @@ export interface SceneChanges {
   boundary?: Partial<Record<Side, BoundarySpec>>;
 }
 
+/** Änderbare Felder eines Sensors (nur die zum Typ passenden; das Ergebnis wird streng geprüft). */
+export interface SensorChanges {
+  name?: string;
+  x?: number;
+  y?: number;
+  length?: number;
+  angle?: number;
+  width?: number;
+  height?: number;
+}
+
 export type Command =
   /** Form einfügen (Standard: oben, d. h. am Ende der Liste) */
   | { type: "addShape"; shape: Shape; index?: number }
@@ -36,6 +58,10 @@ export type Command =
   | { type: "updateScene"; changes: SceneChanges }
   /** Material anlegen/ersetzen; `null` löscht ein unbenutztes Material */
   | { type: "setMaterial"; id: string; material: Material | null }
+  /** Sensor einfügen (Standard: am Ende der Liste) */
+  | { type: "addSensor"; sensor: Sensor; index?: number }
+  | { type: "deleteSensor"; id: string }
+  | { type: "updateSensor"; id: string; changes: SensorChanges }
   /** mehrere Kommandos als ein Schritt der Historie (z. B. Ziehen mit mehreren Formen) */
   | { type: "batch"; commands: Command[] };
 
@@ -197,6 +223,46 @@ function applyRaw(doc: SceneDocument, cmd: Command): CommandResult {
         doc: { ...doc, materials },
         inverse: { type: "setMaterial", id: cmd.id, material: old ?? null },
       };
+    }
+    case "addSensor": {
+      const list = sceneSensors(doc);
+      const index = cmd.index ?? list.length;
+      if (!Number.isInteger(index) || index < 0 || index > list.length) {
+        throw new CommandError(`Einfügeposition ${index} liegt außerhalb 0…${list.length}`);
+      }
+      if (list.some((s) => s.id === cmd.sensor.id) || doc.shapes.some((s) => s.id === cmd.sensor.id)) {
+        throw new CommandError(`ID „${cmd.sensor.id}“ ist bereits vergeben (doppelt)`);
+      }
+      const sensors = list.slice();
+      sensors.splice(index, 0, structuredClone(cmd.sensor));
+      return { doc: { ...doc, sensors }, inverse: { type: "deleteSensor", id: cmd.sensor.id } };
+    }
+    case "deleteSensor": {
+      const list = sceneSensors(doc);
+      const i = list.findIndex((s) => s.id === cmd.id);
+      if (i < 0) throw new CommandError(`Sensor „${cmd.id}“ gibt es nicht`);
+      const sensors = list.slice();
+      const [removed] = sensors.splice(i, 1);
+      return {
+        doc: { ...doc, sensors },
+        inverse: { type: "addSensor", sensor: removed as Sensor, index: i },
+      };
+    }
+    case "updateSensor": {
+      const list = sceneSensors(doc);
+      const i = list.findIndex((s) => s.id === cmd.id);
+      if (i < 0) throw new CommandError(`Sensor „${cmd.id}“ gibt es nicht`);
+      const old = list[i] as Sensor;
+      const back: SensorChanges = {};
+      const next = { ...old } as Record<string, unknown>;
+      for (const [key, value] of Object.entries(cmd.changes) as [keyof SensorChanges, unknown][]) {
+        if (value === undefined) continue;
+        (back as Record<string, unknown>)[key] = (old as unknown as Record<string, unknown>)[key];
+        next[key] = value;
+      }
+      const sensors = list.slice();
+      sensors[i] = next as unknown as Sensor;
+      return { doc: { ...doc, sensors }, inverse: { type: "updateSensor", id: cmd.id, changes: back } };
     }
     case "batch": {
       let cur = doc;

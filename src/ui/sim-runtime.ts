@@ -1,10 +1,15 @@
+import { physicsUnchanged, sceneSensors } from "../core/scene/sensors";
 import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
+import { summarizeBalance } from "../sim/balance";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { GpuHeatSolver } from "../sim/gpu/heat-solver";
+import { GpuSensorProbe, type SensorTicket } from "../sim/gpu/sensor-probe";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SceneCompiler } from "../sim/raster/compiler";
 import { GpuRasterizer } from "../sim/raster/raster-gpu";
+import { SensorLog } from "../sim/sensors/log";
+import { compileSensors, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, StepPlan } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
 
@@ -30,6 +35,21 @@ export interface RuntimeStats {
   sceneUpdates: number;
   /** Dauer der letzten Szenenübernahme (setScene → Löser aktualisiert), ms; NaN vor der ersten */
   editLatencyMs: number;
+  /** letzte Sensorwerte der Szene (Reihenfolge wie `doc.sensors`; K bzw. W/m) */
+  sensors: SensorReading | null;
+  /** Temperatur unter dem Zeiger, K (null ohne Zeiger bzw. Wert) */
+  pointerT: number | null;
+  /** größte Verzögerung Auswertung → Anzeige im letzten Statistikintervall, Bilder (NaN ohne Messung) */
+  sensorLagFrames: number;
+  /** wird bei jeder neuen Zeile im Sensorverlauf erhöht (Anstoß zum Neuzeichnen des Graphen) */
+  logRevision: number;
+}
+
+export interface SensorReading {
+  /** simulierte Zeit der Auswertung, s */
+  time: number;
+  ids: readonly string[];
+  values: Float64Array;
 }
 
 /** Anzeigebereich T_ref … T_ref + ΔT in K (feste Legende bis Task_10). */
@@ -84,6 +104,17 @@ export class SimRuntime {
   private updates = 0;
   private latency = Number.NaN;
   private readonly unsub: (() => void)[] = [];
+  private probe: GpuSensorProbe | null = null;
+  private probeKey = "";
+  private pointer: [number, number] | null = null;
+  private frameNo = 0;
+  private lagMax = Number.NaN;
+  private lagShown = Number.NaN;
+  private reading: SensorReading | null = null;
+  private pointerT: number | null = null;
+  private logRev = 0;
+  /** Sensorverlauf der Szene (simulierte Zeit; beginnt nach Reset/Laden neu) */
+  readonly log = new SensorLog(4096);
 
   constructor(
     ctx: GpuContext,
@@ -114,6 +145,8 @@ export class SimRuntime {
     this.renderer.setRange(0, HOT_SPOT_DELTA_T);
     this.rasterizer = new GpuRasterizer(device);
     this.compiler = new SceneCompiler(this.rasterizer);
+    this.probe = new GpuSensorProbe(device);
+    this.probeKey = "";
     this.busy = false;
     this.dirty = true;
     this.applied = null;
@@ -131,6 +164,15 @@ export class SimRuntime {
     try {
       while (this.compiler && this.applied !== this.scene) {
         const doc = this.scene;
+        if (this.applied && this.solver && physicsUnchanged(this.applied, doc)) {
+          // nur Sensoren/Name/Tiefe geändert (oder inhaltsgleich): Löser und Bilanz bleiben unberührt,
+          // keine Übernahme im Sinne der Latenzmessung
+          this.applied = doc;
+          this.requestedAt = Number.NaN;
+          this.updateProbe();
+          this.emit();
+          continue;
+        }
         const ok = await this.applyScene(doc);
         if (!ok) break;
       }
@@ -183,6 +225,7 @@ export class SimRuntime {
     this.T0 = r.T0;
     this.heaters = r.heaters;
     this.dirty = true;
+    this.updateProbe();
     this.updates++;
     if (Number.isFinite(this.requestedAt)) this.latency = performance.now() - this.requestedAt;
     this.requestedAt = Number.NaN;
@@ -213,6 +256,69 @@ export class SimRuntime {
     void this.pump();
   }
 
+  /** Sensorprogramm (Szenensensoren + Fühler unter dem Zeiger) an Gitter und Szene anpassen. */
+  private updateProbe(): void {
+    const probe = this.probe;
+    const solver = this.solver;
+    const doc = this.applied;
+    if (!probe || !solver || !doc) return;
+    const sensors = sceneSensors(doc);
+    const p = this.pointer;
+    // Zeiger-Fühler immer als letzter Eintrag; ohne Zeiger außerhalb des Gebiets (→ kein Wert)
+    const specs: SensorSpec[] = [...sensors, { kind: "areaMean", x: -1e9, y: -1e9, width: 1, height: 1 }];
+    if (p) specs[specs.length - 1] = { kind: "thermometer", x: p[0], y: p[1] };
+    const key = `${JSON.stringify(specs)}|${solver.nx}x${solver.ny}`;
+    if (key === this.probeKey) return;
+    this.probeKey = key;
+    probe.setProgram(compileSensors(specs, solver.grid));
+    const ids = sensors.map((s) => s.id);
+    if (ids.join() !== this.log.columns.join()) this.log.setColumns(ids);
+    this.dirty = true;
+  }
+
+  /** Weltposition (m) für „T unter dem Zeiger“ (null = kein Zeiger über dem Feld). */
+  setPointer(p: [number, number] | null): void {
+    const q = this.pointer;
+    if (p === q || (p && q && p[0] === q[0] && p[1] === q[1])) return;
+    this.pointer = p;
+    if (!p) this.pointerT = null;
+    this.updateProbe();
+  }
+
+  /**
+   * Nur für Tests der Ampel: künstlicher Bilanzfehler vom Anteil `rel` des bisherigen Umsatz
+   * (GpuHeatSolver.injectBalanceErrorForTest). @returns false, solange keine Bilanz vorliegt
+   */
+  injectBalanceErrorForTest(rel: number): boolean {
+    const e = this.solver?.latestEnergy();
+    if (!this.solver || !e) return false;
+    const b = summarizeBalance(e);
+    if (!(b.turnover > 0)) return false;
+    this.solver.injectBalanceErrorForTest(rel * b.turnover);
+    this.emit();
+    return true;
+  }
+
+  private collect(ticket: SensorTicket, time: number, frame: number, doc: SceneDocument): void {
+    const probe = this.probe;
+    probe?.collect(ticket).then((vals) => {
+      if (!vals || probe !== this.probe || doc !== this.applied) return;
+      const ids = sceneSensors(doc).map((s) => s.id);
+      const values = vals.slice(0, ids.length);
+      const pt = vals[ids.length] as number;
+      this.pointerT = this.pointer && Number.isFinite(pt) ? pt : null;
+      const lag = this.frameNo - frame;
+      this.lagMax = Number.isFinite(this.lagMax) ? Math.max(this.lagMax, lag) : lag;
+      if (!Number.isFinite(this.lagShown)) this.lagShown = lag;
+      this.reading = { time, ids, values };
+      if (ids.length > 0) {
+        this.log.push(time, values);
+        this.logRev++;
+      }
+      this.emit();
+    });
+  }
+
   private releaseGpu(): void {
     this.generation++;
     this.solver = null;
@@ -220,6 +326,7 @@ export class SimRuntime {
     this.canvasCtx = null;
     this.compiler = null;
     this.rasterizer = null;
+    this.probe = null;
   }
 
   private resetWindow(): void {
@@ -250,11 +357,16 @@ export class SimRuntime {
       realtimeFactor: this.rtf,
       sceneUpdates: this.updates,
       editLatencyMs: this.latency,
+      sensors: this.reading,
+      pointerT: this.pointerT,
+      sensorLagFrames: this.lagShown,
+      logRevision: this.logRev,
     });
   }
 
   private frame = (): void => {
     this.raf = requestAnimationFrame(this.frame);
+    this.frameNo++;
     const solver = this.solver;
     const renderer = this.renderer;
     const cc = this.canvasCtx;
@@ -265,8 +377,12 @@ export class SimRuntime {
     const enc = device.createCommandEncoder({ label: "frame" });
     solver.encodeSteps(enc, steps);
     renderer.encode(enc, cc.getCurrentTexture().createView());
+    // Sensoren im selben Auftrag auswerten (Zustand nach den Schritten), asynchron lesen
+    const doc = this.applied;
+    const ticket = doc ? (this.probe?.encode(enc, solver.sensorSource()) ?? null) : null;
     const t0 = performance.now();
     device.queue.submit([enc.finish()]);
+    if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
     this.dirty = false;
     this.busy = true;
     device.queue.onSubmittedWorkDone().then(() => {
@@ -282,6 +398,8 @@ export class SimRuntime {
         this.winSteps = 0;
         this.winStart = now;
         this.winSim = this.simTime;
+        if (Number.isFinite(this.lagMax)) this.lagShown = this.lagMax;
+        this.lagMax = Number.NaN;
         // Energiediagnose asynchron (Ring aus Staging-Buffern; bei vollem Ring übersprungen)
         solver.requestDiagnostics()?.then(() => this.emit());
       }
@@ -320,6 +438,7 @@ export class SimRuntime {
   }
 
   private disposeGpu(): void {
+    this.probe?.destroy();
     this.solver?.destroy();
     this.renderer?.destroy();
     this.rasterizer?.destroy();

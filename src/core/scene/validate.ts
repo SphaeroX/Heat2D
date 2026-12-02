@@ -8,6 +8,7 @@ import {
   type Material,
   type Role,
   type SceneDocument,
+  type Sensor,
   type Shape,
   SIDES,
   type Side,
@@ -197,6 +198,31 @@ function shape(v: unknown, path: string, materials: Record<string, Material>, id
   return s;
 }
 
+function sensor(v: unknown, path: string, ids: Set<string>): Sensor {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) fail(path, "muss ein Objekt sein");
+  const kind = (v as Obj).kind;
+  const base = ["id", "name", "kind", "x", "y"];
+  let o: Obj;
+  if (kind === "thermometer") o = obj(v, path, base);
+  else if (kind === "heatFlux") o = obj(v, path, [...base, "length", "angle"]);
+  else if (kind === "areaMean") o = obj(v, path, [...base, "width", "height"]);
+  else return fail(join(path, "kind"), 'muss "thermometer", "heatFlux" oder "areaMean" sein');
+  const id = str(o, "id", path, true);
+  if (ids.has(id)) fail(join(path, "id"), `ID „${id}“ ist doppelt vergeben`);
+  ids.add(id);
+  const common = { id, name: str(o, "name", path), x: num(o, "x", path), y: num(o, "y", path) };
+  if (kind === "thermometer") return { ...common, kind };
+  if (kind === "heatFlux") {
+    return { ...common, kind, length: num(o, "length", path, "positive"), angle: num(o, "angle", path) };
+  }
+  return {
+    ...common,
+    kind,
+    width: num(o, "width", path, "positive"),
+    height: num(o, "height", path, "positive"),
+  };
+}
+
 /**
  * Prüft `v` als Szenendokument und gibt eine normalisierte Kopie zurück (nur bekannte Felder).
  * @throws SceneValidationError mit Pfad (Präfix `path`) und Grund
@@ -206,7 +232,7 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     v,
     path,
     ["name", "domain", "grid", "initialTemperature", "background", "boundary", "materials", "shapes"],
-    ["depth"],
+    ["depth", "sensors"],
   );
   const dp = join(path, "domain");
   const d = obj(field(o, "domain", path), dp, ["width", "height"]);
@@ -244,5 +270,11 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     shapes,
   };
   if (o.depth !== undefined) doc.depth = num(o, "depth", path, "positive");
+  if (o.sensors !== undefined) {
+    const snp = join(path, "sensors");
+    if (!Array.isArray(o.sensors)) fail(snp, "muss eine Liste sein");
+    // ein gemeinsamer ID-Raum für Formen und Sensoren
+    doc.sensors = (o.sensors as unknown[]).map((s, i) => sensor(s, `${snp}[${i}]`, ids));
+  }
   return doc;
 }

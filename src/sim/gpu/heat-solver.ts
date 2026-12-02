@@ -24,6 +24,7 @@ import {
 } from "../solver";
 import shaderCode from "./heat.wgsl?raw";
 import { GpuReducer, type ReduceJob } from "./reduce";
+import type { SensorSource } from "./sensor-probe";
 
 const WG = 16;
 const UNIFORM_STRIDE = 256;
@@ -181,6 +182,24 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   }
   get currentIndex(): 0 | 1 {
     return this.cur;
+  }
+
+  /**
+   * Eingänge der Sensorauswertung (Task_09) für den Zustand nach allen bisher kodierten Schritten.
+   * Nur in derselben bzw. einer späteren Übermittlung als die kodierten Schritte verwenden.
+   */
+  sensorSource(): SensorSource {
+    const r = this.res;
+    const { nx, ny, dx, dy } = this.c.grid;
+    return { nx, ny, dx, dy, tRef: this.tRef, theta: r.T[this.cur], lo: r.lo, cell: r.cell, bnd: r.bnd };
+  }
+
+  /**
+   * Nur für Tests der Genauigkeitsampel (Task_09): zieht `energy` (J/m) von der verbuchten Zufuhr am
+   * Westrand ab, ohne das Feld zu ändern – die Bilanz bekommt einen künstlichen Fehler dieser Größe.
+   */
+  injectBalanceErrorForTest(energy: number): void {
+    this.sup.west -= energy;
   }
 
   private createStaging(): GPUBuffer {

@@ -1,5 +1,6 @@
 <script lang="ts">
-import type { Tool } from "../editor/controller";
+import type { SensorKind } from "../../core/scene/types";
+import { isSensorTool, SENSOR_TOOLS, type Tool } from "../editor/controller";
 import type { MessageKey } from "../i18n/de";
 import type { Translate } from "../i18n/translate";
 import type { IconName } from "../icons";
@@ -10,10 +11,28 @@ let {
   tool,
   onTool,
   horizontal = false,
-}: { t: Translate; tool: Tool; onTool: (t: Tool) => void; horizontal?: boolean } = $props();
+  sensorKind = "thermometer",
+}: {
+  t: Translate;
+  tool: Tool;
+  onTool: (t: Tool) => void;
+  horizontal?: boolean;
+  /** zuletzt gewählter Sensortyp (Knopf und Kürzel S) */
+  sensorKind?: SensorKind;
+} = $props();
 
-// Werkzeuge nach docs/design.md (Haupt-Editor). Sensor folgt in Task_09 (deaktiviert).
-type Entry = { icon: IconName; key: MessageKey; tool?: Tool; flyout?: boolean };
+// Werkzeuge nach docs/design.md (Haupt-Editor). Sensor mit Flyout: Thermometer, Wärmestrom, Bereichsmittel.
+type Entry = { icon: IconName; key: MessageKey; tool: Tool | "sensor" };
+const SENSOR_ICON: Record<SensorKind, IconName> = {
+  thermometer: "thermo",
+  heatFlux: "flux",
+  areaMean: "area",
+};
+const SENSOR_KEY: Record<SensorKind, MessageKey> = {
+  thermometer: "toolbar.sensor.thermometer",
+  heatFlux: "toolbar.sensor.heatFlux",
+  areaMean: "toolbar.sensor.areaMean",
+};
 const groups: Entry[][] = [
   [
     { icon: "select", key: "toolbar.select.tooltip", tool: "select" },
@@ -21,31 +40,55 @@ const groups: Entry[][] = [
     { icon: "ellipse", key: "toolbar.ellipse.tooltip", tool: "ellipse" },
     { icon: "polygon", key: "toolbar.polygon.tooltip", tool: "polygon" },
   ],
-  [{ icon: "thermo", key: "toolbar.sensor.tooltip", flyout: true }],
+  [{ icon: "thermo", key: "toolbar.sensor.tooltip", tool: "sensor" }],
   [
     { icon: "hand", key: "toolbar.hand.tooltip", tool: "hand" },
     { icon: "zoom", key: "toolbar.zoom.tooltip", tool: "zoom" },
   ],
 ];
-const order = groups.flat().filter((e) => e.tool) as (Entry & { tool: Tool })[];
+const order = groups.flat();
 let el = $state<HTMLElement | null>(null);
+let flyout = $state(false);
+const current = $derived<SensorKind>(isSensorTool(tool) ? tool : sensorKind);
+const pressed = (e: Entry) => (e.tool === "sensor" ? isSensorTool(tool) : e.tool === tool);
+const resolve = (e: Entry): Tool => (e.tool === "sensor" ? current : e.tool);
 
 // Roving Tabindex: Pfeiltasten wechseln das Werkzeug
 function onKey(e: KeyboardEvent) {
+  if (e.key === "Escape" && flyout) {
+    flyout = false;
+    e.stopPropagation();
+    return;
+  }
+  if (flyout) return;
   const next = horizontal ? ["ArrowRight", "ArrowDown"] : ["ArrowDown", "ArrowRight"];
   const prev = horizontal ? ["ArrowLeft", "ArrowUp"] : ["ArrowUp", "ArrowLeft"];
-  const i = order.findIndex((o) => o.tool === tool);
+  const i = order.findIndex((o) => pressed(o));
   let j = -1;
   if (next.includes(e.key)) j = (i + 1) % order.length;
   else if (prev.includes(e.key)) j = (i - 1 + order.length) % order.length;
   if (j < 0) return;
   e.preventDefault();
   e.stopPropagation();
-  const target = order[j] as Entry & { tool: Tool };
-  onTool(target.tool);
+  const target = order[j] as Entry;
+  onTool(resolve(target));
   queueMicrotask(() => el?.querySelector<HTMLElement>(`[data-tool=${target.tool}]`)?.focus());
 }
+function click(e: Entry) {
+  if (e.tool === "sensor") {
+    onTool(current);
+    flyout = !flyout;
+    return;
+  }
+  flyout = false;
+  onTool(e.tool);
+}
+function onWindowDown(e: PointerEvent) {
+  if (flyout && el && !el.contains(e.target as Node)) flyout = false;
+}
 </script>
+
+<svelte:window onpointerdown={onWindowDown} />
 
 <div
   class="toolbar"
@@ -61,20 +104,42 @@ function onKey(e: KeyboardEvent) {
   {#each groups as group, gi}
     {#if gi > 0}<div class={horizontal ? "sep-v" : "sep-h tool-sep"}></div>{/if}
     {#each group as e}
-      <button
-        class="tool"
-        type="button"
-        aria-pressed={e.tool === tool}
-        aria-label={t(e.key)}
-        title={t(e.key)}
-        data-tool={e.tool}
-        tabindex={e.tool === tool ? 0 : -1}
-        disabled={!e.tool}
-        onclick={() => e.tool && onTool(e.tool)}
-      >
-        <Icon name={e.icon} />
-        {#if e.flyout}<span class="flyout-mark"></span>{/if}
-      </button>
+      <div class="tool-anchor">
+        <button
+          class="tool"
+          type="button"
+          aria-pressed={pressed(e)}
+          aria-label={e.tool === "sensor" ? `${t(e.key)}: ${t(SENSOR_KEY[current])}` : t(e.key)}
+          title={e.tool === "sensor" ? `${t(e.key)}: ${t(SENSOR_KEY[current])}` : t(e.key)}
+          aria-haspopup={e.tool === "sensor" ? "menu" : undefined}
+          aria-expanded={e.tool === "sensor" ? flyout : undefined}
+          data-tool={e.tool}
+          tabindex={pressed(e) ? 0 : -1}
+          onclick={() => click(e)}
+        >
+          <Icon name={e.tool === "sensor" ? SENSOR_ICON[current] : e.icon} />
+          {#if e.tool === "sensor"}<span class="flyout-mark"></span>{/if}
+        </button>
+        {#if e.tool === "sensor" && flyout}
+          <div class="menu sensor-menu" class:sensor-menu--up={horizontal} role="menu" aria-label={t("toolbar.sensor.menu")} data-testid="sensor-menu">
+            {#each SENSOR_TOOLS as k}
+              <button
+                class="menu-item"
+                type="button"
+                role="menuitemradio"
+                aria-checked={current === k}
+                data-sensor-tool={k}
+                onclick={() => {
+                  flyout = false;
+                  onTool(k);
+                }}
+              >
+                <Icon name={SENSOR_ICON[k]} />{t(SENSOR_KEY[k])}<span class="kbd">S</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
     {/each}
   {/each}
 </div>
@@ -82,5 +147,29 @@ function onKey(e: KeyboardEvent) {
 <style>
   .tool-sep {
     width: var(--space-6);
+  }
+  .tool-anchor {
+    position: relative;
+  }
+  .sensor-menu {
+    position: absolute;
+    left: calc(100% + var(--space-1));
+    top: 0;
+    min-width: 200px;
+  }
+  .sensor-menu--up {
+    left: 0;
+    top: auto;
+    bottom: calc(100% + var(--space-1));
+  }
+  .sensor-menu .menu-item {
+    width: 100%;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+  }
+  .sensor-menu .menu-item:hover {
+    background: var(--bg-hover);
   }
 </style>

@@ -16,6 +16,7 @@ Eine Galerie mit eigenen Beispielszenen (keine Energy2D-Dateien) zeigt, was Heat
 
 - **Aus dem Szenenmodell (Task_06):** Galerie-Szenen als JSON-Dateien im Format v1 ablegen (Muster `src/core/scene/examples/kupferstab.json`); ein Test sollte jede Galerie-Datei mit `parseScene` laden. Kandidat für die Validierungsgalerie: Vergleich der Teilzellen-Mischung bei schrägen Materialgrenzen (Aufarbeitung Task_06, Abschnitt 3.3 – bisher nur für ebene, achsparallele Schichten exakt belegt).
 - **Aus Task_08:** Galerie-Szenen nur mit Bibliotheksmaterialien (Schlüssel = Bibliotheks-ID, Werte unverändert; `matchLibrary` erkennt sie), damit jede Zahl eine Quelle hat. Der Test „Beispielszene nutzt ausschließlich Bibliotheksmaterialien“ in `tests/unit/core/materials/library.test.ts` lässt sich auf die Galerie übertragen.
+- **Aus Task_09 (Ampel):** Der Smoke-Test „ohne Warnung der Genauigkeitsampel“ kann `accuracyVerdict` mit `summarizeBalance(readEnergy())`, `plan.dt/plan.dtPos` und `minCellsAcrossBodies(doc)` direkt prüfen (Beispiel: `tests/browser/sim/gpu/balance.test.ts`). Achtung: Körper unter 10 Zellen lösen „prüfen“ aus – Galerie-Szenen entsprechend auflösen.
 
 ## Umfang
 

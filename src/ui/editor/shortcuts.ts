@@ -6,6 +6,8 @@ export type Shortcut =
   | { kind: "tool"; tool: Tool }
   | { kind: "delete" | "backspace" | "undo" | "redo" | "copy" | "paste" | "cut" | "duplicate" }
   | { kind: "escape" | "enter" | "playPause" | "step" | "fit" | "save" | "open" }
+  /** S: Sensor-Werkzeug (erneut drücken wechselt Thermometer → Wärmestrom → Bereichsmittel) */
+  | { kind: "sensor" }
   | { kind: "nudge"; dx: number; dy: number }
   | { kind: "zoom"; factor: number };
 
@@ -63,6 +65,7 @@ export function shortcutFor(e: KeyLike): Shortcut | null {
   }
   const tool = TOOL_KEYS[key];
   if (tool && !e.shiftKey) return { kind: "tool", tool };
+  if (key === "s" && !e.shiftKey) return { kind: "sensor" };
   const arrow = ARROWS[key];
   if (arrow) {
     const f = e.shiftKey ? 10 : 1;

@@ -44,6 +44,7 @@
 | `boundary.west/east/south/north` | Objekt | – | alle vier Seiten Pflicht, siehe Randbedingungen |
 | `materials` | Objekt | – | Schlüssel (nicht leer) → Material |
 | `shapes` | Liste | – | Formen in Zeichenreihenfolge (spätere liegen oben) |
+| `sensors` | Liste, optional | – | Sensoren in Listenreihenfolge (seit Task_09, ohne Versionssprung; fehlt das Feld, gibt es keine). Siehe „Sensor“ |
 
 ### Material
 
@@ -80,12 +81,27 @@ Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibli
 
 Wie Formen auf das Gitter kommen (Teilzellen-Anteile, Mischungsregel): `docs/research/Task_06-szenenmodell-rasterung.md`.
 
+### Sensor (`sensors[i]`, seit Task_09)
+
+Sensoren messen nur, sie verändern die Rechnung nicht (Ändern eines Sensors rastert nicht neu und setzt die Energiebilanz nicht zurück).
+
+| Feld | Typ | Regel |
+|---|---|---|
+| `id` | string | nicht leer, eindeutig **gemeinsam mit den Form-IDs**, stabil; die App vergibt `T1…` (Thermometer), `Q1…` (Wärmestrom), `M1…` (Bereichsmittel) |
+| `name` | string | Anzeigename |
+| `kind` | string | `"thermometer"`, `"heatFlux"` oder `"areaMean"` |
+| `x`, `y` | Zahl | m; Punkt (Thermometer) bzw. Mittelpunkt (Linie, Rechteck); darf außerhalb des Gebiets liegen |
+| `length`, `angle` | Zahl | nur `heatFlux`: Linienlänge m (> 0) und Richtung der Normalen in rad (endlich). Gemessen wird die Leistung je Meter Tiefe (W/m) durch die Linie, positiv in Richtung `(cos angle, sin angle)`; `angle = 0` = senkrechte Linie, Fluss nach +x |
+| `width`, `height` | Zahl | nur `areaMean`: achsparalleles Rechteck um (x, y), m (> 0); gemessen wird das flächengewichtete Mittel der Temperatur |
+
+Auswertung (Formeln, Genauigkeit): `src/sim/sensors/program.ts` (f64) und `src/sim/gpu/sensors.wgsl` (GPU), siehe `docs/architecture.md`, „Sensoren und Energiebilanz“.
+
 ## Versionierung und Migration
 
 - `SCENE_VERSION` (`src/core/scene/serialize.ts`) ist die aktuelle Version. Eine Änderung, die alte Dateien nicht mehr gültig liest oder Bedeutungen ändert, erhöht die Version.
 - `MIGRATIONS[v]` überführt eine Rohdatei von Version `v` nach `v + 1` (Rohdaten → Rohdaten, vor der Prüfung); `parseScene` wendet sie der Reihe nach an und setzt `version` selbst. Fehlt eine Migration, lautet der Fehler `version: keine Migration von Version v auf v + 1 vorhanden`.
 - Neue Version anlegen: Typen und `decodeScene` anpassen, `SCENE_VERSION` erhöhen, Migration `MIGRATIONS[alt]` ergänzen, Test „ältere Datei lädt“ mit einer echten Datei der alten Version hinzufügen, diese Datei aktualisieren.
-- Nicht Teil des Formats: Simulationszustand (Temperaturfeld, Zeit), Ansichtseinstellungen, Undo-Historie.
+- Nicht Teil des Formats: Simulationszustand (Temperaturfeld, Zeit), Sensorverläufe (Export als CSV), Ansichtseinstellungen, Undo-Historie.
 
 ## Laden und Speichern in der App
 

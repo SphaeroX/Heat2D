@@ -526,6 +526,29 @@
 [data-density="touch"] .lib-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 [data-density="touch"] .dialog--wide { height: 100%; }
 
+/* === Sensoren und Messwerte (Task_09, per Delegation ergänzt; nur Tokens) === */
+.ed-sensors { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: var(--z-overlay); }
+.sensor--area .pin::after { left: 2px; top: 2px; width: 6px; height: 6px; background: transparent; border: 1px solid var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo); }
+.ed-overlay .ol-area { stroke-dasharray: 3 3; }
+.ed-overlay .ol-arrow { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; stroke-linejoin: round; }
+.ed-sensorlist { flex: 1; overflow: auto; min-height: 0; align-content: start; }
+.ed-sensorlist .list-item { font-size: var(--fs-sm); }
+.ed-sensorlist .list-item .id { font-weight: var(--fw-semibold); }
+.ed-sensorlist .list-item .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.ed-sensorlist .list-item .meta { color: var(--text-primary); white-space: nowrap; }
+.graph-tools { display: inline-flex; align-items: center; gap: var(--space-0-5); }
+.graph-tools .select { width: auto; height: var(--control-h-sm); gap: var(--space-1); }
+.ed-graphbox .graph { min-height: 0; overflow: hidden; }
+.graph .axis--right text { text-anchor: start; }
+.graph .series--right { stroke-dasharray: 4 2; }
+.graph-legend .swatch--dash { width: 14px; height: 0; border-top: 2px dashed; border-radius: 0; background: transparent; }
+.ed-balance .row .label { color: var(--text-secondary); }
+.ed-balance .row .badge { height: 20px; }
+.ed-balance .row--crit { min-height: 18px; color: var(--text-muted); font-size: var(--fs-xs); }
+.ed-balance .row--crit .num { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ed-balance .ed-bar { margin: var(--space-0-5) 0; }
+.ed-strip .meta .badge { height: 20px; }
+
 /* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
 html, body { margin: 0; }
 body.h2d { font-size: var(--fs-md); line-height: var(--lh-md); }
@@ -627,6 +650,7 @@ const ICONS = {
   panelR: '<rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M10 2.5v11"/>',
   panelB: '<rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M2 10h12"/>',
   sliders: '<path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>',
+  area: '<rect x="2.5" y="3.5" width="11" height="9" rx=".5" stroke-dasharray="2 1.6"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
 };
 function icon(name, extra = '') {
   return `<svg class="icon ${extra}" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -1115,6 +1139,84 @@ function desktop8(f) {
   return html;
 }
 
+/* === Task_09: Sensoren, Verlauf und Energiebilanz (per Delegation ergänzt) === */
+const L9 = {
+  de: { th: 'Thermometer', fl: 'Wärmestrom', ar: 'Bereichsmittel', all: 'Gesamter Verlauf', pause: 'Graph anhalten', csv: 'Verlauf als CSV herunterladen', now: 'jetzt',
+    sup: 'Zugeführt', rem: 'Abgeführt', sto: 'Gespeichert', err: 'Bilanzfehler', ts: 'Zeitschritt', res: 'Kleinster Körper', cells: 'Zellen', reading: 'Messwert', geometry: 'Geometrie', position: 'Position', length: 'Länge', normal: 'Normale',
+    hint: 'Positiv in Richtung der Normalen (0° = nach rechts, 90° = nach oben).', del: 'Löschen', edit: 'Simulation läuft beim Bearbeiten weiter', menu: 'Sensortyp wählen' },
+  en: { th: 'Thermometer', fl: 'Heat flux', ar: 'Area mean', all: 'Whole history', pause: 'Pause graph', csv: 'Download history as CSV', now: 'now',
+    sup: 'Supplied', rem: 'Removed', sto: 'Stored', err: 'Balance error', ts: 'Time step', res: 'Smallest body', cells: 'cells', reading: 'Reading', geometry: 'Geometry', position: 'Position', length: 'Length', normal: 'Normal',
+    hint: 'Positive along the normal (0° = to the right, 90° = upwards).', del: 'Delete', edit: 'Simulation keeps running while you edit', menu: 'Choose sensor type' },
+};
+function bottom9(f) {
+  const t = { ...L[f.lang], ...L9[f.lang] }, lg = f.lang;
+  const rows = [[1, 'T1', `${t.th} 1`, n(lg, 52.3) + ' °C'], [2, 'Q1', `${t.fl} 1`, n(lg, 944, 0) + ' W/m'], [3, 'M1', `${t.ar} 1`, n(lg, 20) + ' °C']];
+  const list = `<div class="list ed-sensorlist">${rows.map(([i, id, name, v]) => `<div class="list-item" aria-selected="${i === 2}"><span class="swatch" style="background:var(--series-${i})"></span><span class="id">${id}</span><span class="name">${name}</span><span class="meta">${v}</span></div>`).join('')}</div>`;
+  const W = 600, H = 136, pl = 34, pr = 34, pt = 20, pb = 14;
+  const xs = Array.from({ length: 80 }, (_, i) => i / 79);
+  const px = (x) => pl + x * (W - pl - pr), py = (y, lo, hi) => pt + (1 - (y - lo) / (hi - lo)) * (H - pt - pb);
+  const T1 = xs.map((x) => 20 + 33 * (1 - Math.exp(-x / 0.35)));
+  const Q1 = xs.map((x) => 1400 * (x / 0.25) * Math.exp(1 - x / 0.25) * 0.75);
+  const M1 = xs.map(() => 20);
+  const poly = (arr, lo, hi, k, dash) => `<polyline class="series${dash ? ' series--right' : ''}" stroke="var(--series-${k})" points="${arr.map((y, i) => `${px(xs[i]).toFixed(1)},${py(y, lo, hi).toFixed(1)}`).join(' ')}"/>`;
+  const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Verlauf">
+    <g class="grid">${[10, 20, 30, 40, 50, 60].map((v) => `<line x1="${pl}" x2="${W - pr}" y1="${py(v, 10, 60)}" y2="${py(v, 10, 60)}"/>`).join('')}</g>
+    <g class="axis">${[10, 20, 30, 40, 50, 60].map((v) => `<text x="${pl - 4}" y="${py(v, 10, 60) + 3}" text-anchor="end">${v}</text>`).join('')}<text x="${pl - 4}" y="9" text-anchor="end">°C</text>
+      <text x="${pl}" y="${H - 2}">−5,2 min</text><text x="${W - pr}" y="${H - 2}" text-anchor="end">${t.now}</text></g>
+    <g class="axis axis--right">${[0, 500, 1000, 1500].map((v) => `<text x="${W - pr + 4}" y="${py(v, 0, 1500) + 3}">${n(lg, v, 0)}</text>`).join('')}<text x="${W - pr + 4}" y="9">W/m</text></g>
+    ${poly(T1, 10, 60, 1)}${poly(Q1, 0, 1500, 2, true)}${poly(M1, 10, 60, 3)}</svg>`;
+  return `<section class="ed-bottom">
+    <div><div class="panel-head">${t.sensors}<span class="spacer"></span><button class="icon-btn" type="button" aria-label="+">${ic('plus')}</button></div>${list}</div>
+    <div><div class="panel-head">${t.history}<span class="spacer"></span><span class="graph-tools"><button class="select" type="button"><span>${t.all}</span>${ic('chevDown')}</button><button class="icon-btn" type="button" aria-label="${t.pause}">${ic('pause')}</button><button class="icon-btn" type="button" aria-label="${t.csv}">${ic('download')}</button></span></div>
+      <div class="ed-graphbox"><div class="graph">${svg}</div>
+      <div class="graph-legend"><span><i class="swatch swatch--line" style="background:var(--series-1)"></i>T1 <b>${n(lg, 52.3)} °C</b></span><span><i class="swatch swatch--dash" style="color:var(--series-2)"></i>Q1 <b>${n(lg, 944, 0)} W/m</b></span><span><i class="swatch swatch--line" style="background:var(--series-3)"></i>M1 <b>${n(lg, 20)} °C</b></span></div></div></div>
+    <div><div class="panel-head">${t.balance}<span class="spacer"></span><span class="badge badge--ok" style="height:20px"><span class="dot"></span>&lt; ${n(lg, 0.001, 3)} %</span></div>
+      <div class="ed-balance">
+        <div class="row"><span class="label">${t.sup}</span><span class="num">${n(lg, 8146, 0)} W/m</span></div>
+        <div class="row"><span class="label">${t.rem}</span><span class="num">${n(lg, 12.4)} W/m</span></div>
+        <div class="row"><span class="label">${t.sto}</span><span class="num">${n(lg, 8134, 0)} W/m</span></div>
+        <div class="ed-bar" aria-hidden="true"><span style="width:0.2%;background:var(--series-1)"></span><span style="width:99.8%;background:var(--series-3)"></span><span style="width:0%;background:var(--ok)"></span></div>
+        <div class="row"><span class="label">${t.err}</span><span class="badge badge--ok"><span class="dot"></span><span class="num">−${n(lg, 0, 3)} W/m (&lt; ${n(lg, 0.001, 3)} %)</span></span></div>
+        <div class="row row--crit"><span>${t.ts}</span><span class="badge badge--ok"><span class="dot"></span><span class="num">27 × Δt_pos</span></span></div>
+        <div class="row row--crit"><span>${t.res}</span><span class="badge badge--ok"><span class="dot"></span><span class="num">26 ${t.cells}</span></span></div>
+      </div></div>
+  </section>`;
+}
+function insp9(f) {
+  const t = L9[f.lang], lg = f.lang;
+  return `<div class="ed-objhead">${ic('flux')}<div class="input-wrap"><input class="input" value="${t.fl} 1"></div><span class="badge badge--outline">Q1 · ${t.fl}</span></div>
+    <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.geometry}<span class="trail">mm</span></button>
+      <div class="section-body">
+        <div class="field-row"><span class="label">${t.position}</span><div class="ed-pair"><div class="input-wrap"><span class="prefix">X</span><input class="input input--num" value="${n(lg, 380, 0)}"></div><div class="input-wrap"><span class="prefix">Y</span><input class="input input--num" value="${n(lg, 250, 0)}"></div></div></div>
+        <div class="field-row"><span class="label">${t.length}</span><div class="input-wrap"><input class="input input--num" value="${n(lg, 140, 0)}"><span class="unit">mm</span></div></div>
+        <div class="field-row"><span class="label">${t.normal}</span><div class="input-wrap"><input class="input input--num" value="${n(lg, 0)}"><span class="unit">°</span></div></div>
+        <p class="help">${t.hint}</p>
+      </div></div>
+    <div class="section"><button class="section-head" type="button" aria-expanded="true">${icon('chevDown', 'chev')}${t.reading}</button>
+      <div class="section-body"><div class="ed-prop"><span>Q1</span><b>${n(lg, 944, 0)} W/m</b></div></div></div>`;
+}
+function desktop9(f) {
+  const t = { ...L[f.lang], ...L9[f.lang] }, lg = f.lang;
+  let html = desktop({ ...f, empty: false, selected: false });
+  // Sensoren im Feld: Thermometer, Wärmestromlinie mit Normalenpfeil, Bereichsmittel (gestrichelt)
+  const markers = `<svg class="ed-overlay" viewBox="0 0 960 480" preserveAspectRatio="none" aria-hidden="true">
+      <polyline class="ol-halo" points="700,130 700,345"/><polyline class="ol-ink" points="700,130 700,345"/><polygon class="ol-arrow" points="716,184 708,180 708,188"/>
+      <polygon class="ol-halo" points="180,80 250,80 250,140 180,140"/><polygon class="ol-ink ol-area" points="180,80 250,80 250,140 180,140"/></svg>
+    <div class="sensor" style="left:45.8%;top:62.5%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-1)"></span><span class="id">T1</span> ${n(lg, 52.3)} °C</span></div>
+    <div class="sensor sensor--flux is-selected" style="left:72.9%;top:49%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-2)"></span><span class="id">Q1</span> ${n(lg, 944, 0)} W/m</span></div>
+    <div class="sensor sensor--area" style="left:22.4%;top:22.9%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-3)"></span><span class="id">M1</span> ${n(lg, 20)} °C</span></div>`;
+  html = html.replace(/(<div class="ed-field"[^>]*>[\s\S]*?<canvas[^>]*><\/canvas>)[\s\S]*?(<\/div>\s*<div class="legend)/, `$1${markers}$2`);
+  html = html.replace(/<section class="ed-bottom">[\s\S]*?<\/section>/, bottom9(f));
+  html = html.replace(/<div class="ed-insp-body">[\s\S]*?<\/div>\s*<div class="ed-insp-foot">/, `<div class="ed-insp-body">${insp9(f)}</div><div class="ed-insp-foot">`);
+  // Werkzeug Sensor aktiv mit offenem Flyout
+  html = html.replace(`aria-pressed="true" aria-label="${t.select}"`, `aria-pressed="false" aria-label="${t.select}"`).replace(`aria-pressed="false" aria-label="${t.sensor}"`, `aria-pressed="true" aria-label="${t.sensor}"`);
+  html = html.replace(/<\/aside>/, `</aside><div class="menu" role="menu" aria-label="${t.menu}" style="position:absolute;left:52px;top:208px;min-width:200px">
+      <div class="menu-item">${ic('thermo')}${t.th}<span class="kbd">S</span></div>
+      <div class="menu-item" aria-selected="true">${ic('flux')}${lg === 'de' ? 'Wärmestromsensor' : 'Heat flux sensor'}<span class="kbd">S</span></div>
+      <div class="menu-item">${ic('area')}${t.ar}<span class="kbd">S</span></div></div>`);
+  return html;
+}
+
 const FRAMES = [
   { id: 'desktop-befuellt', nav: 'Desktop befüllt', title: 'Desktop 1440 × 900, dunkel: Szene mit Inhalt, Teil ausgewählt, Simulation läuft', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive',
     notes: ['Der Chip (Wärmequelle 8 W/m) ist ausgewählt: doppelte Kontur mit acht Griffen, Inspector zeigt Geometrie, Material und Thermisch.', 'Simulation läuft während des Bearbeitens weiter; Play wird zu einem neutralen Pause-Knopf, die Ampel steht auf „gut“.', 'Sensoren T1 bis T3 und Q1 im Feld (Chip dunkel, Kennfarbe im Chip) entsprechen den Zeilen und Linien im unteren Bereich.', 'Isothermen alle 5 K und Wärmestrompfeile sind eingeschaltet, Stromlinien aus (erst mit Konvektion sinnvoll).'] },
@@ -1134,11 +1236,15 @@ const FRAMES = [
     notes: ['Eigene Materialien (Name, λ, ρ, c_p, Phase) werden in der Szene gespeichert; „Als eigenes Material bearbeiten“ kopiert einen Bibliothekseintrag als Vorlage.', 'Eingaben mit Einheit (auch „0,04 W/(m·K)“, „2,7 g/cm³“); ungültige Werte zeigen den Fehlerzustand des Eingabefelds. Löschen nur, wenn kein Teil das Material nutzt.'] },
   { id: 'szene-raender', nav: 'Szene: Ränder', title: 'Task_08 – Desktop 1440 × 900, dunkel: Inspector-Tab Szene mit Tiefe, Rändern und Einheiten', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop8', running: true, scene: true, mode: 'interactive',
     notes: ['Feld: Tiefe des 2D-Schnitts (Standard 1 m) mit Erklärung; Hintergrundmaterial als Dropdown.', 'Ränder: je Seite ein Dropdown (Adiabat, Feste Temp., Wärmestrom, Wärmeübergang) mit Wert als Trail; darunter eingerückt die Parameter (T bzw. q bzw. h und T∞).', 'Einheiten (Anzeige, nicht in der Datei): Temperatur °C/K, Leistung W/m oder W (= W/m × Tiefe).'] },
+  { id: 'messwerte', nav: 'Messwerte', title: 'Task_09 – Desktop 1440 × 900, dunkel: Sensoren, Verlauf und Energiebilanz, Wärmestromsensor ausgewählt', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop9', running: true, mode: 'interactive',
+    notes: ['Sensor-Werkzeug (S) mit Flyout: Thermometer, Wärmestromsensor, Bereichsmittel; S wechselt den Typ. Thermometer per Klick, Wärmestromlinie per Ziehen (Normale rechts der Zugrichtung, Pfeil zeigt die positive Richtung), Bereichsmittel per Ziehen oder Klick.', 'Feld-Overlays achromatisch: Linie und gestricheltes Rechteck wie Konturen (weiß über schwarzem Halo); Pin-Formen Kreis (Thermometer), Quadrat (Wärmestrom), Ring (Bereichsmittel); Kennfarbe nur im Chip.', 'Unten: Sensorliste (ID, Name, Wert), Verlauf mit Zeitraum, Anhalten und CSV; Temperaturen an der linken Achse, Leistungen gestrichelt an der rechten. Mausrad zoomt die Zeitachse, Doppelklick kehrt zu „live“ zurück.', 'Energiebilanz als mittlere Leistung seit der letzten Änderung; Bilanzfehler mit Ampelform, darunter die weiteren Ampelkriterien Zeitschritt (τ/Δt_pos) und kleinster Körper (Zellen).'] },
+  { id: 'messwerte-hell-en', nav: 'Messwerte hell (EN)', title: 'Task_09 – Desktop 1440 × 900, hell, Englisch: Messwerte', w: 1440, h: 900, theme: 'light', lang: 'en', device: 'desktop9', running: true, mode: 'interactive',
+    notes: ['Gleicher Zustand im hellen Theme mit englischen Begriffen (Supplied, Removed, Stored, Balance error).'] },
 ];
 const box = document.getElementById('frames');
 document.getElementById('pg-nav').innerHTML = FRAMES.map((f) => `<a href="#${f.id}">${f.nav}</a>`).join('');
 for (const f of FRAMES) {
-  const html = f.device === 'desktop8' ? desktop8(f) : f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
+  const html = f.device === 'desktop9' ? desktop9(f) : f.device === 'desktop8' ? desktop8(f) : f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
   box.insertAdjacentHTML('beforeend', `<section class="pg-frame" id="${f.id}"><h2>${f.title}</h2><ul class="notes">${f.notes.map((x) => `<li>${x}</li>`).join('')}</ul><div class="pg-scaler" data-w="${f.w}" data-h="${f.h}"><div class="pg-device" style="width:${f.w}px;height:${f.h}px">${html}</div></div></section>`);
 }
 document.querySelectorAll('.ed canvas').forEach((c) => {

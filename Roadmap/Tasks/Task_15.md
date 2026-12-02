@@ -14,6 +14,7 @@ Strömungen sind sichtbar und messbar: Tracer-Partikel, Stromlinien, Geschwindig
 - **Voraussetzung:** Task_14 archiviert.
 - **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Zeitskalen (Betonwand ~16 h vs. Luft ~2 s), Ablauf pro Bild und drei Betriebsarten im Abschnitt „Physikalischer und numerischer Kern“. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
 - **Aus dem Editor (Task_07):** Die Zeitanzeige (`TimeControls.svelte`) zeigt die simulierte Zeit hh:mm:ss,d und im Laufzustand den Echtzeitfaktor („läuft, × N erreicht“, aus `RuntimeStats.realtimeFactor`); die Zeitraffer-Auswahl „× 100“ des Entwurfs fehlt noch und gehört hierher (Design-Dropdown `Select.svelte`).
+- **Aus Task_09 (Sensoren):** Sensoren sind Dokumentobjekte (`Sensor` in `src/core/scene/types.ts`, ID-Präfixe T/Q/M, Anemometer bekommt U). Für das Anemometer: Typ in `types.ts`/`validate.ts`, `SENSOR_KIND` + Formel in `program.ts` und `sensors.wgsl` (Geschwindigkeit liegt dann in einem weiteren Buffer – Bindungslimit 8 Storage-Buffer beachten), Werkzeug im Flyout (`SENSOR_TOOLS`), Pin `.sensor--anemo` und Icon `anemo` gibt es schon, Graph-Achse für m/s ergänzen (`src/ui/measure/graph.ts` kennt bisher Temperatur links, Leistung rechts).
 
 ## Umfang
 

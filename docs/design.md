@@ -380,7 +380,7 @@ Theme-Umschaltung über `data-theme="dark|light"` auf einem beliebigen Container
 
 ## Icons
 
-- Eigenes Set (in beiden HTML-Dateien als `ICONS`-Objekt, SVG-Pfade im `viewBox="0 0 16 16"`): `select, rect, ellipse, polygon, thermo, flux, anemo, hand, zoom, play, pause, step, reset, steady, chevDown, chevRight, chevUp, close, check, warn, error, info, isotherm, arrows, stream, eye, gear, chip, cpu, plus, minus, more, undo, redo, menu, moon, sun, globe, lock, fit, flame, pin, material, chart, balance, trash, download, library, drag, panelR, panelB, sliders`.
+- Eigenes Set (in beiden HTML-Dateien als `ICONS`-Objekt, SVG-Pfade im `viewBox="0 0 16 16"`): `select, rect, ellipse, polygon, thermo, flux, anemo, hand, zoom, play, pause, step, reset, steady, chevDown, chevRight, chevUp, close, check, warn, error, info, isotherm, arrows, stream, eye, gear, chip, cpu, plus, minus, more, undo, redo, menu, moon, sun, globe, lock, fit, flame, pin, material, chart, balance, trash, download, library, drag, panelR, panelB, sliders`; seit Task_09 (per Delegation) `area` (gestricheltes Rechteck mit Punkt, Bereichsmittel-Sensor).
 - Stil: Linie `--icon-stroke` (1,5), runde Enden/Ecken, `stroke: currentColor`, `fill: none` (Ausnahme play/step gefüllt). Größe `--icon-size` (16, Touch 20).
 - Icon-only-Buttons brauchen `aria-label` und Tooltip mit Kürzel.
 
@@ -412,7 +412,15 @@ Klassennamen aus dem CSS-Block (Vorlage für Svelte-Komponenten). Zustände: Nor
 | Mini-Graph | `.graph` (SVG: `.grid`, `.axis`, `.series` mit `stroke: var(--series-N)`), `.graph-legend` | Graph, Sparkline | Leerzustand mit Hinweis |
 | Statusleiste | `.statusbar > .item`, `.spacer` | – | – |
 
-**Genauigkeitsampel (Vorschlag, Task_09 legt die Schwellen endgültig fest):** gut < 1 % Bilanzfehler (Genau) bzw. < 5 % (Interaktiv), prüfen bis 10 %, darüber unzuverlässig; nicht konvergierter Löser = unzuverlässig.
+**Genauigkeitsampel (festgelegt in Task_09, per Delegation):** Die Ampel zeigt das schlechteste von drei Kriterien; Zustand immer als Form + Text („gut“ Kreis, „prüfen“ Dreieck, „unzuverlässig“ Quadrat, „–“ neutral), Begründung als Tooltip und im Bilanz-Panel.
+
+| Kriterium | gut | prüfen | unzuverlässig | Begründung |
+|---|---|---|---|---|
+| relativer Bilanzfehler \|ΔE − Σ Zufuhr\| / Umsatz (nach Abzug der f32-Messgrenze) | < 1·10⁻⁴ | < 1·10⁻² | ≥ 1·10⁻² | Das FV-Schema ist konservativ; gemessen ≈ 5·10⁻⁷ (Beispielszene). Ein Rest ab 10⁻⁴ zeigt einen Fehler (Löser, Rasterung, f32-Drift). |
+| Zeitschritt τ/Δt_pos | ≤ 100 (RKL2 s ≈ 20) | ≤ 2500 (s ≈ 100) | > 2500 | RKL2 bleibt stabil, verliert aber bei großen Stufenzahlen Genauigkeit für schnelle Vorgänge (Aufarbeitung Task_05, 7). App-Standard 27. |
+| kleinster Körper in Zellen (gröbere Richtung) | ≥ 10 | ≥ 2 | < 2 | Flächenfehler < 0,05 % ab 10 Zellen, bis 5 % bei 1 × 1 Zelle (Aufarbeitung Task_06, 6). |
+
+Ohne Bilanz (Start, Gleichgewicht ohne Umsatz) neutral „–“, außer ein anderes Kriterium warnt. Die Schwellen gelten für beide Modi; der Vorschlag aus Task_01 (gut < 1 % bzw. < 5 %) beschrieb die Ergebnisgenauigkeit gegen Benchmarks, nicht den Bilanzfehler – Modus-abhängige Kriterien (Löser-Toleranz, „nicht konvergiert = unzuverlässig“) ergänzt Task_11.
 
 ## Touch- und Fokusregeln
 
@@ -499,6 +507,19 @@ Ergänzt im Block `Materialbibliothek und Ränder` von [`docs/design/haupt-edito
 - **Bedienung:** Esc schließt (auch ohne Fokus im Dialog), Klick auf den Scrim schließt, Doppelklick bzw. Enter in Suche/Liste weist zu, Pfeiltasten wechseln die Auswahl. Editor-Kürzel ruhen, solange der Dialog offen ist. Touch-Dichte: Werkzeugzeile und Spalten untereinander, Dialog volle Höhe.
 - **Inspector Objekt:** unter λ/ρ/c_p der Ghost-Knopf „Materialbibliothek öffnen“ wie im Entwurf. Leistung zeigt bei Einheit W den Hinweis „gesamt bei d Tiefe (2D-Schnitt)“.
 - **Inspector Szene:** Feld zusätzlich „Tiefe“ (m, Standard 1 m) mit Hilfetext zur 2D-Annahme und „Hintergrund“ (Dropdown + Bibliotheks-Icon-Knopf); Abschnitt „Ränder“: Umgebungstemp. (setzt die Anfangstemperatur der Szene und zieht Ränder mit, die auf der alten Umgebung standen) und je Seite (Oben, Unten, Links, Rechts) ein Dropdown Adiabat / Feste Temp. / Wärmestrom / Wärmeübergang mit Wert als Trail, darunter eingerückt `.bnd-params` (T bzw. q bzw. h und T∞); Abschnitt „Einheiten“: Segmented Temperatur °C/K und Leistung W/m oder W (Einstellung im Browser, nicht in der Szene). Der Physik-Abschnitt des Entwurfs bleibt bis Task_14/16 weg.
+
+### Sensoren, Graph und Energiebilanz (Task_09, per Delegation)
+
+Ergänzt im Block `Sensoren und Messwerte` von [`docs/design/haupt-editor.html`](design/haupt-editor.html) (wörtlich in `src/ui/theme/editor.css`, per Test geprüft), nur aus Tokens; Ansichten „Messwerte“ (dunkel, DE) und „Messwerte hell (EN)“. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Sensor-Werkzeug** (S): Knopf mit Flyout-Marke öffnet ein `.menu` mit Thermometer, Wärmestromsensor, Bereichsmittel; S wechselt den Typ der Reihe nach. Thermometer per Klick; Wärmestromlinie per Ziehen (Normale rechts der Zugrichtung) oder Klick (60 px); Bereichsmittel per Ziehen oder Klick (40 × 40 px). Danach Werkzeug Auswahl, Sensor ausgewählt. Pins haben Vorrang vor Formen; Ziehen am Pin verschiebt (ein Kommando).
+- **Feld:** Pins wie entworfen (Kreis Thermometer, Quadrat Wärmestrom; Bereichsmittel neu `.sensor--area`: Ring statt Punkt), Chip mit Kennfarbe, ID und Wert; `.sensor--flip` nahe am rechten Rand. Wärmestromlinie und Rechteck als Konturen (`.ol-halo`/`.ol-ink`, Rechteck gestrichelt `.ol-area`), kleiner Pfeil `.ol-arrow` bei ¾ der Linie zeigt die positive Richtung. Alles achromatisch.
+- **Sensorliste** `.list.ed-sensorlist`: Kennfarbe, ID (fett), Name, Wert; Auswahl synchron mit dem Feld; „+“ im Kopf wählt das Sensor-Werkzeug.
+- **Verlauf:** Kopf mit Zeitraum-Dropdown (Gesamter Verlauf, Letzte 1 min/5 min/1 h), Anhalten/Fortsetzen (`.icon-btn[aria-pressed]`), CSV-Download (`.graph-tools`). Temperaturen an der linken Achse, Leistungen gestrichelt (`.series--right`) an der rechten Achse mit eigener Einheit; Einheiten oben an den Achsen, unten „−5 min … jetzt“ (live) bzw. Zeitpunkte (angehalten/gezoomt). Mausrad zoomt die Zeitachse, Doppelklick zurück zu live. Legende mit `.swatch--line` bzw. `.swatch--dash`.
+- **Energiebilanz:** Zeilen Zugeführt, Abgeführt, Gespeichert (mittlere Leistung seit der letzten Änderung, Tooltip nennt das Fenster), Balken `.ed-bar` (Abfuhr `--series-1`, Speicher `--series-3`, Rest in Ampelfarbe), Bilanzfehler als `.badge` mit Form, darunter `.row--crit` Zeitschritt und kleinster Körper mit eigener Ampelform. Kopf-Badge mit relativem Fehler.
+- **Kopfleiste:** Ampel `.badge--ok/--warn/--error` mit „gut/prüfen/unzuverlässig“ bzw. neutral „–“, Tooltip mit allen Kriterien. Bei „prüfen“/„unzuverlässig“ Toast unten rechts im Canvas-Bereich mit den Gründen (ohne Aktion „Zu Genau wechseln“, die kommt mit den Modi in Task_11).
+- **Inspector Objekt (Sensor):** Kopf mit Typ-Icon, Name, Badge „ID · Typ“; Geometrie (Position X/Y in mm; Wärmestrom zusätzlich Länge und Normale in °, Bereichsmittel B/H), Erklärtext; Abschnitt Messwert; Fuß „Löschen“.
+- **Statusleiste:** „T unter dem Zeiger“ neben x/y (Fühler im Sensorprogramm). **Tablet quer:** Leiste mit Sparkline (`.graph` 260 × 48), bis zu vier Werten, Bilanzfehler-Badge, Aufklappen; Tablet hoch: Tab „Messwerte“ im Sheet.
 
 ### Touch-Gesten (Tablet)
 

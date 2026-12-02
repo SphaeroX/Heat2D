@@ -6,6 +6,7 @@ import type { Command } from "../../core/scene/commands";
 import {
   type BoundarySpec,
   type SceneDocument,
+  type Sensor,
   type Shape,
   type Side,
   sceneDepth,
@@ -43,6 +44,8 @@ let {
   units,
   onUnits,
   onOpenLibrary,
+  selectedSensor = null,
+  sensorValue = "–",
 }: {
   t: Translate;
   locale: Locale;
@@ -66,7 +69,27 @@ let {
   units: DisplayUnits;
   onUnits: (u: DisplayUnits) => void;
   onOpenLibrary: (target: MaterialTarget) => void;
+  /** ausgewählter Sensor (Task_09; statt einer Form) und sein angezeigter Wert */
+  selectedSensor?: Sensor | null;
+  sensorValue?: string;
 } = $props();
+
+const SENSOR_KIND: Record<Sensor["kind"], { icon: IconName; key: MessageKey; hint: MessageKey }> = {
+  thermometer: { icon: "thermo", key: "sensor.thermometer", hint: "inspector.thermoHint" },
+  heatFlux: { icon: "flux", key: "sensor.heatFlux", hint: "inspector.normalHint" },
+  areaMean: { icon: "area", key: "sensor.areaMean", hint: "inspector.areaHint" },
+};
+function sensorChange(changes: Record<string, number | string>, preview = false) {
+  if (!selectedSensor) return;
+  const cmd: Command = { type: "updateSensor", id: selectedSensor.id, changes };
+  preview ? onPreview(cmd) : onCommand(cmd);
+}
+function commitSensorName() {
+  if (!selectedSensor || nameDraft === null) return;
+  const n = nameDraft.trim();
+  nameDraft = null;
+  if (n && n !== selectedSensor.name) sensorChange({ name: n });
+}
 
 const depth = $derived(sceneDepth(doc));
 const SIDE_ORDER: readonly Side[] = ["north", "south", "west", "east"];
@@ -317,6 +340,69 @@ function domain(axis: "width" | "height", v: number) {
           </div>
         </div>
       </div>
+    {:else if selectedSensor}
+      {@const sk = SENSOR_KIND[selectedSensor.kind]}
+      {@const ss = selectedSensor}
+      <div class="ed-objhead">
+        <Icon name={sk.icon} />
+        <div class="input-wrap">
+          <input
+            class="input"
+            aria-label={t("inspector.name")}
+            data-testid="sensor-name"
+            value={nameDraft ?? ss.name}
+            oninput={(e) => (nameDraft = (e.currentTarget as HTMLInputElement).value)}
+            onkeydown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") commitSensorName();
+              if (e.key === "Escape") nameDraft = null;
+            }}
+            onblur={commitSensorName}
+          />
+        </div>
+        <span class="badge badge--outline">{ss.id} · {t(sk.key)}</span>
+      </div>
+      <div class="section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.geometry")}<span class="trail">mm</span>
+        </button>
+        <div class="section-body">
+          <div class="field-row">
+            <span class="label">{t("inspector.position")}</span>
+            <div class="ed-pair">
+              <UnitInput value={ss.x} kind="length" {locale} prefix="X" label="X" testid="sensor-x" onCommit={(v) => sensorChange({ x: v })} onScrub={(v) => sensorChange({ x: v }, true)} />
+              <UnitInput value={ss.y} kind="length" {locale} prefix="Y" label="Y" testid="sensor-y" onCommit={(v) => sensorChange({ y: v })} onScrub={(v) => sensorChange({ y: v }, true)} />
+            </div>
+          </div>
+          {#if ss.kind === "heatFlux"}
+            <div class="field-row">
+              <span class="label">{t("inspector.length")}</span>
+              <UnitInput value={ss.length} kind="length" {locale} label={t("inspector.length")} min={1e-6} testid="sensor-length" onCommit={(v) => sensorChange({ length: v })} onScrub={(v) => sensorChange({ length: v }, true)} />
+            </div>
+            <div class="field-row">
+              <span class="label">{t("inspector.normal")}</span>
+              <UnitInput value={ss.angle} kind="angle" {locale} label={t("inspector.normal")} testid="sensor-angle" onCommit={(v) => sensorChange({ angle: Math.atan2(Math.sin(v), Math.cos(v)) })} />
+            </div>
+          {:else if ss.kind === "areaMean"}
+            <div class="field-row">
+              <span class="label">{t("inspector.size")}</span>
+              <div class="ed-pair">
+                <UnitInput value={ss.width} kind="length" {locale} prefix={t("inspector.prefixW")} label={t("inspector.width")} min={1e-6} testid="sensor-w" onCommit={(v) => sensorChange({ width: v })} onScrub={(v) => sensorChange({ width: v }, true)} />
+                <UnitInput value={ss.height} kind="length" {locale} prefix={t("inspector.prefixH")} label={t("inspector.height")} min={1e-6} testid="sensor-h" onCommit={(v) => sensorChange({ height: v })} onScrub={(v) => sensorChange({ height: v }, true)} />
+              </div>
+            </div>
+          {/if}
+          <p class="help">{t(sk.hint)}</p>
+        </div>
+      </div>
+      <div class="section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("inspector.reading")}
+        </button>
+        <div class="section-body">
+          <div class="ed-prop"><span>{ss.id}</span><b data-testid="sensor-reading">{sensorValue}</b></div>
+        </div>
+      </div>
     {:else if selected && box}
       {@const k = KIND[selected.geometry.kind]}
       <div class="ed-objhead">
@@ -433,7 +519,7 @@ function domain(axis: "width" | "height", v: number) {
       </div>
     {/if}
   </div>
-  {#if tab === "object" && selected}
+  {#if tab === "object" && (selected || selectedSensor)}
     <div class="ed-insp-foot">
       <span class="help">{t("inspector.editHint")}</span>
       <button class="btn btn--danger btn--sm" type="button" data-testid="delete-shape" onclick={onDelete}>

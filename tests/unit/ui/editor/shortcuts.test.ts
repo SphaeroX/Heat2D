@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { layoutFor } from "../../../../src/ui/editor/layout";
-import { shortcutFor } from "../../../../src/ui/editor/shortcuts";
+import { type KeyLike, shortcutFor } from "../../../../src/ui/editor/shortcuts";
 import { formatSimTime } from "../../../../src/ui/i18n/format";
 
 // Tastaturkürzel nach docs/design.md (Touch- und Fokusregeln), Breakpoints nach Abschnitt „Haupt-Editor“.
@@ -76,5 +76,13 @@ describe("Simulierte Zeit", () => {
     expect(formatSimTime(161.34, "en")).toBe("00:02:41.3");
     expect(formatSimTime(3600 * 27 + 59.96, "de")).toBe("27:01:00,0");
     expect(formatSimTime(Number.NaN, "de")).toBe("–");
+  });
+
+  it("S wählt das Sensor-Werkzeug (Task_09); Strg+S bleibt Speichern", () => {
+    const k = (key: string, mod: Partial<KeyLike> = {}) =>
+      shortcutFor({ key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...mod });
+    expect(k("s")).toEqual({ kind: "sensor" });
+    expect(k("S")).toEqual({ kind: "sensor" });
+    expect(k("s", { ctrlKey: true })).toEqual({ kind: "save" });
   });
 });

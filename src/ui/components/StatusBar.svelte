@@ -17,6 +17,7 @@ let {
   realtimeFactor = Number.NaN,
   stepCount = 0,
   pointer = null,
+  pointerT = "",
 }: {
   t: Translate;
   locale: Locale;
@@ -32,6 +33,8 @@ let {
   stepCount?: number;
   /** Weltposition des Zeigers, m (null = außerhalb des Felds) */
   pointer?: [number, number] | null;
+  /** Temperatur unter dem Zeiger, formatiert mit Einheit („“ = unbekannt) */
+  pointerT?: string;
 } = $props();
 
 const summary = $derived<AdapterSummary | null>(gpu.kind === "ok" ? gpu.summary : null);
@@ -80,6 +83,7 @@ const adapterName = $derived(
     <span class="item" data-testid="pointer">{t("status.pointer")}
       <span class="num">x {formatQuantity(pointer[0] * 1000, "mm", locale, 1)}</span>
       <span class="num">y {formatQuantity(pointer[1] * 1000, "mm", locale, 1)}</span>
+      {#if pointerT}<span class="num" data-testid="pointer-temp">{t("status.pointerT", { v: pointerT })}</span>{/if}
     </span>
   {/if}
   {#if adapterName}<span class="item" data-testid="adapter">{adapterName}</span>{/if}

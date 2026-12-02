@@ -114,3 +114,25 @@
 [data-density="touch"] .lib-tools { grid-template-columns: minmax(0, 1fr); }
 [data-density="touch"] .lib-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 [data-density="touch"] .dialog--wide { height: 100%; }
+/* === Sensoren und Messwerte (Task_09, per Delegation ergänzt; nur Tokens) === */
+.ed-sensors { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: var(--z-overlay); }
+.sensor--area .pin::after { left: 2px; top: 2px; width: 6px; height: 6px; background: transparent; border: 1px solid var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo); }
+.ed-overlay .ol-area { stroke-dasharray: 3 3; }
+.ed-overlay .ol-arrow { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; stroke-linejoin: round; }
+.ed-sensorlist { flex: 1; overflow: auto; min-height: 0; align-content: start; }
+.ed-sensorlist .list-item { font-size: var(--fs-sm); }
+.ed-sensorlist .list-item .id { font-weight: var(--fw-semibold); }
+.ed-sensorlist .list-item .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.ed-sensorlist .list-item .meta { color: var(--text-primary); white-space: nowrap; }
+.graph-tools { display: inline-flex; align-items: center; gap: var(--space-0-5); }
+.graph-tools .select { width: auto; height: var(--control-h-sm); gap: var(--space-1); }
+.ed-graphbox .graph { min-height: 0; overflow: hidden; }
+.graph .axis--right text { text-anchor: start; }
+.graph .series--right { stroke-dasharray: 4 2; }
+.graph-legend .swatch--dash { width: 14px; height: 0; border-top: 2px dashed; border-radius: 0; background: transparent; }
+.ed-balance .row .label { color: var(--text-secondary); }
+.ed-balance .row .badge { height: 20px; }
+.ed-balance .row--crit { min-height: 18px; color: var(--text-muted); font-size: var(--fs-xs); }
+.ed-balance .row--crit .num { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ed-balance .ed-bar { margin: var(--space-0-5) 0; }
+.ed-strip .meta .badge { height: 20px; }

@@ -16,6 +16,7 @@ Szenen lassen sich ohne Server per Link teilen (komprimiert im URL-Fragment) und
 
 - **Aus dem Szenenmodell (Task_06):** `serializeScene`/`parseScene` (`src/core/scene/serialize.ts`, Format `docs/scene-format.md`) sind die Grundlage für Teilen per Link (z. B. komprimiertes JSON im URL-Fragment); `parseScene` prüft streng und migriert ältere Versionen. Laden/Speichern als Datei ist fertig (`src/ui/scene-file.ts`).
 - **Aus Task_08:** Szenen enthalten optional `scene.depth` (m, Standard 1 m, Format v1 ohne Versionssprung); CSV/Export-Köpfe mit Einheiten über `src/core/units/units.ts`; Anzeigeeinheiten (°C/K, W/m vs. W) sind eine lokale Einstellung, nicht Teil des Links.
+- **Aus Task_09 (CSV):** Der CSV-Export der Sensoren existiert (`src/sim/sensors/csv.ts`, Download `src/ui/download.ts`: Komma, Punkt, Kopf „ID Name (Einheit)“, Anzeigeeinheiten). Sensoren stehen in der Szene (`sensors`, optional) und kommen damit automatisch in Links/Einbettungen; der Verlauf nicht.
 
 ## Umfang
 
