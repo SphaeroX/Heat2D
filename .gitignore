@@ -1,0 +1,37 @@
+# Abhängigkeiten und Build
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+.vite/
+
+# Tests
+coverage/
+test-results/
+playwright-report/
+blob-report/
+tests/**/__screenshots__/*-actual.png
+tests/**/__screenshots__/*-diff.png
+.vitest-attachments/
+
+# Tauri / Rust (ab Task_22)
+src-tauri/target/
+src-tauri/gen/
+
+# Umgebung
+.env
+.env.*
+!.env.example
+
+# Agent-lokal
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

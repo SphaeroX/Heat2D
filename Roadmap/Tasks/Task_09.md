@@ -1,0 +1,88 @@
+# Task_09: Sensoren, Graphen und Energiebilanz
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_09.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Thermometer und Wärmestromsensoren lassen sich in die Szene setzen; ihre Werte erscheinen in einem Live-Graphen. Eine Energiebilanzanzeige (Quellen + Randflüsse vs. Änderung der gespeicherten Energie) und eine Genauigkeitsampel zeigen jederzeit, wie belastbar das Ergebnis ist.
+
+## Kontext & Abhängigkeiten
+
+- **Voraussetzung:** Task_08 archiviert.
+- **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Pflichtumfang“ (PhET-Befund: Lernende vertrauen Simulationen fast blind → sichtbare Plausibilitätsanzeigen), Architektur (Reduktion auf GPU, asynchroner Readback-Ring). Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+
+## Umfang
+
+**Gehört dazu:**
+
+- Sensortypen: Thermometer (Punkt, bilinear interpoliert), Wärmestromsensor (Fluss durch eine Linie in W/m bzw. W), Bereichsmittel (Rechteck).
+- Sensoren als Dokumentobjekte (verschiebbar, benannt, Undo).
+- GPU-Kernel, der alle Sensorwerte in einen kleinen Buffer schreibt; asynchroner Readback ohne Stocken.
+- Live-Graph mit Zeitachse (simulierte Zeit), mehreren Kurven, Achsen mit Einheiten, Pausieren/Zoomen.
+- Energiebilanz-Panel mit relativem Bilanzfehler; Genauigkeitsampel (Bilanzfehler, Zeitschrittverhältnis, Auflösung relativ zu kleinsten Körpern).
+- CSV-Export der Sensorzeitreihen.
+
+**Gehört nicht dazu:**
+
+- Anemometer (Task_15), Video/PNG-Export (Task_20).
+
+## Umsetzungsschritte
+
+1. Sensor-Dokumentobjekte und Werkzeug zum Setzen implementieren.
+2. Sensor-Auswertekernel (Interpolation, Linienintegral des Flusses) implementieren.
+3. Readback-Ring für Sensor- und Bilanzdaten anbinden.
+4. Graph-Komponente bauen (performant bei vielen Punkten, Downsampling).
+5. Energiebilanz und Genauigkeitsampel mit nachvollziehbaren Schwellen implementieren; Schwellen in `docs/` dokumentieren.
+6. CSV-Export implementieren.
+7. Tests schreiben.
+
+## Tests
+
+Alle Tests dieses Tasks werden permanent in `tests/` im Hauptverzeichnis des Projekts abgelegt (siehe `AGENTS.md`).
+
+- Thermometer an einer Stelle mit bekanntem linearen Feld liefert exakt den interpolierten Wert.
+- Wärmestromsensor über einer stationären 1D-Wand misst den analytischen Fluss (< 0,5 %).
+- Bilanzfehler in einer korrekten Szene < 1e-5 relativ; künstlich injizierter Fehler (Test-Hook) schaltet die Ampel auf Warnung.
+- CSV enthält Kopfzeile mit Einheiten und korrekte Werte.
+
+## Akzeptanzkriterien
+
+Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder einen konkreten Befehl belegt sind:
+
+- Alle Tests grün.
+- Sensoren aktualisieren sich bei 60 fps ohne sichtbares Stocken; Graph läuft höchstens 3 Frames nach.
+- Ampel und Bilanz sind im Editor sichtbar und auf DE/EN beschriftet.
+- Abgleich mit dem abgenommenen Entwurf: Die betroffenen Oberflächenteile wurden im Browser gegen das Design-Artefakt geprüft (Screenshot), Abweichungen sind keine oder im Artefakt nachgezogen und abgenommen.
+
+## Offene Fragen / Annahmen
+
+- Offen: genaue Ampel-Schwellen – Annahme: grün < 1e-4, gelb < 1e-2, rot darüber (relativer Bilanzfehler); in Erkenntnissen festhalten.
+
+## Notizen zu diesem Task
+
+Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
+
+## Abschluss-Checkliste
+
+Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
+
+- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+
+## Erkenntnisse für Folge-Agenten
+
+<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
+
+Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
+
+- **Umgesetzt (und Abweichungen vom Plan):**
+- **Learnings & Stolpersteine:**
+- **Wichtige Entscheidungen und ihre Gründe:**
+- **Auswirkungen auf Folge-Tasks:**
+- **Hinweise zu Tests und Befehlen:**

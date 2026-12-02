@@ -1,0 +1,108 @@
+# Task_14: Konvektion mit konjugierter Wärmeübertragung (Research)
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_14.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Temperatur- und Strömungsfeld sind über Boussinesq-Auftrieb gekoppelt; die Wärme wird in Fluid und Festkörper auf einem gemeinsamen Gitter konservativ transportiert (konjugierte Wärmeübertragung), sodass Wärmeübergangskoeffizienten Ergebnis statt Eingabe sind. Ventilatoren treiben Strömungen an; eine Regime-Anzeige sagt ehrlich, ob die Szene laminar aufgelöst, unteraufgelöst oder physikalisch turbulent ist.
+
+## Kontext & Abhängigkeiten
+
+- **Voraussetzung:** Task_13 archiviert.
+- **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: „Boussinesq trägt weiter als gedacht; die eigentliche Grenze ist die Turbulenz“, Ra-Abschätzungen, Benchmark-Tabelle (de Vahl Davis/Hortmann, Rayleigh-Bénard). Energy2D nutzte einen 130× zu schwachen Auftriebsparameter und den Mittelwert inkl. Festkörper als Referenz – beides vermeiden.
+
+## Umfang
+
+**Gehört dazu:**
+
+- Boussinesq-Auftrieb mit echtem g und β aus Stoffwerten; Referenztemperatur sinnvoll gewählt (nicht Mittel über Festkörper); hydrostatischer Anteil aus dem Druck herausgehalten.
+- Konservative, flussbegrenzte Advektion der Temperatur (zweite Ordnung) im Fluid; Diffusion über alle Zellen mit harmonischem Mittel (Konjugation automatisch).
+- Operator-Splitting pro Frame nach Bericht (Strömungsteilschritte, dann Diffusion für das Intervall).
+- Ventilator als Objekt (Impulsquelle in einer Fläche/Richtung, einstellbare Geschwindigkeit bzw. Volumenstrom).
+- Kennzahlen live: Ra, Re, Pr, Nusselt an markierten Flächen; Regime-Anzeige (laminar aufgelöst / unteraufgelöst-qualitativ / turbulent, 2D nicht repräsentativ); Warnung bei β·ΔT > 0,1.
+- Fluid als Material (Luft, Wasser) in der Bibliothek mit μ, β, Pr.
+
+**Gehört nicht dazu:**
+
+- Strömungsvisualisierung (Task_15), Strahlung (Task_16).
+- Nichtlineare Wasserdichte nahe 4 °C, Low-Mach-Formulierung (nach v1.0).
+
+## Research vorab
+
+Vom Nutzer für diesen Task gewählt. Vor dem ersten Code (aber nach der `RUN_`-Umbenennung) wird die Theorie aufgearbeitet. Erst wenn die Aufarbeitung steht, beginnen die Umsetzungsschritte.
+
+<!-- RESEARCH-OFFEN: Nach Abschluss der Aufarbeitung Link eintragen und diese Zeile löschen. -->
+
+- **Zu klärende Fragen:** Boussinesq-Kopplung und Gültigkeit, Referenztemperatur und hydrostatischer Druck, konjugierte Wärmeübertragung auf einem Gitter, Operator-Splitting und Zeitskalen, Kennzahlen (Ra, Nu, Re) und Regime-Schwellen, Benchmarks (de Vahl Davis, Hortmann, Rayleigh-Bénard).
+- **Vorgegebene Quellen / Normen / Referenzwerte:** Gjesdal et al. (arXiv physics/0305049), Le Quéré et al. 2005, Barletta (arXiv 2206.03046), Boffetta & Ecke 2012; `research_notes/physik_stand_der_technik.md`
+- **Ausgangspunkt – vorhandene Recherche:** Zuerst den Bericht `reports/Energy2D Nachfolger Recherche und Plan.md` und die Notizen unter `research_notes/Energy2D Nachfolger Recherche und Plan/` (physik_stand_der_technik.md, numerik_und_solver.md, gpu_technik_und_architektur.md, energy2d_bestandsaufnahme.md, vergleichbare_tools_und_features.md) zu diesem Thema auswerten. Was dort belegt ist, wird übernommen und nur zitiert; neu recherchiert wird nur, was fehlt, dort als ungeprüft/Lehrbuchwissen/Schätzung markiert ist oder sich widerspricht. Die Aufarbeitung verweist auf die genutzten Stellen statt sie zu kopieren.
+- **Freigabe durch den Nutzer vor der Umsetzung:** nein – nur informieren, wenn das Ergebnis vom Plan dieses Tasks abweicht
+
+Vorgehen:
+
+1. Recherchieren (Websuche, Fachliteratur, Dokumentation, Papers). Quellen mit Link notieren; keine Formel ohne Quelle oder eigene Herleitung übernehmen.
+2. Die Theorie in `docs/research/Task_14-<thema>.md` aufarbeiten: Modell und Formeln mit Einheiten, betrachtete Varianten mit Vor- und Nachteilen, gewählter Ansatz mit Begründung, Gültigkeitsgrenzen und Annahmen, numerische Fallstricke.
+3. **Testorakel ableiten:** Referenzwerte, analytische Lösungen, Grenzfälle oder Erhaltungsgrößen festhalten, gegen die die Tests in `tests/` prüfen. Die Tests prüfen gegen diese Werte, nicht gegen die eigene Implementierung.
+4. Weicht das Ergebnis vom Plan dieses Tasks ab, Umsetzungsschritte und Akzeptanzkriterien anpassen und den Nutzer informieren, bevor Code entsteht. Ist oben eine Freigabe verlangt, die Aufarbeitung dem Nutzer vorlegen und erst nach seiner ausdrücklichen Zustimmung mit der Umsetzung beginnen.
+5. Link auf die Aufarbeitung hier eintragen: **Aufarbeitung:** `docs/research/…`
+
+## Umsetzungsschritte
+
+1. Research abarbeiten (Kopplung, Splitting, Benchmarks, Kennzahl-Definitionen, Regime-Schwellen).
+2. Auftriebsterm und Referenztemperatur implementieren.
+3. Temperatur-Advektion mit Limiter in Flussform implementieren und mit Diffusion koppeln.
+4. Splitting und Zeitschrittsteuerung anpassen (CFL, Diffusions-Intervall).
+5. Ventilator-Objekt in Dokumentmodell, Rasterung und Solver einbauen.
+6. Kennzahlen, Nusselt-Auswertung und Regime-Anzeige implementieren.
+7. Benchmarks als Tests umsetzen und Durchsatz dokumentieren.
+
+## Tests
+
+Alle Tests dieses Tasks werden permanent in `tests/` im Hauptverzeichnis des Projekts abgelegt (siehe `AGENTS.md`).
+
+- De Vahl Davis Hohlraum, Pr = 0,71: mittlere Nusselt-Zahl 2,245 / 4,522 / 8,825 (Ra 1e4 / 1e5 / 1e6, Hortmann) innerhalb 1 % im Modus „Genau“, 5 % im Modus „Interaktiv“.
+- Rayleigh-Bénard zwischen starren Platten: Ra = 1600 klingt ab, Ra = 1800 wächst (kritisch 1707,76).
+- Konjugation: Wand zwischen zwei Fluidräumen – Fluss durch die Wand stationär gleich Fluss in beiden Fluiden (Bilanz < 1e-4).
+- Energieerhaltung geschlossene Box mit Konvektion: Bilanzfehler < 1e-5 relativ.
+- Regime-Anzeige: 10-cm-Spalt ΔT = 10 K → laminar; 2,5-m-Raum ΔT = 10 K → turbulent-Hinweis.
+
+## Akzeptanzkriterien
+
+Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder einen konkreten Befehl belegt sind:
+
+- Alle Tests grün.
+- Klassische Szenen (Heizkörper unter Fenster, Kühlkörper mit Ventilator) laufen stabil und plausibel; Kennzahlen und Regime sichtbar.
+- Ergebnis des Hohlraums wird im Modus „Genau“ in vertretbarer Zeit erreicht (Zeit dokumentiert).
+
+## Offene Fragen / Annahmen
+
+- Offen bis Research: genaue Regime-Schwellen (Ra-Grenzen relativ zur Auflösung).
+
+## Notizen zu diesem Task
+
+Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
+
+## Abschluss-Checkliste
+
+Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
+
+- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+
+## Erkenntnisse für Folge-Agenten
+
+<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
+
+Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
+
+- **Umgesetzt (und Abweichungen vom Plan):**
+- **Learnings & Stolpersteine:**
+- **Wichtige Entscheidungen und ihre Gründe:**
+- **Auswirkungen auf Folge-Tasks:**
+- **Hinweise zu Tests und Befehlen:**

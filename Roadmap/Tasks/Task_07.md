@@ -1,0 +1,90 @@
+# Task_07: Editor: Zeichnen und Bearbeiten live
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_07.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Nutzer zeichnen Rechtecke, Ellipsen und Polygone direkt im Simulationsfeld, wählen, verschieben, drehen und skalieren sie – während die Simulation weiterläuft – und bearbeiten Eigenschaften im Inspector. Die Zeitsteuerung (Play/Pause/Schritt/Reset) funktioniert. Das ist das „click'n'play“-Gefühl von Energy2D.
+
+## Kontext & Abhängigkeiten
+
+- **Voraussetzung:** Task_06 archiviert.
+- **Relevantes Vorwissen:** Dokumentmodell und Kommandos aus Task_06; Haupt-Editor-Entwurf aus Task_02. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+
+## Umfang
+
+**Gehört dazu:**
+
+- Werkzeuge: Auswahl, Rechteck, Ellipse, Polygon, Hand/Zoom; Griffe für Verschieben, Drehen, Skalieren.
+- Maus, Touch (Pinch-Zoom, Zwei-Finger-Pan, Stift) und Tastatur (Entf, Strg+Z/Y, Pfeiltasten, Esc).
+- Fangraster und Anzeige von Maßen in echten Einheiten (m, mm) beim Zeichnen.
+- Inspector für das ausgewählte Teil: Rolle, Leistung bzw. feste Temperatur, Geometrie numerisch editierbar mit Einheiten.
+- Zeitsteuerung: Play/Pause, Einzelschritt, Reset auf t=0, Anzeige der simulierten Zeit.
+- Gebietsgröße und Auflösung einstellen (256² bis 2048², sofern Gerät es schafft).
+
+**Gehört nicht dazu:**
+
+- Materialauswahl aus Bibliothek (Task_08), Sensoren (Task_09).
+- Kopieren/Einfügen und Gruppen – Annahme: Kopieren/Einfügen ja (einfach), Gruppen nein in v1.
+
+## Umsetzungsschritte
+
+1. Pointer-Event-Handling mit Umrechnung Bildschirm ↔ Weltkoordinaten (inkl. Zoom/Pan) bauen.
+2. Zeichenwerkzeuge für die drei Formen implementieren; alle Änderungen laufen über die Kommandos aus Task_06.
+3. Auswahl, Griffe und Transformationen umsetzen; Kopieren/Einfügen.
+4. Touch-Gesten und Tastaturkürzel umsetzen.
+5. Inspector mit Einheiten-Eingabefeldern bauen.
+6. Zeitsteuerung und Einstellungen für Gebietsgröße/Auflösung anbinden.
+7. Komponenten- bzw. E2E-Tests schreiben.
+
+## Tests
+
+Alle Tests dieses Tasks werden permanent in `tests/` im Hauptverzeichnis des Projekts abgelegt (siehe `AGENTS.md`).
+
+- Koordinatenumrechnung: Rundreise Bildschirm→Welt→Bildschirm exakt bei verschiedenen Zoomstufen.
+- Zeichnen eines Rechtecks per simulierter Pointer-Events erzeugt ein Formobjekt mit den erwarteten Weltmaßen.
+- Verschieben während laufender Simulation löst Neu-Rasterung aus, Simulation läuft weiter (E2E).
+- Undo nach Zeichnen entfernt die Form; Redo stellt sie wieder her.
+- Inspector-Eingabe „25 mm“ setzt intern 0,025 m.
+
+## Akzeptanzkriterien
+
+Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder einen konkreten Befehl belegt sind:
+
+- Alle Tests grün.
+- Manuell geprüft: Zeichnen, Verschieben, Drehen per Maus und per Touch (Tablet-Emulation) bei laufender Simulation ohne Ruckeln über 30 fps bei 512².
+- Kein UI-Text ohne i18n-Schlüssel (Test oder Lint-Regel).
+- Abgleich mit dem abgenommenen Entwurf: Die betroffenen Oberflächenteile wurden im Browser gegen das Design-Artefakt geprüft (Screenshot), Abweichungen sind keine oder im Artefakt nachgezogen und abgenommen.
+
+## Offene Fragen / Annahmen
+
+- Annahme: Polygon-Werkzeug per Klick-Punkte, Doppelklick/Tap auf Startpunkt schließt.
+
+## Notizen zu diesem Task
+
+Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
+
+## Abschluss-Checkliste
+
+Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
+
+- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+
+## Erkenntnisse für Folge-Agenten
+
+<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
+
+Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
+
+- **Umgesetzt (und Abweichungen vom Plan):**
+- **Learnings & Stolpersteine:**
+- **Wichtige Entscheidungen und ihre Gründe:**
+- **Auswirkungen auf Folge-Tasks:**
+- **Hinweise zu Tests und Befehlen:**

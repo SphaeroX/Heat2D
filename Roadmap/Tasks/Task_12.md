@@ -1,0 +1,86 @@
+# Task_12: CPU-Fallback-Modus (Meilenstein Leitungs-MVP)
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_12.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Auf Geräten ohne WebGPU läuft die Wärmeleitung mit dem f64-Referenzlöser in einem Web Worker auf einem kleinen Gitter (z. B. 128²); die App zeigt deutlich an, dass sie im CPU-Modus läuft. Damit ist das Leitungs-MVP auf praktisch allen Geräten nutzbar.
+
+## Kontext & Abhängigkeiten
+
+- **Voraussetzung:** Task_11 archiviert.
+- **Relevantes Vorwissen:** Referenzlöser aus Task_04 und Löserschnittstelle aus Task_05. Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: WebGPU-Verbreitung (Linux nur ~19 %), COOP/COEP-Problem → Fallback einsträngig in einem Worker. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+
+## Umfang
+
+**Gehört dazu:**
+
+- Worker-Wrapper um den Referenzlöser hinter der gemeinsamen Löserschnittstelle (inkl. Rasterung auf CPU, Sensoren, Energiebilanz).
+- Rendering des Feldes ohne WebGPU (Canvas 2D/ImageData mit derselben Farbskala).
+- Automatische Wahl GPU/CPU beim Start, manuelle Umschaltung für Tests; Anzeige in der Statusleiste mit Erklärung.
+- Begrenzung der Auflösung im CPU-Modus; Szenen mit höherer Auflösung werden heruntergerechnet geladen (mit Hinweis).
+- Meilenstein: Leitungs-MVP – README-Status und kurze Nutzer-Doku aktualisieren.
+
+**Gehört nicht dazu:**
+
+- Strömung und Strahlung im CPU-Modus – Annahme: werden später als Referenz ebenfalls auf CPU vorhanden sein (Tests), im Fallback aber erst bei Bedarf freigeschaltet.
+- Mehrere Worker-Threads (COOP/COEP).
+
+## Umsetzungsschritte
+
+1. Worker-Kommunikation (Nachrichten, Transferables) und Schnittstellenadapter implementieren.
+2. CPU-Rasterung der Formen (SDF-Referenz aus Task_06) einbinden.
+3. Canvas-2D-Renderer mit Farbskala, Isothermen optional vereinfacht.
+4. Start-Logik, Umschaltung und Statusanzeige umsetzen.
+5. Auflösungsbegrenzung und Hinweise umsetzen.
+6. Tests schreiben; README-Status und Nutzer-Doku zum Meilenstein aktualisieren.
+
+## Tests
+
+Alle Tests dieses Tasks werden permanent in `tests/` im Hauptverzeichnis des Projekts abgelegt (siehe `AGENTS.md`).
+
+- Gleiche Szene im CPU- und GPU-Modus liefert innerhalb der dokumentierten Toleranz gleiche Sensorwerte (bei gleicher Auflösung).
+- Ohne `navigator.gpu` startet die App im CPU-Modus und simuliert (E2E mit deaktiviertem WebGPU).
+- Worker blockiert den Haupt-Thread nicht (UI-Interaktion während laufender Simulation).
+
+## Akzeptanzkriterien
+
+Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder einen konkreten Befehl belegt sind:
+
+- Alle Tests grün.
+- CPU-Modus erreicht ≥ 20 sichtbare Frames/s bei 128² auf dem Entwicklungsrechner (gemessen, dokumentiert).
+- Leitungs-MVP ist in README und Nutzer-Doku als erreicht vermerkt; der Nutzer wurde informiert, um den Meilenstein selbst zu prüfen.
+- Abgleich mit dem abgenommenen Entwurf: Die betroffenen Oberflächenteile wurden im Browser gegen das Design-Artefakt geprüft (Screenshot), Abweichungen sind keine oder im Artefakt nachgezogen und abgenommen.
+
+## Offene Fragen / Annahmen
+
+Keine.
+
+## Notizen zu diesem Task
+
+Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
+
+## Abschluss-Checkliste
+
+Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
+
+- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+
+## Erkenntnisse für Folge-Agenten
+
+<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
+
+Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
+
+- **Umgesetzt (und Abweichungen vom Plan):**
+- **Learnings & Stolpersteine:**
+- **Wichtige Entscheidungen und ihre Gründe:**
+- **Auswirkungen auf Folge-Tasks:**
+- **Hinweise zu Tests und Befehlen:**

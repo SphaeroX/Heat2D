@@ -1,0 +1,83 @@
+# Task_21: Beispiel- und Validierungsgalerie
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_21.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Eine Galerie mit eigenen Beispielszenen (keine Energy2D-Dateien) zeigt, was Heat2D kann; eine Validierungsgalerie führt alle Benchmarks in der App aus und zeigt Soll- und Ist-Werte bei aktueller Auflösung und Modus. Das macht die Belastbarkeit öffentlich sichtbar – das zentrale Unterscheidungsmerkmal gegenüber Energy2D.
+
+## Kontext & Abhängigkeiten
+
+- **Voraussetzung:** Task_20 archiviert.
+- **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Benchmark-Tabelle mit Sollwerten und Belegstatus; Positionierung „Tiefe statt Breite“. Benchmark-Szenen existieren bereits als Tests aus Task_11, 13, 14, 16. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+
+## Umfang
+
+**Gehört dazu:**
+
+- 10–20 Beispielszenen in Kategorien (Leitung, Konvektion, Strahlung, Sonne/Gebäude, Elektronik-Kühlung), jeweils mit kurzer Erklärung in DE/EN.
+- Validierungsgalerie: ISO 10211 Fall 1/2, de Vahl Davis, Rayleigh-Bénard-Einsetzen, deckelgetriebener Hohlraum, DFG-Zylinder, Hottel-Sichtfaktoren, Erhaltungstests; je Fall Sollwert, Quelle, erreichter Wert, Abweichung, Ampel.
+- Startseite/Galerie-Ansicht (Design vorher im Artefakt ergänzen und abnehmen lassen).
+- Wiederverwendung der Test-Szenen (eine Quelle für Tests und Galerie).
+
+**Gehört nicht dazu:**
+
+- Geführte Lektionen/Aufgaben für Schulen (nach v1.0).
+
+## Umsetzungsschritte
+
+1. Galerie-Ansicht im Design-Artefakt ergänzen und vom Nutzer abnehmen lassen.
+2. Beispielszenen bauen und Texte (DE/EN) schreiben.
+3. Validierungsfälle als Szenen + Auswertefunktionen aus den Tests extrahieren und gemeinsam nutzen.
+4. Galerie- und Validierungs-UI implementieren.
+5. Tests schreiben.
+
+## Tests
+
+Alle Tests dieses Tasks werden permanent in `tests/` im Hauptverzeichnis des Projekts abgelegt (siehe `AGENTS.md`).
+
+- Jede Beispielszene lädt, läuft 100 Schritte ohne Warnung der Genauigkeitsampel (Smoke-Test).
+- Validierungsgalerie und Testsuite nutzen dieselben Szenen- und Sollwertdateien (Test prüft Identität).
+- Validierungsfälle im Modus „Genau“ liefern grüne Ampeln (langsame Testgruppe).
+
+## Akzeptanzkriterien
+
+Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder einen konkreten Befehl belegt sind:
+
+- Alle Tests grün.
+- Galerie und Validierungsgalerie sind in der App erreichbar und auf DE/EN beschriftet.
+- Der Nutzer hat die Auswahl der Beispielszenen gesehen (Liste in den Notizen).
+- Abgleich mit dem abgenommenen Entwurf: Die betroffenen Oberflächenteile wurden im Browser gegen das Design-Artefakt geprüft (Screenshot), Abweichungen sind keine oder im Artefakt nachgezogen und abgenommen.
+
+## Offene Fragen / Annahmen
+
+- Offen: Auswahl der Beispielszenen – Vorschlag erstellen und vom Nutzer bestätigen lassen.
+
+## Notizen zu diesem Task
+
+Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
+
+## Abschluss-Checkliste
+
+Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
+
+- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+
+## Erkenntnisse für Folge-Agenten
+
+<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
+
+Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
+
+- **Umgesetzt (und Abweichungen vom Plan):**
+- **Learnings & Stolpersteine:**
+- **Wichtige Entscheidungen und ihre Gründe:**
+- **Auswirkungen auf Folge-Tasks:**
+- **Hinweise zu Tests und Befehlen:**

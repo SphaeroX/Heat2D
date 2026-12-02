@@ -1,0 +1,84 @@
+# Task_20: Teilen, Einbetten, Export
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_20.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Szenen lassen sich ohne Server per Link teilen (komprimiert im URL-Fragment) und per iframe in Webseiten/Lernplattformen einbetten (schlanke Ansicht mit optionaler Bedienung). Bilder (PNG), Videos (WebCodecs/MediaRecorder) und Daten (CSV, Feldexport) können exportiert werden.
+
+## Kontext & Abhängigkeiten
+
+- **Voraussetzung:** Task_19 archiviert.
+- **Relevantes Vorwissen:** Bericht `reports/Energy2D Nachfolger Recherche und Plan.md`: Teilen über das URL-Fragment (geht nicht an einen Server), WebCodecs-Verbreitung, Einbettung für Schulen wichtiger als zusätzliche Physik. Abgenommenes Design: `Roadmap/README.md`, Abschnitt "Design-Referenz", und `docs/design.md`; Gestaltungswerte nur aus den zentralen Tokens.
+
+## Umfang
+
+**Gehört dazu:**
+
+- Teilen-Link: JSON → Kompression (z. B. deflate) → Base64url im Fragment; Größenlimit mit Hinweis; Laden aus Link beim Start.
+- Einbettungsmodus (URL-Parameter): nur Feld + Zeitsteuerung, optional Sensoren/Graph; Snippet-Generator für iframe.
+- PNG-Export (Feld mit Legende), Video-Export (WebM/MP4 je nach Browser), CSV (Sensoren, existiert seit Task_09) und Feldexport (Temperatur-/Geschwindigkeitsfeld als CSV oder VTK-Bild).
+- Teilen-/Export-Dialog.
+
+**Gehört nicht dazu:**
+
+- Cloud-Galerie, Kurz-URLs mit Server.
+
+## Umsetzungsschritte
+
+1. Serialisierung + Kompression + Fragment-Codierung implementieren.
+2. Start-Logik zum Laden aus dem Fragment implementieren.
+3. Einbettungsmodus und Snippet-Generator bauen.
+4. PNG-, Video- und Feldexport implementieren.
+5. Dialog bauen (Artefakt vorher ergänzen und abnehmen lassen, falls nicht abgedeckt).
+6. Tests schreiben.
+
+## Tests
+
+Alle Tests dieses Tasks werden permanent in `tests/` im Hauptverzeichnis des Projekts abgelegt (siehe `AGENTS.md`).
+
+- Rundreise Szene → Link → Szene ist verlustfrei.
+- Zu große Szenen werden mit verständlicher Meldung statt kaputtem Link behandelt.
+- Einbettungsmodus blendet Editor-Werkzeuge aus (E2E).
+- PNG-Export hat die erwarteten Maße und enthält die Legende; Feldexport-Werte entsprechen dem GPU-Feld.
+
+## Akzeptanzkriterien
+
+Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder einen konkreten Befehl belegt sind:
+
+- Alle Tests grün.
+- Ein geteilter Link öffnet die Szene in einem frischen Browserprofil; ein iframe-Snippet funktioniert in einer lokalen Testseite.
+- Abgleich mit dem abgenommenen Entwurf: Die betroffenen Oberflächenteile wurden im Browser gegen das Design-Artefakt geprüft (Screenshot), Abweichungen sind keine oder im Artefakt nachgezogen und abgenommen.
+
+## Offene Fragen / Annahmen
+
+Keine.
+
+## Notizen zu diesem Task
+
+Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
+
+## Abschluss-Checkliste
+
+Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
+
+- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+
+## Erkenntnisse für Folge-Agenten
+
+<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
+
+Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
+
+- **Umgesetzt (und Abweichungen vom Plan):**
+- **Learnings & Stolpersteine:**
+- **Wichtige Entscheidungen und ihre Gründe:**
+- **Auswirkungen auf Folge-Tasks:**
+- **Hinweise zu Tests und Befehlen:**
