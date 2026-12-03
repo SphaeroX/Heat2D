@@ -11,6 +11,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:mcp": "vite build --ssr src/mcp/main.ts --outDir dist-mcp --emptyOutDir",
+    "mcp": "node dist-mcp/main.js",
     "preview": "vite preview",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
@@ -23,9 +25,11 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@playwright/test": "^1.65.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "@vitest/browser-playwright": "^5.1.2",
     "@webgpu/types": "^0.1.74",
     "playwright": "^1.65.2",
@@ -34,5 +38,9 @@
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "ws": "^8.23.1"
   }
 }

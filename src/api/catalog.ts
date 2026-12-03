@@ -756,7 +756,8 @@ export const COMMANDS: readonly CommandDef[] = [
     returns: "{ time } beim Anhalten",
     example: { duration: 0 },
     run: (ctx, p) => {
-      const now = ctx.host.stats()?.simTime ?? 0;
+      // Planerzeit (nach Reset/Laden sofort aktuell), sonst der Laufzeitstand
+      const now = ctx.scheduler.time ?? ctx.host.stats()?.simTime ?? 0;
       const d = p.duration as number;
       if (!(d > 0)) {
         ctx.host.setRunning(false);
@@ -851,6 +852,31 @@ export const COMMANDS: readonly CommandDef[] = [
         const k = r ? r.ids.indexOf(id) : -1;
         return r && k >= 0 ? (r.values[k] as number) : undefined;
       });
+    },
+  },
+  {
+    name: "view.image",
+    group: "query",
+    summary:
+      "Bild (PNG) des aktuellen Temperaturfelds mit der eingestellten Farbskala; ein Pixel je Zelle, bei großen Gittern verkleinert. Dazu Farbskala und Temperaturbereich (K).",
+    params: {
+      maxSize: {
+        type: "number",
+        integer: true,
+        min: 16,
+        max: 2048,
+        optional: true,
+        description: "längste Bildseite in px (Standard 512)",
+      },
+    },
+    returns: "{ mimeType, data (Base64), width, height, colormap, range }",
+    example: { maxSize: 256 },
+    run: async ({ host }, p) => {
+      if (!host.image)
+        throw new ApiError("unavailable", "Bildexport wird von dieser Anwendung nicht unterstützt");
+      const img = await host.image((p.maxSize as number | undefined) ?? 512);
+      if (!img) throw new ApiError("unavailable", "kein Feld vorhanden (Laufzeit startet noch?)");
+      return img;
     },
   },
   {

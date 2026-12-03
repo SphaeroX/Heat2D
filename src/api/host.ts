@@ -8,6 +8,17 @@ import type { AccuracyMode } from "../sim/modes";
 import type { SensorLog } from "../sim/sensors/log";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
 
+export interface ApiImage {
+  mimeType: "image/png";
+  /** Base64 */
+  data: string;
+  width: number;
+  height: number;
+  /** Farbskala und Bereich der Abbildung, K */
+  colormap: string;
+  range: { minK: number; maxK: number };
+}
+
 export type ApiSpeed = 1 | 10 | 100 | 1000 | "max";
 export type ApiTimeMode = "transient" | "conduction";
 
@@ -73,4 +84,9 @@ export interface ApiHost {
   locale(): "de" | "en";
   /** Gittergrenze des Rechenwerks (CPU-Modus 256, sonst null) */
   gridLimit(): number | null;
+  /**
+   * Bild des aktuellen Felds (Task_19) mit der eingestellten Farbskala, längere Seite ≤ maxSize px; null, wenn
+   * gerade kein Feld vorliegt. Fehlt die Methode, gibt es keinen Bildexport.
+   */
+  image?(maxSize: number): Promise<ApiImage | null>;
 }

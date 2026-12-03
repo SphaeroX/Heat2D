@@ -1,6 +1,6 @@
 # Heat2D – Kurzanleitung
 
-> Stand: 2026-12-03, nach Task_18. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU), **Wärmestrahlung** zwischen Oberflächen, **Sonneneinstrahlung** und **geregelte Heizungen**.
+> Stand: 2026-12-03, nach Task_19. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU), **Wärmestrahlung** zwischen Oberflächen, **Sonneneinstrahlung** und **geregelte Heizungen**.
 
 ## Starten
 
@@ -71,6 +71,10 @@
 - **Bearbeiten → Skriptkonsole …** führt JavaScript aus: `await heat.shape.add({ kind: "rect", width: "2 cm", height: "1 cm" })`, `await heat.sensors.read()`, `await heat.sim.runFor({ duration: "1 h" })` … Alle Kommandos mit Parametern und Beispielen: [`api.md`](api.md). Werte mit Einheit als Text („20 °C“, „5 mm“).
 - **Zeitgesteuert:** `heat.every(60, fn)` und `heat.at("1 h", fn)` laufen in **simulierter** Zeit und feuern genau dort, unabhängig von der Rechengeschwindigkeit. „Stopp“ beendet Skript und Aufgaben.
 - Skripte laufen abgeschottet ohne Zugriff auf Seite, Dateien oder Netz. Bearbeitungen aus Skripten lassen sich wie gewohnt rückgängig machen.
+
+## KI-Assistent über MCP (seit Task_19)
+
+- Claude oder ein anderer MCP-Client kann Heat2D bedienen: Szenen bauen, rechnen, Messwerte und Bilder lesen. Einrichtung: [`mcp.md`](mcp.md). Der Zugriff beginnt erst nach **Datei → KI-Verbindung (MCP) → „Verbinden und erlauben“** und endet mit „Trennen“; die Statusleiste zeigt „MCP“, solange er besteht.
 
 ## Wie belastbar sind die Zahlen?
 

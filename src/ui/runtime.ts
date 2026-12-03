@@ -11,6 +11,13 @@ import type { Visual } from "./view-settings";
 
 export type Backend = "gpu" | "cpu";
 
+export interface FieldSnapshot {
+  nx: number;
+  ny: number;
+  tRef: number;
+  theta: Float32Array;
+}
+
 export interface Runtime {
   readonly backend: Backend;
   /** Sensorverlauf der Szene (simulierte Zeit) */
@@ -42,6 +49,8 @@ export interface Runtime {
    * verkürzt; ∞ = keine Grenze.
    */
   setTimeLimit(t: number): void;
+  /** Temperaturfeld für den Bildexport (Task_19): θ = T − T_ref zeilenweise, j = 0 unten; null ohne Feld. */
+  readField(): Promise<FieldSnapshot | null>;
   /** „Reset auf t = 0“ */
   reset(): void;
   stepOnce(): void;

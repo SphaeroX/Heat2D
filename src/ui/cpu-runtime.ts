@@ -11,7 +11,7 @@ import { SensorLog } from "../sim/sensors/log";
 import type { SensorSpec } from "../sim/sensors/program";
 import type { SteadyResult } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
-import type { Runtime } from "./runtime";
+import type { FieldSnapshot, Runtime } from "./runtime";
 import { FRAME_BUDGET_MS, type OverlayLayout, type RuntimeStats, type SensorReading } from "./sim-runtime";
 import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
 import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
@@ -384,6 +384,12 @@ export class CpuRuntime implements Runtime {
       this.winSim = f.time;
     }
     this.emit();
+  }
+
+  /** Temperaturfeld des zuletzt gezeichneten Bilds (Bildexport, Task_19). */
+  async readField(): Promise<FieldSnapshot | null> {
+    const f = this.drawn;
+    return f ? { nx: f.nx, ny: f.ny, tRef: f.tRef, theta: f.theta.slice() } : null;
   }
 
   private colorLut(name: ColormapName): Uint8Array {

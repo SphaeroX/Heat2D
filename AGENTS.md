@@ -27,6 +27,7 @@ npm install                 # Abhängigkeiten
 npx playwright install chromium   # Browser für GPU-/E2E-Tests
 npm run dev                 # Entwicklungsserver
 npm run build               # Produktions-Build
+npm run build:mcp           # MCP-Server bauen (dist-mcp/main.js, Einrichtung docs/mcp.md)
 npm test                    # alle Vitest-Tests (unit + browser)
 npx vitest run tests/unit/foo.test.ts   # einzelne Datei
 npm run lint                # Biome Lint
@@ -46,6 +47,7 @@ Lies nur die Dateien, die für deine aktuelle Aufgabe relevant sind:
 - [docs/design.md](docs/design.md) – Lies das, bevor du an der Oberfläche arbeitest. Tokens, Komponenten, Farbskalen, Touch-/Fokusregeln, Editor-Layout; Quellen unter `docs/design/`.
 - [docs/materials.md](docs/materials.md) – Lies das, bevor du Stoffwerte änderst oder ergänzt. Generierte Liste der Materialbibliothek mit Quellen.
 - [docs/api.md](docs/api.md) – Lies das, bevor du Kommandos, Skripte oder die MCP-Anbindung nutzt oder änderst. Generiert aus `src/api/catalog.ts`.
+- [docs/mcp.md](docs/mcp.md) – Lies das, bevor du den MCP-Server, die Brücke zur App oder die Einrichtung in MCP-Clients änderst.
 - [docs/scene-format.md](docs/scene-format.md) – Lies das, bevor du Dokumentmodell, Szenendateien, Kommando-API oder Teilen änderst. JSON-Format v1, Einheiten, Versionierung.
 - [docs/user-guide.md](docs/user-guide.md) – Kurzanleitung für Nutzer (Funktionsumfang und Grenzen); bei neuen Funktionen oder geänderten Grenzen mitpflegen.
 - `docs/research/` – Lies die passende Aufarbeitung, bevor du Physik oder Numerik änderst.

@@ -516,6 +516,21 @@ Kennzahlen der gekoppelten Strömung (Pr, Ra, Re, Gr, Regime, Grenzschicht in Ze
 await heat.call("metrics.get", {});
 ```
 
+### `view.image`
+
+Bild (PNG) des aktuellen Temperaturfelds mit der eingestellten Farbskala; ein Pixel je Zelle, bei großen Gittern verkleinert. Dazu Farbskala und Temperaturbereich (K).
+
+- Bearbeitung: nein
+- Rückgabe: { mimeType, data (Base64), width, height, colormap, range }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `maxSize` | Ganzzahl | nein | längste Bildseite in px (Standard 512) |
+
+```js
+await heat.call("view.image", {"maxSize":256});
+```
+
 ### `commands.list`
 
 Katalog aller Kommandos mit Beschreibung und Parameterschema (JSON-Schema).

@@ -24,6 +24,7 @@ let {
   flow = null,
   radiation = null,
   sun = null,
+  mcp = false,
 }: {
   t: Translate;
   locale: Locale;
@@ -51,6 +52,8 @@ let {
   radiation?: RadiationRuntimeStats | null;
   /** Sonne (Task_17): Profilwinkel (rad), G₂D (W/m²), Deposition berechnet */
   sun?: { beta: number; irradiance: number; ready: boolean } | null;
+  /** KI-Verbindung (MCP, Task_19) aktiv */
+  mcp?: boolean;
 } = $props();
 
 const sunItem = $derived.by(() => {
@@ -155,6 +158,9 @@ const adapterName = $derived(
   <span class="item" data-testid="step-count">{t("status.steps", { v: formatInteger(stepCount, locale) })}</span>
   {#if sunItem}
     <span class="item" data-testid="sun-status">{sunItem}</span>
+  {/if}
+  {#if mcp}
+    <span class="badge badge--ok" data-testid="mcp-badge" title={t("mcp.badgeTitle")}>{t("mcp.badge")}</span>
   {/if}
   {#if radItem}
     <span class="item" data-testid="radiation-status" title={radItem.title}>

@@ -2,6 +2,8 @@
 import { onMount, untrack } from "svelte";
 import { HeatApi } from "../api/api";
 import type { ApiHost } from "../api/host";
+import { type LinkStatus, McpLink } from "../api/mcp-link";
+import { MCP_DEFAULT_PORT } from "../api/mcp-protocol";
 import { ScriptHost } from "../api/script/host";
 import { workerConnector } from "../api/script/worker-connector";
 import { applyCommand, type Command } from "../core/scene/commands";
@@ -43,6 +45,7 @@ import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
 import Legend from "./components/Legend.svelte";
 import MaterialLibrary from "./components/MaterialLibrary.svelte";
+import McpDialog from "./components/McpDialog.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
 import ScriptConsole from "./components/ScriptConsole.svelte";
@@ -71,6 +74,7 @@ import { nextShapeId, type ShapeKind } from "./editor/shape-ops";
 import { shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
 import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
+import { fieldPng } from "./field-image";
 import { type GpuState, gpuMessage } from "./gpu-state";
 import { formatInteger, formatNumber, formatQuantity, formatScientific } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
@@ -544,6 +548,11 @@ const apiHost: ApiHost = {
   csvUnits: () => ({ temperature: units.temperature, power: units.power }),
   locale: () => locale,
   gridLimit: () => (cpu ? CPU_MAX_GRID : null),
+  image: async (maxSize) => {
+    const f = await runtime?.readField();
+    const v = untrack(() => visual);
+    return f ? fieldPng(f, { colormap: v.colormap, range: v.range }, maxSize) : null;
+  },
 };
 const api = new HeatApi(apiHost);
 untrack(() => onApi?.(api));
@@ -555,6 +564,35 @@ const scriptHost = () => {
   return scripts;
 };
 onMount(() => () => scripts?.stop());
+/** KI-Verbindung (MCP, Task_19): verbindet nur nach Zustimmung im Dialog */
+const MCP_PORT_KEY = "heat2d.mcp.port";
+let mcpOpen = $state(false);
+let mcpStatus = $state<LinkStatus>("disconnected");
+let mcpError = $state("");
+let mcpCalls = $state(0);
+let mcpPort = $state(Number(read(MCP_PORT_KEY)) || MCP_DEFAULT_PORT);
+let mcpLink: McpLink | null = null;
+function mcpConnect(port: number) {
+  mcpLink?.close();
+  mcpPort = port;
+  write(MCP_PORT_KEY, String(port));
+  const link = new McpLink(api, `ws://127.0.0.1:${port}`);
+  link.onStatus = (s) => {
+    mcpStatus = s;
+    mcpError = link.error;
+    mcpCalls = link.calls;
+  };
+  link.onCall = () => {
+    mcpCalls = link.calls;
+  };
+  mcpLink = link;
+  link.connect().catch(() => {});
+}
+function mcpDisconnect() {
+  mcpLink?.close();
+  mcpLink = null;
+}
+onMount(() => () => mcpLink?.close());
 const controller = new EditorController(host);
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
 let sensorKind = $state<SensorKind>("thermometer");
@@ -1005,6 +1043,11 @@ const fileEntries = $derived<MenuEntry[]>([
     label: t("file.exampleSun"),
     action: () => loadDoc(parseScene(sunExampleScene)),
     testid: "file-example-sun",
+  },
+  {
+    label: t("mcp.open"),
+    action: () => (mcpOpen = true),
+    testid: "file-mcp",
   },
   { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
   { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
@@ -1514,6 +1557,7 @@ function openProps(id: string | null) {
       flow={stats.flow}
       radiation={stats.radiation}
       sun={stats.sun}
+      mcp={mcpStatus === "connected"}
     />
   {:else}
     {#if layout === "tablet-l"}
@@ -1662,6 +1706,18 @@ function openProps(id: string | null) {
         </div>
       </div>
     {/if}
+  {/if}
+  {#if mcpOpen}
+    <McpDialog
+      {t}
+      status={mcpStatus}
+      error={mcpError}
+      calls={mcpCalls}
+      port={mcpPort}
+      onConnect={mcpConnect}
+      onDisconnect={mcpDisconnect}
+      onClose={() => (mcpOpen = false)}
+    />
   {/if}
   {#if libraryTarget}
     <MaterialLibrary

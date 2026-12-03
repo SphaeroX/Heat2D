@@ -136,4 +136,17 @@ export class FakeHost implements ApiHost {
   gridLimit(): number | null {
     return null;
   }
+  async image(maxSize: number) {
+    // 1 × 1 px PNG (schwarz) als Platzhalter
+    const data =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    return {
+      mimeType: "image/png" as const,
+      data,
+      width: Math.min(1, maxSize),
+      height: 1,
+      colormap: "inferno",
+      range: { minK: 293.15, maxK: 300 },
+    };
+  }
 }

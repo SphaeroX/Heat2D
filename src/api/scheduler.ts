@@ -38,6 +38,13 @@ export class SimScheduler {
   /** Grenze hat sich geändert (Laufzeit nachführen) */
   onLimit: ((limit: number) => void) | null = null;
 
+  private known = false;
+
+  /** zuletzt gemeldete simulierte Zeit (Bild oder Zeitsprung); null, solange keine gemeldet wurde */
+  get time(): number | null {
+    return this.known ? this.now : null;
+  }
+
   /** Anzahl geplanter Aufgaben */
   get pending(): number {
     return this.entries.length;
@@ -90,6 +97,7 @@ export class SimScheduler {
    */
   advance(time: number): void {
     this.now = time;
+    this.known = true;
     if (this.holding !== null) return;
     for (;;) {
       const e = this.earliest();
@@ -123,6 +131,7 @@ export class SimScheduler {
   /** Zeitsprung (Reset auf t = 0, neue Szene): einmalige Aufgaben bleiben, periodische setzen neu auf. */
   reset(time: number): void {
     this.now = time;
+    this.known = true;
     this.holding = null;
     for (const e of this.entries) {
       if (e.period > 0) {

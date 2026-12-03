@@ -9,6 +9,7 @@
 - Oberfläche: Svelte 5 (Runes) für Panels, Inspector, Graphen. Das Simulationsfeld (Canvas + WebGPU) ist frameworkunabhängig.
 - Build: Vite 8. Desktop-Hülle: Tauri 2 (ab Task_22).
 - Typen für WebGPU: `@webgpu/types`.
+- MCP (Task_19): offizielles TypeScript-SDK v2 (`@modelcontextprotocol/server`, im Test `@modelcontextprotocol/client`), WebSocket-Server der Brücke mit `ws` (Node). Der Server läuft als eigener Node-Prozess (`dist-mcp/`), nicht im Browser-Bundle.
 
 ## Architektur
 
@@ -36,7 +37,7 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_18)
+## Code-Struktur (Stand Task_19)
 
 | Pfad | Inhalt |
 |---|---|
@@ -85,6 +86,7 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/render/overlay.ts` + `overlay-compute.wgsl` + `overlay.wgsl` | **Feld-Overlays** (Task_10): `FieldOverlay` rechnet je Bild Min/Max des Felds (ordnungserhaltende u32-Schlüssel, atomicMin/Max) und die Wärmestromvektoren an den sichtbaren Pfeilorten (Flächenflüsse aus `face-flux.wgsl`, größter Betrag per atomicMax), zeichnet Isothermen (Vollbild-Pass, Abstand |f − round f|/|∇f| in Pixeln) und Pfeile (instanziert, Abstandsfeld) in Bildschirmauflösung auf einen eigenen Canvas (vormultipliziertes Alpha); Statistik über einen Ring aus 3 Staging-Buffern asynchron. |
 | `src/ui/sim-runtime.ts` | rAF-Schleife: Superschritte je Bild + Rendern in einem Command-Buffer, neue Arbeit erst nach `onSubmittedWorkDone`; Frame-Budget (`frame-budget.ts`, 12 ms GPU-Zeit) regelt die Schritte je Bild; Energiediagnose asynchron je 0,5 s; Neuaufbau nach Geräteverlust. Szene als Dokument: `setScene(doc)` rastert asynchron auf der GPU (nur Änderungen, immer nur der neueste Stand – Zwischenstände beim Ziehen entfallen, solange eine Rasterung läuft) und ruft bei gleichem Gitter `GpuHeatSolver.updateRegion` (nur geänderte Zeilenabschnitte hochladen, bitgleich zu `setProblem`), sonst `setProblem` (Feld bleibt); simulierte Zeit und Schrittzahl zählt die Laufzeit über Problemwechsel hinweg (`simTime`, `stepCount`, Echtzeitfaktor; Löserzeit beginnt je `setProblem` bei 0); `loadScene` setzt nach dem Laden auf t = 0; RKL2 mit τ = 27·Δt_pos (s = 10); „Reset auf t = 0“ setzt das energietreue `T₀` der Szene. Seit Task_09: Sensorauswertung im selben Auftrag wie die Schritte jedes Bildes (Szenensensoren + Fühler „T unter dem Zeiger“), Verlauf in `runtime.log`, Änderungen nur an Sensoren/Name/Tiefe ohne Neu-Rasterung (Bilanz läuft weiter), Testhaken `injectBalanceErrorForTest`. Seit Task_10: `setVisual(Visual)` (Farbskala, Bereich in K, Isothermen, Pfeile, Statistik), `setOverlayLayout` (Viewport und Feldrechteck in CSS-px, dpr), Overlay im selben Auftrag nach dem Feld-Render-Pass, Feldstatistik als `RuntimeStats.field`. |
 | `src/api/` | **Kommando-API** (Task_18): `catalog.ts` (einzige Quelle aller Kommandos: Name, Gruppe, Beschreibung, Parameterschema, Rückgabe, Beispiel, Ausführung), `schema.ts` (Prüfung mit Pfad, Größen über das Einheitenmodul, `toJsonSchema` für MCP), `errors.ts` (`ApiError`: invalid_params, unknown_command, rejected, unavailable, internal), `host.ts` (`ApiHost`, `ApiStats`), `api.ts` (`HeatApi`: `call`/`callSync`/`list`, `onFrame`/`onTimeReset`), `scheduler.ts` (`SimScheduler`), `markdown.ts` (→ `docs/api.md`), `script/` (Sandbox: `runtime.ts` Worker-Seite, `host.ts` `ScriptHost` Hauptthread, `worker.ts`, `worker-connector.ts`, `protocol.ts`). |
+| `src/mcp/` | **MCP-Server** (Task_19, Node, gebaut mit `npm run build:mcp` nach `dist-mcp/main.js`): `tools.ts` (Werkzeuge 1:1 aus dem Katalog, Ergebnis → MCP-Inhalt, Bilder als image), `server.ts` (Low-Level-`Server` des offiziellen SDK v2, `@modelcontextprotocol/server`), `bridge.ts` (`AppBridge`: WebSocket-Server auf 127.0.0.1 mit Origin-Prüfung und Zustimmungs-Handschlag, `ws`), `main.ts` (stdio, `HEAT2D_MCP_PORT`, `HEAT2D_MCP_ORIGINS`). App-Seite: `src/api/mcp-link.ts` (`McpLink`), `src/api/mcp-protocol.ts`; kopflose App `src/api/headless-host.ts` (CPU-Rechenkern ohne DOM, Tests). |
 | `src/core/scene/create.ts`, `src/core/materials/assign.ts`, `src/sim/metrics.ts` | Von Editor und API gemeinsam genutzt (Task_18): freie Form-IDs und Polygon-Lage, Material zuweisen als Kommando, Kennzahlen der Strömung und Genauigkeitsampel. |
 | `src/ui/runtime.ts`, `src/ui/cpu-runtime.ts` | **Laufzeit-Schnittstelle** `Runtime` (Task_12) mit `SimRuntime` (WebGPU) und `CpuRuntime` (CPU-Modus): gleiche Methoden, gleiche `RuntimeStats` (neu `framesPerSecond`, `backend`). `CpuRuntime` hält höchstens einen Bild-Auftrag beim Worker, regelt die Schritte je Bild über die gemessene Rechenzeit im Worker (12-ms-Budget), zeichnet Feld (`putImageData` in Gittergröße) und Overlays (2D-Kontext auf `.ed-overlay-gl`) in der rAF-Schleife, übernimmt immer nur die neueste Szene und verwirft ein „stationär lösen“, dessen Abbruch erst nach dem Lösen ankam (`restore`). |
 | `src/ui/editor/` | **Editor-Logik ohne DOM** (Task_07): `viewport.ts` (Welt m, y oben ↔ Bildschirm px; Einpassen, Zoom am Zeiger 5…6400 %), `controller.ts` (`EditorController`: Zeiger-Gesten Maus/Stift/Touch als Zustandsautomat – Zeichnen Rechteck/Ellipse/Polygon, Auswahl, Verschieben, Skalieren an 8 Griffen, Drehen außerhalb der Ecken, Hand, Zoom, Pinch/Zwei-Finger-Schwenk; Live-Vorschau über `host.preview(doc)`, genau ein Kommando beim Loslassen), `shape-ops.ts` (Treffer, Griffe, Skalieren/Drehen im lokalen System), `units.ts` (mm/°/°C/W/m ↔ SI, Eingaben mit Einheit, Fangraster 1-2-5), `shortcuts.ts` (Tastaturkürzel), `layout.ts` (Breakpoints); seit Task_08 `materials.ts` (Bibliotheksmaterial zuweisen, eigene Materialien – je ein Kommando) und `boundary.ts` (Randtyp-Wechsel mit Vorgaben, Umgebungstemperatur). |
@@ -93,6 +95,13 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/ui/scene-file.ts` | Laden/Speichern von Szenendateien (File System Access API, sonst Download/`<input type="file">`). |
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
+
+## KI-Verbindung über MCP (Task_19)
+
+- **Transport (Entscheidung):** lokale Node-Brücke statt Tauri-Sidecar – funktioniert für Browser und Desktop gleich; der MCP-Client startet `node dist-mcp/main.js` (stdio), die App verbindet sich per WebSocket mit `127.0.0.1:47821`. Einrichtung: [`mcp.md`](mcp.md).
+- **Sicherheit:** nur Loopback; Origin-Liste (lokale Adressen, Tauri, `HEAT2D_MCP_ORIGINS`), damit fremde Webseiten im selben Browser sich nicht als App ausgeben; Handschlag mit `consent: true`, den nur der Dialog nach Klick auf „Verbinden und erlauben“ sendet; ohne Verbindung lehnt der Server jeden Aufruf ab. Eine App-Verbindung, eine neue ersetzt die alte. Zeitüberschreitung 10 min je Aufruf.
+- **Bild:** Kommando `view.image` → `ApiHost.image` → `Runtime.readField` (GPU: `readTemperature`, CPU: letztes Bild) → `fieldPng` (`src/ui/field-image.ts`, gleiche Farbskala und gleicher Bereich wie die Anzeige, OffscreenCanvas).
+- **Zeit:** `sim.runFor` zählt ab der Planerzeit (`SimScheduler.time`, nach Reset/Laden sofort aktuell), nicht ab dem ggf. veralteten Laufzeitstand.
 
 ## Kommando-API und Skriptkonsole (Task_18)
 

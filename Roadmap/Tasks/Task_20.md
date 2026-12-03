@@ -64,6 +64,7 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 ## Offene Fragen / Annahmen
 
+- Hinweis Task_19: Eingebettete Ansichten (Embed) sollten weder Skriptkonsole noch KI-Verbindung anbieten.
 - Hinweis Task_18: Geteilte Szenen dürfen keine Skripte automatisch ausführen; die Sandbox sperrt Netz/DOM, aber `eval` könnte `import()` zusammensetzen (siehe `docs/architecture.md`, Kommando-API).
 - Hinweis Task_17: Szenen können `sun`, Material-Felder `solarAbsorptance`/`solarTransmittance` und `role.thermostat` enthalten (Format v1); Teilen/Export muss sie verlustfrei übertragen.
 

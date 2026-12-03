@@ -344,6 +344,22 @@ export const de = {
   "library.cancel": "Abbrechen",
   "library.assign": "Zuweisen",
   "library.close": "Schließen",
+  "mcp.title": "KI-Verbindung (MCP)",
+  "mcp.open": "KI-Verbindung (MCP) …",
+  "mcp.intro":
+    "Über das Model Context Protocol kann ein KI-Assistent (z. B. Claude) Szenen bauen, die Simulation steuern und Messwerte lesen. Dazu muss der Heat2D-MCP-Server lokal laufen (Einrichtung: docs/mcp.md).",
+  "mcp.consent":
+    "Mit „Verbinden und erlauben“ gestattest du dem verbundenen Assistenten, diese Szene zu ändern. Alle Bearbeitungen lassen sich rückgängig machen; Trennen beendet den Zugriff sofort.",
+  "mcp.port": "Port",
+  "mcp.connect": "Verbinden und erlauben",
+  "mcp.disconnect": "Trennen",
+  "mcp.connected": "Verbunden · {n} Aufrufe",
+  "mcp.connecting": "Verbinde …",
+  "mcp.disconnected": "Nicht verbunden",
+  "mcp.help":
+    "Der Server lauscht nur auf diesem Rechner (127.0.0.1). Standardport 47821, im Server mit HEAT2D_MCP_PORT änderbar.",
+  "mcp.badge": "MCP",
+  "mcp.badgeTitle": "KI-Verbindung aktiv – ein Assistent kann die Szene ändern",
   "console.title": "Skriptkonsole",
   "console.open": "Skriptkonsole …",
   "console.run": "Ausführen",

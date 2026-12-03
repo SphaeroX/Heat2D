@@ -1,0 +1,68 @@
+// MCP-Werkzeuge aus dem Kommandokatalog (Task_19): einzige Quelle ist `src/api/catalog.ts`. Werkzeugname =
+// Kommandoname mit „_“ statt „.“ (MCP-Namen: [a-zA-Z0-9_-]), Eingabeschema = JSON-Schema der Parameter.
+
+import type { ApiResult } from "../api/api";
+import { COMMANDS, type CommandDef } from "../api/catalog";
+import { toJsonSchema } from "../api/schema";
+
+export interface ToolInfo {
+  name: string;
+  description: string;
+  inputSchema: { type: "object"; [k: string]: unknown };
+}
+
+export const toolName = (command: string): string => command.replace(".", "_");
+export const commandName = (tool: string): string => tool.replace("_", ".");
+
+export function catalogTools(commands: readonly CommandDef[] = COMMANDS): ToolInfo[] {
+  return commands.map((c) => ({
+    name: toolName(c.name),
+    description: `${c.summary} Rückgabe: ${c.returns}.${c.edit ? " Bearbeitung (rückgängig machbar)." : ""}`,
+    inputSchema: toJsonSchema(c.params) as ToolInfo["inputSchema"],
+  }));
+}
+
+export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+export interface ToolResult {
+  content: ToolContent[];
+  isError?: boolean;
+  [k: string]: unknown;
+}
+
+function isImage(v: unknown): v is { mimeType: string; data: string } {
+  const o = v as { mimeType?: unknown; data?: unknown } | null;
+  return (
+    typeof o === "object" &&
+    o !== null &&
+    typeof o.mimeType === "string" &&
+    o.mimeType.startsWith("image/") &&
+    typeof o.data === "string"
+  );
+}
+
+/** Ergebnis der Kommando-API → MCP-Inhalt (Bilder als image, sonst JSON-Text). */
+export function toolResult(r: ApiResult): ToolResult {
+  if (!r.ok) {
+    const e = r.error;
+    return {
+      content: [{ type: "text", text: `${e.code}: ${e.message}${e.path ? ` (Parameter ${e.path})` : ""}` }],
+      isError: true,
+    };
+  }
+  if (isImage(r.value)) {
+    const { data, mimeType, ...rest } = r.value as { data: string; mimeType: string } & Record<
+      string,
+      unknown
+    >;
+    return {
+      content: [
+        { type: "image", data, mimeType },
+        { type: "text", text: JSON.stringify(rest) },
+      ],
+    };
+  }
+  return {
+    content: [{ type: "text", text: r.value === undefined ? "null" : JSON.stringify(r.value, null, 2) }],
+  };
+}

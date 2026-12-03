@@ -41,7 +41,7 @@ import { compileSensors, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
 import { THERMOSTAT_FRAME_DT } from "../sim/thermostat";
 import { adaptStepsPerFrame } from "./frame-budget";
-import type { Backend, Runtime } from "./runtime";
+import type { Backend, FieldSnapshot, Runtime } from "./runtime";
 import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
 import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
 
@@ -947,6 +947,16 @@ export class SimRuntime implements Runtime {
     this.sps = Number.NaN;
     this.fps = Number.NaN;
     this.rtf = Number.NaN;
+  }
+
+  /** Temperaturfeld für den Bildexport (Task_19), asynchron von der GPU gelesen. */
+  async readField(): Promise<FieldSnapshot | null> {
+    const s = this.solver;
+    if (!s) return null;
+    const T = await s.readTemperature();
+    const theta = new Float32Array(T.length);
+    for (let p = 0; p < T.length; p++) theta[p] = (T[p] as number) - s.tRef;
+    return { nx: s.nx, ny: s.ny, tRef: s.tRef, theta };
   }
 
   /** Zeitgrenze des Planers (Task_18): nicht über `t` hinausrechnen, letzter Schritt verkürzt (∞ = keine). */

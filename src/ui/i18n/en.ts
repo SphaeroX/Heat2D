@@ -344,6 +344,22 @@ export const en: Record<MessageKey, string> = {
   "library.cancel": "Cancel",
   "library.assign": "Assign",
   "library.close": "Close",
+  "mcp.title": "AI connection (MCP)",
+  "mcp.open": "AI connection (MCP) …",
+  "mcp.intro":
+    "Through the Model Context Protocol an AI assistant (e.g. Claude) can build scenes, control the simulation and read measurements. The Heat2D MCP server must run locally (setup: docs/mcp.md).",
+  "mcp.consent":
+    "“Connect and allow” lets the connected assistant change this scene. All edits can be undone; disconnecting ends access immediately.",
+  "mcp.port": "Port",
+  "mcp.connect": "Connect and allow",
+  "mcp.disconnect": "Disconnect",
+  "mcp.connected": "Connected · {n} calls",
+  "mcp.connecting": "Connecting …",
+  "mcp.disconnected": "Not connected",
+  "mcp.help":
+    "The server only listens on this computer (127.0.0.1). Default port 47821, configurable in the server with HEAT2D_MCP_PORT.",
+  "mcp.badge": "MCP",
+  "mcp.badgeTitle": "AI connection active – an assistant can change the scene",
   "console.title": "Script console",
   "console.open": "Script console …",
   "console.run": "Run",

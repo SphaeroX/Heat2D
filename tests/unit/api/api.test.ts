@@ -189,6 +189,16 @@ describe("Wirkung wie die Bedienaktion", () => {
     expect(host.limit).toBe(Number.POSITIVE_INFINITY);
   });
 
+  it("sim.runFor direkt nach sim.reset zählt ab t = 0 (nicht ab dem veralteten Laufzeitstand)", async () => {
+    const { api, host } = setup();
+    api.onFrame(12.5);
+    await api.call("sim.reset");
+    const p = api.call("sim.runFor", { duration: 30 });
+    expect(host.limit).toBe(30);
+    api.onFrame(30);
+    expect(await p).toEqual({ ok: true, value: { time: 30 } });
+  });
+
   it("Zeitplan: at/every in simulierter Zeit über die API", async () => {
     const { api, host } = setup();
     const fired: number[] = [];

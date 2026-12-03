@@ -554,6 +554,13 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### KI-Verbindung (Task_19, per Delegation)
+
+Neue Komponente `McpDialog.svelte` aus Design-System-Bausteinen (`.ed-scrim`, `.dialog`, `.field-row`, `.input-wrap`, `.btn--primary`/`--danger`), nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `mcp-dialog.png`, `app-mcp.png` aus `tests/e2e/mcp.spec.ts` (Ablage `docs/screens/task19-mcp*.png`).
+
+- **Datei → KI-Verbindung (MCP) …** öffnet einen modalen Dialog (420 px): Erklärung, Hinweis zur Zustimmung, Port, Statuszeile (Nicht verbunden · Verbinde … · `--ok` „Verbunden · n Aufrufe“ · `--error` Fehlertext), Hilfetext; Fuß „Verbinden und erlauben“ bzw. „Trennen“.
+- **Statusleiste:** `.badge--ok` „MCP“ mit Tooltip, solange die Verbindung besteht.
+
 ### Skriptkonsole (Task_18, per Delegation)
 
 Neue Komponente `ScriptConsole.svelte`, nur aus Tokens (komponenteneigenes CSS, Rahmen `.dialog`). **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `app-konsole.png` aus `tests/e2e/console.spec.ts` (Ablage `docs/screens/task18-konsole.png`).
