@@ -554,6 +554,15 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Skriptkonsole (Task_18, per Delegation)
+
+Neue Komponente `ScriptConsole.svelte`, nur aus Tokens (komponenteneigenes CSS, Rahmen `.dialog`). **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `app-konsole.png` aus `tests/e2e/console.spec.ts` (Ablage `docs/screens/task18-konsole.png`).
+
+- Öffnen über **Bearbeiten → Skriptkonsole …**; nicht-modales Panel unten links im Feldbereich (`--z-panel`, 560 × 420 px, kleiner bei wenig Platz), Toasts bleiben rechts sichtbar; die Simulation läuft weiter.
+- Kopf: Titel, `.badge--outline` „n Aufgaben“ (nur bei geplanten Aufgaben), `btn--ghost` „Leeren“, `btn--danger` „Stopp“ (nur aktiv, wenn ein Skript läuft oder Aufgaben geplant sind), Schließen.
+- Ausgabe `--bg-sunken`, Monospace `--fs-sm`: Eingabe-Echo „›“ in `--text-secondary`, Ergebnis `--accent-text`, Warnung `--warn`, Fehler `--error`; leer ein Hinweistext.
+- Fuß: mehrzeiliges Eingabefeld (Monospace, Fokusring wie `.input-wrap`), „Ausführen“ (`btn--primary`); Strg+Enter führt aus, Esc schließt.
+
 ### Sonne und Thermostat (Task_17, per Delegation)
 
 Nur Beschreibung, **kein neues CSS**; neue Komponente `NumberInput.svelte` (Zahlenfeld ohne Einheitenumrechnung im Stil von `UnitInput`: `.input-wrap > .input--num .unit`, Fehlerzustand `.is-error`). **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `inspector-sonne.png`, `inspector-thermostat.png`, `app-haus-sonne.png` aus `tests/e2e/sun.spec.ts` (Ablage `docs/screens/task17-haus-sonne.png`).

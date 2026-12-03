@@ -56,6 +56,11 @@ struct Prm {
   nactive: u32,
   /// Offset der Segmente B bzw. X im Mehrgitter-Vektor
   segb: u32,
+  /// Zeitgrenze des Planers (Task_18) als f32-Paar: Δt ≤ t_end − t (∞ ≈ 3e38)
+  tend_hi: f32,
+  tend_lo: f32,
+  _pad0: f32,
+  _pad1: f32,
 }
 
 struct Node {
@@ -418,6 +423,13 @@ fn cfl_final(@builtin(local_invocation_index) t: u32) {
       if (r > 0.0) {
         dt = min(dt, prm.cfl / r);
       }
+    }
+    // Zeitgrenze (Task_18): letzter Teilschritt endet genau an t_end, danach Δt = 0 (Feld steht)
+    let rem = (prm.tend_hi - CLK[C_THI]) + (prm.tend_lo - CLK[C_TLO]);
+    if (rem <= 1e-7 * max(1.0, abs(prm.tend_hi))) {
+      dt = 0.0;
+    } else {
+      dt = min(dt, rem);
     }
     if (CLK[C_STATUS] != 0.0) {
       dt = 0.0;

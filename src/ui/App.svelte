@@ -1,5 +1,9 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import { HeatApi } from "../api/api";
+import type { ApiHost } from "../api/host";
+import { ScriptHost } from "../api/script/host";
+import { workerConnector } from "../api/script/worker-connector";
 import { applyCommand, type Command } from "../core/scene/commands";
 import sunExampleScene from "../core/scene/examples/haus-sonne.json?raw";
 import flowExampleScene from "../core/scene/examples/kanal-hindernis.json?raw";
@@ -27,11 +31,13 @@ import {
 import { FlowSceneError, sceneFluid } from "../sim/flow-scene";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
+import { accuracyOf, flowNumbers as flowNumbersOf } from "../sim/metrics";
 import { type AccuracyMode, MODES } from "../sim/modes";
 import { SingularProblemError } from "../sim/ref/implicit";
-import { classifyRegime, nusselt, type RegimeResult } from "../sim/regime";
+import type { RegimeResult } from "../sim/regime";
 import { sensorCsv } from "../sim/sensors/csv";
 import { SensorLog } from "../sim/sensors/log";
+import type { SteadyResult } from "../sim/solver";
 import FieldView from "./components/FieldView.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
@@ -39,6 +45,7 @@ import Legend from "./components/Legend.svelte";
 import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
+import ScriptConsole from "./components/ScriptConsole.svelte";
 import Select from "./components/Select.svelte";
 import SensorGraph from "./components/SensorGraph.svelte";
 import StatusBar from "./components/StatusBar.svelte";
@@ -130,6 +137,8 @@ let {
   onCpuRuntime = undefined,
   /** Rechenwerk: "auto" = WebGPU, sonst CPU-Modus; "cpu" erzwingt den CPU-Modus (Adresszusatz ?backend=cpu) */
   backend = backendFromUrl(),
+  /** Testhaken: Kommando-API der App (Task_18) */
+  onApi = undefined,
 }: {
   nav?: NavigatorLike | undefined;
   storage?: StorageLike | null;
@@ -139,6 +148,7 @@ let {
   onRuntime?: ((rt: SimRuntime | null) => void) | undefined;
   onCpuRuntime?: ((rt: CpuRuntime | null) => void) | undefined;
   backend?: "auto" | "cpu";
+  onApi?: ((api: HeatApi) => void) | undefined;
 } = $props();
 
 const read = (k: string) => {
@@ -181,10 +191,14 @@ function updateView(p: Partial<ViewSettings>) {
 }
 /** Genauigkeitsmodus Interaktiv/Genau (Task_11) – Einstellung, nicht Teil der Szene */
 let mode = $state<AccuracyMode>(untrack(() => loadMode(storage)));
-function setMode(m: AccuracyMode) {
+function applyMode(m: AccuracyMode) {
   mode = m;
   saveMode(storage, m);
   runtime?.setMode(m);
+}
+/** Bedienung läuft über die Kommando-API (Task_18) */
+function setMode(m: AccuracyMode) {
+  api.callSync("sim.setMode", { mode: m });
 }
 /** Zeitraffer und Zeit-Betriebsart (Task_15) – Einstellung, nicht Teil der Szene */
 const timeStored = (() => {
@@ -366,12 +380,10 @@ const timing = $derived<Timing>({
   timeMode,
   flowScene: !!shown.flow && !stats.flow?.unsupported,
   onSpeed: (s) => {
-    speed = s;
-    saveTime();
+    api.callSync("sim.setSpeed", { speed: String(s) });
   },
   onTimeMode: (m) => {
-    timeMode = m;
-    saveTime();
+    api.callSync("sim.setTimeMode", { mode: m });
   },
 });
 /** Grund, warum „Stationär lösen“ gesperrt ist (Strömung, Strahlung, Sonne, Thermostat) */
@@ -445,13 +457,9 @@ function defaultMaterial(d: SceneDocument): string {
   return Object.keys(d.materials).find((m) => m !== d.background.material) ?? d.background.material;
 }
 function execute(cmd: Command): boolean {
-  try {
-    history.execute(cmd);
-    return true;
-  } catch (e) {
-    console.warn("Kommando abgelehnt", e);
-    return false;
-  }
+  const r = api.callSync("scene.apply", { command: cmd });
+  if (!r.ok) console.warn("Kommando abgelehnt", r.error);
+  return r.ok;
 }
 const host: EditorHost = {
   doc: () => history.doc,
@@ -495,6 +503,58 @@ const SENSOR_NAME: Record<
   areaMean: "sensor.areaMean",
   anemometer: "sensor.anemometer",
 };
+// Kommando-API (Task_18): Oberfläche, Skriptkonsole und (Task_19) MCP nutzen dieselben Kommandos
+/** Zeitgrenze des Planers (simulierte Zeit), an jede neue Laufzeit weitergegeben */
+let timeLimit = Number.POSITIVE_INFINITY;
+const apiHost: ApiHost = {
+  doc: () => history.doc,
+  execute: (cmd) => history.execute(cmd),
+  undo: () => history.undo(),
+  redo: () => history.redo(),
+  load: (d) => {
+    loadDoc(d);
+    return history.doc;
+  },
+  setRunning: (on) => {
+    running = on;
+    runtime?.setRunning(on);
+  },
+  step: () => runtime?.stepOnce(),
+  reset: () => runtime?.reset(),
+  setMode: (m) => applyMode(m),
+  mode: () => mode,
+  setSpeed: (v) => {
+    speed = v;
+    saveTime();
+  },
+  speed: () => speed,
+  setTimeMode: (m) => {
+    timeMode = m;
+    saveTime();
+  },
+  timeMode: () => timeMode,
+  solveSteady: () => runSteady(),
+  setTimeLimit: (t) => {
+    timeLimit = t;
+    runtime?.setTimeLimit(t);
+  },
+  // klonbarer Schnappschuss (kein reaktiver Proxy): Ergebnisse gehen an Worker bzw. MCP-Brücke
+  stats: () => (runtime ? $state.snapshot(stats) : null),
+  log: () => runtime?.log ?? null,
+  csvUnits: () => ({ temperature: units.temperature, power: units.power }),
+  locale: () => locale,
+  gridLimit: () => (cpu ? CPU_MAX_GRID : null),
+};
+const api = new HeatApi(apiHost);
+untrack(() => onApi?.(api));
+/** Skriptkonsole (Task_18): Sandbox im Web Worker, erst beim ersten Öffnen erzeugt */
+let consoleOpen = $state(false);
+let scripts: ScriptHost | null = null;
+const scriptHost = () => {
+  scripts ??= new ScriptHost(api, workerConnector);
+  return scripts;
+};
+onMount(() => () => scripts?.stop());
 const controller = new EditorController(host);
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
 let sensorKind = $state<SensorKind>("thermometer");
@@ -596,7 +656,9 @@ $effect(() => {
   const opts = untrack(() => ({ scene: shown, stepsPerFrame, running, overlayCanvas: oc, visual, mode }));
   const rt = new SimRuntime(g, cv, format, opts, (s) => {
     stats = s;
+    untrack(() => api.onFrame(s.simTime));
   });
+  rt.setTimeLimit(timeLimit);
   runtime = rt;
   untrack(() => onRuntime?.(rt));
   return () => {
@@ -635,11 +697,13 @@ $effect(() => {
     opts,
     (s) => {
       stats = s;
+      untrack(() => api.onFrame(s.simTime));
     },
     (e) => {
       simError = e.message;
     },
   );
+  rt.setTimeLimit(timeLimit);
   runtime = rt;
   untrack(() => onCpuRuntime?.(rt));
   return () => {
@@ -707,6 +771,7 @@ function loadDoc(loaded: SceneDocument) {
   savedDoc = d;
   // neue Szene: Temperaturfeld und Zeit beginnen bei t = 0
   runtime?.loadScene(d);
+  api.onTimeReset(0);
 }
 async function openFile() {
   try {
@@ -733,8 +798,7 @@ function newScene() {
   loadDoc({ ...ex, name: t("file.new"), shapes: [] });
 }
 function togglePlay() {
-  running = !running;
-  runtime?.setRunning(running);
+  api.callSync(running ? "sim.pause" : "sim.play");
 }
 
 /** Ergebnis von „stationär lösen“ als Toast (Task_11) */
@@ -753,10 +817,16 @@ async function steady() {
     rt.cancelSteady();
     return;
   }
+  await api.call("sim.solveSteady");
+}
+/** „Stationär lösen“ mit Rückmeldung als Toast (Knopf und Kommando-API) */
+async function runSteady(): Promise<SteadyResult | null> {
+  const rt = runtime;
+  if (!rt || !ready || rt.steadyRunning) return null;
   steadyToast = null;
   try {
     const r = await rt.solveSteady();
-    if (!r || r.cancelled) return;
+    if (!r || r.cancelled) return r;
     const eta = formatScientific(r.eta, locale);
     const n = formatInteger(r.iterations, locale);
     if (r.converged) {
@@ -772,9 +842,11 @@ async function steady() {
         text: t("steady.notConverged", { eta, n }),
       });
     }
+    return r;
   } catch (e) {
-    if (!(e instanceof SingularProblemError)) throw e;
-    showSteadyToast({ level: "error", title: t("steady.failed"), text: t("steady.singular") });
+    if (e instanceof SingularProblemError)
+      showSteadyToast({ level: "error", title: t("steady.failed"), text: t("steady.singular") });
+    throw e;
   }
 }
 
@@ -867,11 +939,11 @@ function onKeydown(e: KeyboardEvent) {
       break;
     case "undo":
       controller.cancel();
-      history.undo();
+      api.callSync("edit.undo");
       break;
     case "redo":
       controller.cancel();
-      history.redo();
+      api.callSync("edit.redo");
       break;
     case "copy":
       copySelected();
@@ -901,7 +973,7 @@ function onKeydown(e: KeyboardEvent) {
       if (ready) togglePlay();
       break;
     case "step":
-      if (ready && !running) runtime?.stepOnce();
+      if (ready && !running) api.callSync("sim.step");
       break;
     case "fit":
       custom = null;
@@ -938,8 +1010,18 @@ const fileEntries = $derived<MenuEntry[]>([
   { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
 ]);
 const editEntries = $derived<(MenuEntry | "sep")[]>([
-  { label: t("menu.undo"), kbd: `${t("kbd.ctrl")}+Z`, disabled: !canUndo, action: () => history.undo() },
-  { label: t("menu.redo"), kbd: `${t("kbd.ctrl")}+Y`, disabled: !canRedo, action: () => history.redo() },
+  {
+    label: t("menu.undo"),
+    kbd: `${t("kbd.ctrl")}+Z`,
+    disabled: !canUndo,
+    action: () => api.callSync("edit.undo"),
+  },
+  {
+    label: t("menu.redo"),
+    kbd: `${t("kbd.ctrl")}+Y`,
+    disabled: !canRedo,
+    action: () => api.callSync("edit.redo"),
+  },
   "sep",
   {
     label: t("edit.cut"),
@@ -962,6 +1044,8 @@ const editEntries = $derived<(MenuEntry | "sep")[]>([
     action: deleteSelected,
     testid: "edit-delete",
   },
+  "sep",
+  { label: t("console.open"), action: () => (consoleOpen = true), testid: "edit-console" },
 ]);
 // Messwerte (Task_09): Sensorwerte, Energiebilanz, Genauigkeitsampel
 const sensors = $derived(sceneSensors(shown));
@@ -1008,56 +1092,11 @@ $effect(() => {
   const e = stats.energy;
   if (e && e.time > 0) balance = summarizeBalance(e);
 });
-// Kennzahlen der gekoppelten Strömung (Task_14): L = Gebietshöhe, ΔT = Feldspanne, U = |u|max, h = Zellweite
-const flowNumbers = $derived.by(
-  (): { regime: RegimeResult; nu: { name: string; value: number }[] } | null => {
-    const f = stats.flow;
-    if (!f?.coupled || !shown.flow) return null;
-    let fluid: ReturnType<typeof sceneFluid>;
-    try {
-      fluid = sceneFluid(shown);
-    } catch (e) {
-      if (e instanceof FlowSceneError) return null;
-      throw e;
-    }
-    const L = shown.domain.height;
-    const dT = stats.field ? stats.field.maxK - stats.field.minK : 0;
-    const h = Math.min(shown.domain.width / shown.grid.nx, shown.domain.height / shown.grid.ny);
-    const regime = classifyRegime({ fluid, L, dT, U: Number.isFinite(f.maxSpeed) ? f.maxSpeed : 0, h });
-    const nu = sensors
-      .filter((s) => s.kind === "heatFlux")
-      .map((s) => ({
-        name: s.name,
-        value: nusselt({
-          q: Math.abs(sensorValues.get(s.id) ?? Number.NaN),
-          length: s.kind === "heatFlux" ? s.length : 1,
-          L,
-          k: fluid.k,
-          dT,
-        }),
-      }));
-    return { regime, nu };
-  },
+// Kennzahlen der gekoppelten Strömung (Task_14) und Ampel – gemeinsam mit der Kommando-API (src/sim/metrics.ts)
+const flowNumbers = $derived.by((): { regime: RegimeResult; nu: { name: string; value: number }[] } | null =>
+  flowNumbersOf(shown, stats, (id) => sensorValues.get(id)),
 );
-const verdict = $derived<AccuracyVerdict>(
-  accuracyVerdict({
-    balance: stats.plan ? balance : null,
-    // gekoppelt (Task_14): Strömungsteilschritt statt Leitungs-Superschritt
-    dtRatio: stats.plan
-      ? stats.flow?.coupled && Number.isFinite(stats.flow.dt)
-        ? stats.flow.dt / stats.plan.dtPos
-        : stats.plan.dt / stats.plan.dtPos
-      : null,
-    minCells: minCellsAcrossBodies(shown),
-    thresholds: MODES[mode].thresholds,
-    // implizite Schritte: relative Änderung je Schritt statt τ/Δt_pos (Aufarbeitung Task_11, 7)
-    implicitChange:
-      stats.plan?.scheme === "implicit" && stats.solver && stats.solver.solves > 0 && stats.field
-        ? stats.solver.maxDelta / Math.max(1e-12, stats.field.maxK - stats.field.minK)
-        : null,
-    solverFailed: (stats.solver?.failed ?? 0) > 0,
-  }),
-);
+const verdict = $derived<AccuracyVerdict>(accuracyOf(shown, stats, balance, mode));
 /** Begründung eines Ampelkriteriums als Text */
 function reasonText(c: AccuracyVerdict["checks"][number], digits: number): string {
   switch (c.key) {
@@ -1186,14 +1225,14 @@ function openProps(id: string | null) {
     onToggleTheme={toggleTheme}
     onToggleLocale={toggleLocale}
     onTogglePlay={togglePlay}
-    onReset={() => runtime?.reset()}
-    onStep={() => runtime?.stepOnce()}
+    onReset={() => api.callSync("sim.reset")}
+    onStep={() => api.callSync("sim.step")}
     docName={doc.name}
     docModified={doc !== savedDoc}
     {canUndo}
     {canRedo}
-    onUndo={() => history.undo()}
-    onRedo={() => history.redo()}
+    onUndo={() => api.callSync("edit.undo")}
+    onRedo={() => api.callSync("edit.redo")}
     {fileEntries}
     {editEntries}
     accuracy={verdict}
@@ -1214,8 +1253,8 @@ function openProps(id: string | null) {
         realtimeFactor={stats.realtimeFactor}
         {timing}
         onTogglePlay={togglePlay}
-        onReset={() => runtime?.reset()}
-        onStep={() => runtime?.stepOnce()}
+        onReset={() => api.callSync("sim.reset")}
+        onStep={() => api.callSync("sim.step")}
       />
       <span class="ed-spacer"></span>
       <SteadyButton {t} {locale} {ready} blockedReason={steadyBlockedReason} steady={stats.steady} onSteady={() => void steady()} />
@@ -1291,6 +1330,9 @@ function openProps(id: string | null) {
             <Icon name="close" />
           </button>
         </div>
+      {/if}
+      {#if consoleOpen}
+        <ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
       {/if}
       {#if !fileError && ((cpuNotice && cpuToastOpen) || simError || accuracyToast || steadyToast)}
         <div class="ed-toasts">

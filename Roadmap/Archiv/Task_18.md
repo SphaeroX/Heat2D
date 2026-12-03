@@ -74,24 +74,24 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
+- Skriptsprache: JavaScript in Sandbox (Annahme des Tasks bestätigt, keine Alternative nötig).
+- Abgleich Design: Konsole neu (Design-Ergänzung per Delegation in `docs/design.md`, „Skriptkonsole“), Screenshot [`docs/screens/task18-konsole.png`](../../docs/screens/task18-konsole.png) aus `tests/e2e/console.spec.ts`; erste Fassung überdeckte sich mit dem Ampel-Toast → Panel nach unten links im Feldbereich verlegt, Kopfknöpfe in normaler Schriftgröße.
+- API-Doku: `docs/api.md`, generiert mit `HEAT2D_WRITE_DOCS=1 npx vitest run tests/unit/api/api-doc.test.ts`.
+
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** `src/api/` (Katalog ≈ 35 Kommandos in den Gruppen Szene, Formen, Materialien, Sensoren, Bearbeiten, Simulation, Abfragen; Schema mit Einheiten; strukturierte Fehler; `HeatApi`; Planer `SimScheduler`; generierte `docs/api.md`), Skriptkonsole (Worker-Sandbox, `heat.*`, `heat.at/every/cancel`, Panel im Bearbeiten-Menü), Zeitgrenze `Runtime.setTimeLimit` in CPU-Rechenkern, GPU-Laufzeit und Strömungsuhr, Bedienung der App über die API. Zusätzlich: Einheit „time“ im Einheitenmodul; `sim.runFor` (für MCP: auf simulierte Zeit warten). Nicht umgesetzt: Bildexport als Kommando (Task_19), Abbrechen von „Stationär lösen“ als Kommando.
+- **Learnings & Stolpersteine:** (1) Svelte: Laufzeit-Rückrufe laufen teils synchron im `$effect`, der die Laufzeit erzeugt – API-Aufrufe darin (`api.onFrame`) mit `untrack`, sonst Endlosschleife. (2) `stats` ist ein reaktiver Proxy und lässt sich nicht per `postMessage` klonen – `$state.snapshot` im Host; der Skript-Host meldet nicht klonbare Ergebnisse als Fehler, statt den Aufruf hängen zu lassen. (3) Der Schritt-Uniform der GPU gilt je Auftrag: ein verkürzter letzter Schritt braucht ein eigenes Bild. (4) `timeLimitTolerance(∞)` muss 0 sein (sonst „∞ − t > ∞“ = falsch → Simulation steht). (5) `App.svelte` hatte gemischte Zeilenenden (CRLF/LF) – vor Textersetzungen normalisieren. (6) `heat.every` beginnt bei „jetzt + Periode“: in Tests vorher `sim.reset`, sonst laufen die Zeiten ab der aktuellen Zeit.
+- **Wichtige Entscheidungen und ihre Gründe:** Schema als reine Daten statt Zod o. Ä. (keine Abhängigkeit, direkt JSON-Schema für MCP). Ereignisse feuern exakt mit Anhalten der Laufzeit (statt Interpolation), damit Messwerte an der Ereigniszeit dem Zustand dort entsprechen. Sandbox per Worker + verdeckte Parameter + entfernte Globals (keine Realm-/iframe-Lösung, Worker reicht ohne DOM). Gemeinsame Editor-Logik nach `core`/`sim` verschoben, damit `src/api/` nicht von `src/ui/` abhängt.
+- **Auswirkungen auf Folge-Tasks:** Task_19 erzeugt MCP-Werkzeuge aus `HeatApi.list()` (bereits JSON-Schema) und ruft `api.call` auf; Warten über `sim.runFor`/`sim.solveSteady`. Task_20: Skripte aus geteilten Inhalten nie automatisch ausführen. Neue Bedienaktionen zuerst als Kommando im Katalog anlegen.
+- **Hinweise zu Tests und Befehlen:** `npx vitest run tests/unit/api tests/unit/sim/cpu/time-limit.test.ts`; Browser `npx vitest run --project browser tests/browser/api/sandbox.test.ts tests/browser/ui/console.test.ts`; E2E `npx playwright test tests/e2e/console.spec.ts`. Fake-Host `tests/unit/api/fake-host.ts`; Katalogtest führt das Beispiel jedes Kommandos aus – neue Kommandos brauchen ein auf der Testszene gültiges Beispiel. Volle Suite (Stand Task_18): 862 Tests, Laufzeit ≈ 24 min; der Zeitbenchmark `tests/unit/sim/radiation/cost.bench.test.ts` (< 100 ms) verfehlte unter Volllast einmal knapp (102,8 ms) und läuft einzeln stabil (≈ 70 ms) – bei Fehlschlag einzeln wiederholen.

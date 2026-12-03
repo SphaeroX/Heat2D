@@ -138,6 +138,7 @@ export class GpuFlowSolver {
   private readonly groups: Record<Pipe, [GPUBindGroup, GPUBindGroup]>;
   private readonly nGroups: number;
   private time: FlowTimeControl = { cfl: 0.5 };
+  private tEnd = Number.POSITIVE_INFINITY;
   private pressure: PressureSolverConfig = { ...DEFAULT_PRESSURE };
   private rebuildPending = true;
   private staging: GPUBuffer[] = [];
@@ -171,7 +172,7 @@ export class GpuFlowSolver {
     this.gv = mk("flow-gv", nV * NODE_FLOATS * 4);
     this.clk = mk("flow-clock", (C_PART + this.nGroups + 4) * 4);
     this.spd = mk("flow-speed", n * 4);
-    this.prm = mk("flow-params", 64, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.prm = mk("flow-params", 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.mg = new GpuMultigrid(device, nx, ny, { sweeps: opts.sweeps ?? PRESSURE_SWEEPS });
     const module = device.createShaderModule({ label: "flow.wgsl", code: shaderCode });
     const resources: Record<number, GPUBuffer> = {
@@ -260,7 +261,7 @@ export class GpuFlowSolver {
       (g.outlet.west ? 1 : 0) | (g.outlet.east ? 2 : 0) | (g.outlet.south ? 4 : 0) | (g.outlet.north ? 8 : 0);
     let nActive = 0;
     for (let p = 0; p < g.level.active.length; p++) nActive += g.level.active[p] as number;
-    const buf = new ArrayBuffer(64);
+    const buf = new ArrayBuffer(80);
     const u32 = new Uint32Array(buf);
     const f32 = new Float32Array(buf);
     u32[0] = this.nx;
@@ -279,6 +280,10 @@ export class GpuFlowSolver {
     u32[13] = this.nGroups;
     u32[14] = nActive;
     u32[15] = this.mg.seg.B;
+    const tEnd = Number.isFinite(this.tEnd) ? this.tEnd : 3e38;
+    const hi = Math.fround(tEnd);
+    f32[16] = hi;
+    f32[17] = Number.isFinite(this.tEnd) ? tEnd - hi : 0;
     this.device.queue.writeBuffer(this.prm, 0, buf);
   }
 
@@ -291,6 +296,17 @@ export class GpuFlowSolver {
     this.uploadGeometry();
     this.writeParams();
     this.applyBoundaryValues();
+  }
+
+  /**
+   * Zeitgrenze des Planers (Task_18) in der Zeit dieser Uhr: der letzte Teilschritt endet genau dort, danach
+   * ist Δt = 0 (Feld und Uhr stehen); ∞ = keine Grenze.
+   */
+  setTimeLimit(t: number): void {
+    const v = Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+    if (v === this.tEnd) return;
+    this.tEnd = v;
+    this.writeParams();
   }
 
   setTimeControl(t: FlowTimeControl): void {

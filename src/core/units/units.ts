@@ -14,7 +14,9 @@ export type QuantityKind =
   | "specificHeat"
   | "heatTransferCoefficient"
   | "heatFlux"
-  | "velocity";
+  | "velocity"
+  /** Dauer (Task_18, Kommando-API) */
+  | "time";
 
 /** Umrechnungskontext. `depth` (m) ist die Tiefe der 2D-Szene: Leistung in W = W/m · Tiefe. */
 export interface UnitContext {
@@ -49,6 +51,7 @@ export const UNITS: Record<QuantityKind, Record<string, UnitDef>> = {
   heatTransferCoefficient: { "W/(m²·K)": scale(1) },
   heatFlux: { "W/m²": scale(1) },
   velocity: { "m/s": scale(1), "cm/s": div(100), "km/h": div(3.6) },
+  time: { s: scale(1), min: scale(60), h: scale(3600), d: scale(86400) },
 };
 
 export const DEFAULT_UNIT: Record<QuantityKind, string> = Object.fromEntries(

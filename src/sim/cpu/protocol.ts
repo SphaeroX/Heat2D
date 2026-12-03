@@ -12,6 +12,8 @@ export type ToWorker =
   | { type: "mode"; mode: AccuracyMode }
   | { type: "probe"; specs: readonly SensorSpec[] }
   | { type: "reset" }
+  /** Zeitgrenze des Planers (Task_18), ∞ = keine */
+  | { type: "limit"; time: number }
   | { type: "frame"; id: number; req: FrameRequest }
   | { type: "steady"; id: number; tol?: number }
   | { type: "restore" };

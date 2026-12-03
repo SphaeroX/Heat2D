@@ -13,9 +13,11 @@ import {
   needsRadiationModel,
   radiationModelDoc,
   SUN_RECOMPUTE,
+  splitToLimit,
   sunFrameLimit,
   sunNow,
   ThermostatBank,
+  timeLimitTolerance,
 } from "../dynamics";
 import { type AccuracyMode, MODES, type ModeConfig } from "../modes";
 import { radiationKey } from "../radiation/client";
@@ -115,6 +117,13 @@ export class CpuEngine {
   private qV: Float64Array | null = null;
   private ctlTime = Number.NaN;
   private lastSensors: Float64Array | null = null;
+  /** Zeitgrenze des Planers (Task_18): simulierte Zeit, über die nicht hinausgerechnet wird */
+  private timeLimit = Number.POSITIVE_INFINITY;
+
+  /** Zeitgrenze setzen (∞ = keine); der letzte Schritt vor der Grenze wird verkürzt. */
+  setTimeLimit(t: number): void {
+    this.timeLimit = Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+  }
 
   /** Übernimmt eine Szene; `reset` = Anfangsfeld und t = 0 (Laden), sonst bleibt das Feld bei gleichem Gitter. */
   async setScene(doc: SceneDocument, reset: boolean): Promise<SceneInfo> {
@@ -235,7 +244,8 @@ export class CpuEngine {
     const doc = this.applied;
     const time = this.timeBase + s.time;
     const sunState = doc ? sunNow(doc, time) : null;
-    if (req.steps > 0) {
+    const held = !(this.timeLimit - time > timeLimitTolerance(this.timeLimit));
+    if (req.steps > 0 && !held) {
       let steps = req.steps;
       const rad = this.rad;
       const m = rad?.model;
@@ -288,7 +298,14 @@ export class CpuEngine {
         });
         s.setRadiationSources(c);
       } else s.setRadiationSources(null);
-      s.step(steps);
+      // Zeitgrenze (Task_18): volle Schritte bis zur Grenze, dann ein verkürzter Schritt genau bis dorthin
+      const split = splitToLimit(time, this.timeLimit, dt, steps);
+      if (split.full > 0) s.step(split.full);
+      const rest = this.timeLimit - (this.timeBase + s.time);
+      if (split.full < steps && rest > timeLimitTolerance(this.timeLimit)) {
+        s.setTimeStep(rest);
+        s.step(1);
+      }
       this.backup = null;
     }
     const computeMs = performance.now() - t0;

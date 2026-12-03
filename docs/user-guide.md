@@ -1,6 +1,6 @@
 # Heat2D – Kurzanleitung
 
-> Stand: 2026-12-03, nach Task_17. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU), **Wärmestrahlung** zwischen Oberflächen, **Sonneneinstrahlung** und **geregelte Heizungen**.
+> Stand: 2026-12-03, nach Task_18. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU), **Wärmestrahlung** zwischen Oberflächen, **Sonneneinstrahlung** und **geregelte Heizungen**.
 
 ## Starten
 
@@ -65,6 +65,12 @@
 - **Thermostat:** an einer Wärmequelle (Objekt-Tab) – Zweipunkt mit Schaltdifferenz oder PI-Regler – mit einem Thermometer bzw. Bereichsmittel als Fühler. Die Stellgröße steht im Messbereich. Geregelt wird je Bild; solange ein Thermostat aktiv ist, rechnet ein Bild höchstens 10 s simulierte Zeit.
 - **Beispiel:** Datei → „Haus in der Sonne mit geregelter Heizung“ (Konvektion, Strahlung, Sonne mit Tagesgang am 21. März in Berlin, Zweipunkt-Thermostat 20 °C).
 - **Grenzen:** keine diffuse Himmelsstrahlung, keine spiegelnden Flächen, Glas ohne Winkelabhängigkeit (ab ≈ 60° Einfall > 10 % Fehler), Sonne nur im senkrechten Schnitt.
+
+## Skriptkonsole und Kommando-API (seit Task_18)
+
+- **Bearbeiten → Skriptkonsole …** führt JavaScript aus: `await heat.shape.add({ kind: "rect", width: "2 cm", height: "1 cm" })`, `await heat.sensors.read()`, `await heat.sim.runFor({ duration: "1 h" })` … Alle Kommandos mit Parametern und Beispielen: [`api.md`](api.md). Werte mit Einheit als Text („20 °C“, „5 mm“).
+- **Zeitgesteuert:** `heat.every(60, fn)` und `heat.at("1 h", fn)` laufen in **simulierter** Zeit und feuern genau dort, unabhängig von der Rechengeschwindigkeit. „Stopp“ beendet Skript und Aufgaben.
+- Skripte laufen abgeschottet ohne Zugriff auf Seite, Dateien oder Netz. Bearbeitungen aus Skripten lassen sich wie gewohnt rückgängig machen.
 
 ## Wie belastbar sind die Zahlen?
 

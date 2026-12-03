@@ -37,6 +37,11 @@ export interface Runtime {
   setTimeMode(m: TimeMode): void;
   /** Ziel-Echtzeitfaktor (Task_15) */
   setSpeed(s: SpeedSetting): void;
+  /**
+   * Zeitgrenze des Planers (Task_18): die Simulation läuft nicht über `t` (s) hinaus, der letzte Schritt wird
+   * verkürzt; ∞ = keine Grenze.
+   */
+  setTimeLimit(t: number): void;
   /** „Reset auf t = 0“ */
   reset(): void;
   stepOnce(): void;

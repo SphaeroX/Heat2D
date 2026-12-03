@@ -250,3 +250,31 @@ describe("Darstellungsfelder (Task_15)", () => {
     gpu.destroy();
   });
 });
+
+describe("GpuFlowSolver: Zeitgrenze (Task_18)", () => {
+  it("Uhr hält exakt an der Grenze (letzter Teilschritt verkürzt), Feld bleibt dann stehen", async () => {
+    const pr = channel(48, 12, OPEN);
+    const gpu = GpuFlowSolver.create(device, pr);
+    gpu.setTimeControl({ cfl: 0.5 });
+    gpu.setPressureSolver({ tol: 1e-6, iterations: 40 });
+    gpu.step(3);
+    const c0 = await gpu.readClock();
+    const tEnd = c0.time + 2.5 * c0.dt + 1e-3;
+    gpu.setTimeLimit(tEnd);
+    gpu.step(20);
+    const c1 = await gpu.readClock();
+    expect(Math.abs(c1.time - tEnd)).toBeLessThan(1e-6 * tEnd);
+    const s1 = await gpu.readState();
+    gpu.step(5);
+    const c2 = await gpu.readClock();
+    expect(c2.time).toBe(c1.time);
+    expect(c2.failed).toBe(false);
+    const s2 = await gpu.readState();
+    expect(maxAbsDiff(s2.u, s1.u)).toBe(0);
+    gpu.setTimeLimit(Number.POSITIVE_INFINITY);
+    gpu.step(2);
+    const c3 = await gpu.readClock();
+    expect(c3.time).toBeGreaterThan(c1.time);
+    gpu.destroy();
+  });
+});

@@ -132,3 +132,14 @@ describe("Rundreise Formatieren → Parsen", () => {
     expect(DEFAULT_UNIT.length).toBe("mm");
   });
 });
+
+describe("Zeit (Task_18, Kommando-API)", () => {
+  it("s, min, h, d → Sekunden", () => {
+    expect(parseQuantity("60 s", "time", "en")).toBe(60);
+    expect(parseQuantity("1,5 min", "time", "de")).toBe(90);
+    expect(parseQuantity("2 h", "time", "en")).toBe(7200);
+    expect(parseQuantity("1 d", "time", "en")).toBe(86400);
+    expect(parseQuantity("30", "time", "en")).toBe(30);
+    expect(parseQuantity("5 kg", "time", "en")).toBeNull();
+  });
+});

@@ -79,6 +79,7 @@ const SCRUB_STEP: Record<QuantityKind, number> = {
   heatTransferCoefficient: 0.1,
   heatFlux: 1,
   velocity: 0.01,
+  time: 1,
 };
 
 function commit() {

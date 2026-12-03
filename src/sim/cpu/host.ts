@@ -27,6 +27,9 @@ export function createCpuHost(post: Post, engine = new CpuEngine()): (msg: ToWor
       case "probe":
         engine.setProbe(msg.specs);
         return;
+      case "limit":
+        engine.setTimeLimit(msg.time);
+        return;
       case "reset":
         engine.reset();
         return;

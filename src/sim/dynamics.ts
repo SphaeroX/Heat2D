@@ -32,6 +32,30 @@ export function limitedStep(base: number, limit: number): number {
   return Number.isFinite(limit) && limit > 0 ? Math.min(base, limit) : base;
 }
 
+/** Toleranz beim Erreichen einer Zeitgrenze, s. */
+export const timeLimitTolerance = (limit: number): number =>
+  Number.isFinite(limit) ? 1e-9 * Math.max(1, Math.abs(limit)) : 0;
+
+/**
+ * Zeitgrenze des Planers (Task_18): höchstens `steps` volle Schritte der Länge `dt` ab `time`, ohne `limit`
+ * zu überschreiten; bleibt Budget, schließt ein verkürzter Schritt `rest` exakt an die Grenze an.
+ */
+export function splitToLimit(
+  time: number,
+  limit: number,
+  dt: number,
+  steps: number,
+): { full: number; rest: number } {
+  if (!Number.isFinite(limit)) return { full: steps, rest: 0 };
+  const tol = timeLimitTolerance(limit);
+  const remaining = limit - time;
+  if (!(remaining > tol) || !(dt > 0)) return { full: 0, rest: 0 };
+  const full = Math.min(steps, Math.floor(remaining / dt + 1e-9));
+  if (full >= steps) return { full, rest: 0 };
+  const rest = remaining - full * dt;
+  return { full, rest: rest > tol ? rest : 0 };
+}
+
 /** Sonne zur simulierten Zeit t (s seit Reset): Profilwinkel und G₂D; null ohne Sonne. */
 export function sunNow(doc: SceneDocument, t: number): { beta: number; irradiance: number } | null {
   const s = doc.sun;

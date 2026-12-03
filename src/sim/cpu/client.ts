@@ -104,6 +104,11 @@ export class CpuClient {
     this.worker.postMessage({ type: "probe", specs });
   }
 
+  /** Zeitgrenze des Planers (Task_18): nicht über `time` hinausrechnen (∞ = keine). */
+  limit(time: number): void {
+    this.worker.postMessage({ type: "limit", time });
+  }
+
   reset(): void {
     this.worker.postMessage({ type: "reset" });
   }

@@ -60,6 +60,7 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 ## Offene Fragen / Annahmen
 
 - Offen: Transport – Tauri-Sidecar (nur Desktop) oder lokale Node-Brücke (auch für den Browser). Empfehlung: Node-Brücke mit WebSocket, im Tauri-Build als Sidecar gebündelt; mit dem Nutzer bestätigen.
+- Hinweis Task_18: Werkzeuge aus `HeatApi.list()` bzw. `COMMANDS` erzeugen (Name `gruppe.name` → z. B. `shape_add`, `params` ist bereits JSON-Schema, `summary` als Beschreibung); ausführen mit `api.call(name, params)` – Ergebnis `{ ok, value | error }` ist klonbar/serialisierbar. Warten: `sim.runFor` (simulierte Dauer, antwortet beim Anhalten) bzw. `sim.solveSteady`. Die App reicht die API über den Testhaken `onApi` heraus; für die Brücke einen eigenen Anschluss in `App.svelte` ergänzen. Bildexport ist noch kein Kommando.
 
 ## Notizen zu diesem Task
 

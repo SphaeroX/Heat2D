@@ -9,9 +9,11 @@ import {
   needsRadiationModel,
   radiationModelDoc,
   SUN_RECOMPUTE,
+  splitToLimit,
   sunFrameLimit,
   sunNow,
   ThermostatBank,
+  timeLimitTolerance,
 } from "../sim/dynamics";
 import { FlowSceneError, flowProblemFromScene, sceneFans, sceneFluid } from "../sim/flow-scene";
 import { type ConvectionGpuParams, fanNodes, GpuConvection } from "../sim/gpu/convection";
@@ -242,6 +244,8 @@ export class SimRuntime implements Runtime {
   private conv: GpuConvection | null = null;
   /** Strömungszeit beim Einschalten der Kopplung (Zeitbuchhaltung) */
   private convFlowT0 = 0;
+  /** Zeitgrenze des Planers (Task_18), simulierte Zeit */
+  private timeLimit = Number.POSITIVE_INFINITY;
   /** Feld, das der Renderer gerade zeichnet, und der Renderer, an dem es gesetzt ist */
   private rendered: "temperature" | "speed" | "vorticity" = "temperature";
   private renderedBy: FieldRenderer | null = null;
@@ -945,6 +949,13 @@ export class SimRuntime implements Runtime {
     this.rtf = Number.NaN;
   }
 
+  /** Zeitgrenze des Planers (Task_18): nicht über `t` hinausrechnen, letzter Schritt verkürzt (∞ = keine). */
+  setTimeLimit(t: number): void {
+    const v = Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+    if (v === this.timeLimit) return;
+    this.timeLimit = v;
+  }
+
   /** simulierte Zeit seit dem letzten Reset bzw. Gitterwechsel, s (gekoppelt: Uhr der Strömung) */
   get simTime(): number {
     const base = this.timeBase + (this.solver?.time ?? 0);
@@ -1039,10 +1050,24 @@ export class SimRuntime implements Runtime {
     if (this.bank.active) lim = Math.min(lim, THERMOSTAT_FRAME_DT);
     if (this.applied) lim = Math.min(lim, sunFrameLimit(this.applied, this.modeCfg.mode));
     // Grenze kürzt auch den einzelnen Leitungsschritt (lange RKL2-Superschritte grober Gitter)
+    const tNow = this.simTime;
+    const tLim = this.timeLimit;
     if (!conv) {
-      const want = limitedStep(solver.dtPos * this.modeCfg.stepFactor, lim);
+      let want = limitedStep(solver.dtPos * this.modeCfg.stepFactor, lim);
+      // Zeitgrenze des Planers (Task_18): der letzte Schritt endet genau an der Grenze (eigenes Bild, weil der
+      // Schritt-Uniform je Auftrag gilt)
+      const rem = tLim - tNow;
+      if (rem > timeLimitTolerance(tLim) && rem < want) want = rem;
       if (solver.plan?.dt !== want) solver.setTimeStep(want);
     }
+    if (conv && flow) {
+      // gekoppelt: Grenze in der Zeit der Strömungsuhr (Δt-Begrenzung auf der GPU)
+      flow.setTimeLimit(
+        Number.isFinite(tLim)
+          ? tLim - this.timeBase - solver.time + this.convFlowT0
+          : Number.POSITIVE_INFINITY,
+      );
+    } else flow?.setTimeLimit(Number.POSITIVE_INFINITY);
     const cap = (budget: number, dt: number) =>
       Number.isFinite(lim) && dt > 0 ? Math.max(1, Math.min(budget, Math.floor(lim / dt + 1e-9))) : budget;
     if (conv) {
@@ -1051,6 +1076,7 @@ export class SimRuntime implements Runtime {
     } else {
       const hdt = solver.plan?.dt ?? Number.NaN;
       if (this.running) steps = this.governor.steps(this.speed, wallDt, hdt, cap(this.stepsPerFrame, hdt));
+      if (steps > 0 && Number.isFinite(tLim)) steps = splitToLimit(tNow, tLim, hdt, steps).full;
       if (flowRuns) fsteps = this.flowSub;
     }
     if (steps === 0 && fsteps === 0 && !this.dirty) return;

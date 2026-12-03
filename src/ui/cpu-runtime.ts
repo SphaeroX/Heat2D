@@ -223,6 +223,11 @@ export class CpuRuntime implements Runtime {
     this.redraw = true;
   }
 
+  /** Zeitgrenze des Planers (Task_18): der Rechenkern hält genau dort (letzter Schritt verkürzt). */
+  setTimeLimit(t: number): void {
+    this.client.limit(t);
+  }
+
   setMode(mode: AccuracyMode): void {
     if (mode === this.modeCfg.mode) return;
     this.modeCfg = MODES[mode];
