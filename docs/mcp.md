@@ -53,6 +53,7 @@ MCP-Client (Claude) ──stdio──▶ heat2d-mcp (Node) ──WebSocket 127.0
 - **Port belegt:** `HEAT2D_MCP_PORT` im Client-Eintrag und den Port im Dialog gleich setzen.
 - **Warten:** `sim_runFor` (simulierte Dauer, antwortet beim Anhalten genau an der Zielzeit) bzw. `sim_solveSteady`. Antwortet die App länger als 10 min nicht, bricht der Server den Aufruf ab.
 - **CPU-Modus** (ohne WebGPU): Gitter höchstens 256 Zellen je Seite, geladene Szenen werden auf 128 heruntergerechnet, keine Strömung.
+- **Desktop-App:** gleiche Einrichtung – der Server ist ein eigener Node-Prozess (Node ≥ 24 nötig), die Desktop-App verbindet sich wie der Browser über **Datei → KI-Verbindung (MCP)**.
 - **Mehrere Tabs:** Es gibt eine App-Verbindung; ein neu verbundener Tab ersetzt den alten.
 - Meldungen des Servers stehen auf stderr (`[heat2d-mcp] …`), stdout gehört dem MCP-Protokoll.
 

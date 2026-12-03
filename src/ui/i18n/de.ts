@@ -370,6 +370,10 @@ export const de = {
   "share.noField": "Noch kein Feld vorhanden.",
   "share.openError": "Geteilte Szene konnte nicht geöffnet werden",
   "gallery.open": "Öffnen",
+  "pwa.updateTitle": "Neue Version verfügbar",
+  "pwa.updateText":
+    "Heat2D wurde aktualisiert. Neu laden, um sie zu verwenden (die Szene bitte vorher speichern).",
+  "pwa.reload": "Neu laden",
   "gallery.title": "Galerie",
   "gallery.menu": "Galerie und Validierung …",
   "gallery.examples": "Beispiele",

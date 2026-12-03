@@ -68,6 +68,14 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
+- **Entscheidung des Nutzers (2026-12-03):** Hosting über GitHub Pages mit einem GitHub-Workflow, wenn alles fertig ist; verlinken und eine schöne README schreiben. Repository `SphaeroX/Heat2D` (öffentlich, für Pages im freien Plan nötig), Adresse <https://sphaerox.github.io/Heat2D/>.
+- **Signatur:** nicht entschieden → Installer unsigniert (SmartScreen-Warnung, in README und Kurzanleitung beschrieben). Offen für eine spätere Entscheidung (Store/MSIX, SignPath, OV-Zertifikat).
+- **PWA:** `vite-plugin-pwa` 2.0 (Workbox), Vorab-Cache aller Build-Dateien (23 Einträge, ≈ 1,35 MB), `clientsClaim` für offline ab dem ersten Besuch, Update-Hinweis statt stillem Austausch. E2E-Projekt `pwa` gegen `vite preview` (offline neu laden, Galerie-Beispiel offline öffnen). Unterpfad `/Heat2D/` geprüft (App, Service-Worker-Scope, Strömungsszene ohne Fehler).
+- **Desktop:** Tauri 2.13, Installer `Heat2D_1.0.0_x64-setup.exe` (NSIS, ≈ 4 MB, DE/EN) und `Heat2D_1.0.0_x64_en-US.msi` (≈ 5 MB), WebView2-Bootstrapper eingebettet. Rauchtest `npm run test:desktop`: Rechenwerk **gpu** (NVIDIA Lovelace) in WebView2 158, 130 Schritte, ISO 10211 Fall 1 max. 0,048 K. Dateidialoge über die File System Access API von WebView2 (keine Plugins nötig). MCP auf dem Desktop: eigener Node-Prozess (kein gebündelter Sidecar; Abweichung, dokumentiert in `docs/mcp.md`).
+- **Nicht geprüft:** Installation auf einem frischen Windows 11 ohne Entwicklungswerkzeuge (keine saubere VM verfügbar) – der Installer bettet den WebView2-Bootstrapper ein, die App fällt ohne WebGPU auf den CPU-Modus zurück; Prüfung durch den Nutzer steht aus.
+- **Befund beim Abgleich:** Ansicht-Leiste mit Feld-Umschalter (Strömung) ließ bei 1440 px die Farbskala-Auswahl unter die Schalter rutschen → dichte Variante (`ed-viewbar--dense`).
+- **Lizenzen:** MIT (bestehende `LICENSE`), `THIRD_PARTY_LICENSES.md` generiert (10 npm-Pakete, 249 Crates; MPL-2.0: Mediabunny, Servo-Crates). `npm audit`: 4 moderate Befunde nur im Build-Werkzeug `workbox-build`.
+
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
@@ -82,10 +90,10 @@ Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivi
 
 <!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
 
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
+**Stand vor der Archivierung (offen):** alle automatischen Tests grün (Suite, E2E 19/19 inkl. PWA, Desktop-Rauchtest). Offen sind nur Punkte, die der Nutzer erbringen muss: (1) Installer auf einem frischen Windows 11 ohne Zusatzinstallationen prüfen, (2) Release freigeben (Veröffentlichung auf GitHub Pages ist beauftragt), (3) Sichtprüfung der delegierten Design-Ergänzungen, (4) Signaturweg.
 
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** PWA (Manifest, Service Worker, Offline, Update-Hinweis), GitHub-Workflows (CI, Pages), Tauri-2-Hülle mit Installer und Rauchtest, Version 1.0.0, Changelog, README, Kurzanleitung DE/EN, Drittlizenzen. Abweichungen: MCP-Server auf dem Desktop als eigener Node-Prozess statt Sidecar; Dateizugriff über die File System Access API von WebView2 statt Tauri-Plugins; unsigniert.
+- **Learnings & Stolpersteine:** (1) `vite-plugin-pwa` fügt den Manifest-Link selbst ein; ohne `clientsClaim` kontrolliert der erste Service Worker die offene Seite nicht (offline erst nach zweitem Besuch). (2) Das virtuelle Modul `virtual:pwa-register` existiert nur mit dem Plugin – im Vitest-Browserprojekt per Alias auf einen Stub, sonst scheitert der Import jeder Datei, die `App.svelte` lädt. (3) Git Bash wandelt Umgebungsvariablen wie `/Heat2D/` in Windows-Pfade um (`MSYS_NO_PATHCONV=1`); `vite preview` braucht denselben `HEAT2D_BASE` wie der Build. (4) Während `tauri build` läuft, nicht in `dist/` bauen – die Assets werden beim Rust-Kompilieren eingebettet. (5) Release-Builds haben kein Konsolenfenster: Rauchtest-Bericht in eine Datei statt nach stdout. (6) Zeitbenchmarks und knappe Standard-Timeouts (z. B. `two-bodies.test.ts`, 5 s) verfehlen unter Volllast gelegentlich – einzeln wiederholen.
+- **Wichtige Entscheidungen und ihre Gründe:** GitHub Pages (Nutzer); Prompt-Update statt automatischem Austausch (laufende Szenen nicht verlieren); WebView2-Bootstrapper eingebettet (frisches Windows ohne Netzinstallation); kein Sidecar (Node-SEA-Bündelung wäre eigener Aufwand, MCP ist optional).
+- **Auswirkungen auf Folge-Tasks:** Nach v1.0: Signatur, Desktop-Release-Workflow (Installer als GitHub-Release), gebündelter MCP-Sidecar, Offscreen-Export mit Overlays.
+- **Hinweise zu Tests und Befehlen:** `npm run test:e2e` (Projekte `app` und `pwa`; das PWA-Projekt baut selbst), `npm run tauri build` und `npm run test:desktop`, `npm run licenses` nach Abhängigkeitsänderungen. Pages lokal prüfen: `HEAT2D_BASE=/Heat2D/ npm run build` und `HEAT2D_BASE=/Heat2D/ npx vite preview` (Git Bash: `MSYS_NO_PATHCONV=1`).

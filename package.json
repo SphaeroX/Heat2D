@@ -1,6 +1,6 @@
 {
   "name": "heat2d",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Interaktiver 2D-Simulator fÃ¼r WÃ¤rmeleitung, Konvektion und Strahlung auf der GPU (WebGPU).",
   "license": "MIT",
@@ -21,13 +21,17 @@
     "test:e2e": "playwright test",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "check": "svelte-check --tsconfig ./tsconfig.json"
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test:desktop": "vitest run --project desktop",
+    "tauri": "tauri",
+    "licenses": "node scripts/third-party-licenses.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@modelcontextprotocol/client": "^2.4.0",
     "@playwright/test": "^1.65.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "@vitest/browser-playwright": "^5.1.2",
@@ -37,10 +41,12 @@
     "svelte-check": "^4.7.9",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
+    "@tauri-apps/api": "^2.13.0",
     "mediabunny": "^1.66.5",
     "ws": "^8.23.1"
   }

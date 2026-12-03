@@ -554,6 +554,13 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Auslieferung (Task_22, per Delegation)
+
+- **App-Icon:** das Logo aus dem Design (Inferno-Stützstellen) als `public/icons/icon.svg` (abgerundet) und `maskable.svg` (Vollfläche mit Schutzrand), PNG 192/512/1024, Apple-Touch 180; Tauri-Icons daraus erzeugt.
+- **Update-Hinweis der PWA:** Toast (`.toast` mit Info-Icon) „Neue Version verfügbar“ mit `btn--primary` „Neu laden“, unten rechts wie die übrigen Toasts.
+- **Ansicht-Leiste mit Strömung:** Variante `ed-viewbar--dense` (Abstand `--space-3`, Beschriftungen „Feld“/„Farbskala“ nur als aria-label), damit bei 1440 px die Farbskala-Auswahl nicht unter die Schalter rutscht (Befund beim Abgleich).
+- **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Screenshots: `docs/screens/hero-*.png`.
+
 ### Galerie und Validierung (Task_21, per Delegation)
 
 Neue Komponente `GalleryDialog.svelte` aus Design-System-Bausteinen (`.dialog` 880 × 720 px, `.tabs`/`.tab`, Karten auf `--bg-panel` mit `--radius-md`, `.badge--outline` „WebGPU“, `.badge--ok`/`--error`), nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus** (der Task sah eine Abnahme im Artefakt vor). Abgleich: `galerie.png`, `validierung.png` aus `tests/e2e/gallery.spec.ts` (Ablage `docs/screens/task21-*.png`).

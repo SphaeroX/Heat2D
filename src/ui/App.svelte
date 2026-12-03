@@ -63,6 +63,7 @@ import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
 import { CpuRuntime } from "./cpu-runtime";
+import { desktopSmoke } from "./desktop";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
 import { downloadBlob, downloadText } from "./download";
 import {
@@ -85,6 +86,7 @@ import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "
 import { formatPercent, formatSensorValue, type MeasureUnits } from "./measure/format";
 import { seriesColor } from "./measure/graph";
 import { loadMode, saveMode } from "./mode-setting";
+import { type PwaHandle, registerPwa } from "./pwa";
 import type { Runtime } from "./runtime";
 import { openSceneFile, saveSceneFile, sceneFileName } from "./scene-file";
 import { type RuntimeStats, SimRuntime } from "./sim-runtime";
@@ -603,6 +605,19 @@ function mcpDisconnect() {
   mcpLink = null;
 }
 onMount(() => () => mcpLink?.close());
+/** PWA (Task_22): neue Version verfügbar */
+let pwaUpdate = $state<PwaHandle | null>(null);
+onMount(() => {
+  if (!embedded) void registerPwa((h) => (pwaUpdate = h));
+  // Desktop-Rauchtest (Tauri, `--smoke=<datei>`)
+  void desktopSmoke(api, () => ({
+    device: gpu.kind === "ok" ? gpu.device : null,
+    adapter:
+      gpu.kind === "ok"
+        ? `${gpu.summary.vendor} ${gpu.summary.architecture} ${gpu.summary.description}`.trim()
+        : null,
+  }));
+});
 /** Galerie und Validierung (Task_21) */
 let galleryOpen = $state(false);
 /** Teilen und Exportieren (Task_20) */
@@ -1412,7 +1427,7 @@ function openProps(id: string | null) {
   {/if}
   <section class="ed-canvas">
     {#if !tablet && !embedded}
-      <div class="ed-viewbar">
+      <div class="ed-viewbar" class:ed-viewbar--dense={!!shown.flow}>
         {@render fieldSwitch()}
         <span class="label">{t("view.colorScale")}</span>
         <Select
@@ -1482,7 +1497,7 @@ function openProps(id: string | null) {
       {#if consoleOpen}
         <ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
       {/if}
-      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || simError || (accuracyToast && !embedded) || steadyToast)}
+      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast)}
         <div class="ed-toasts">
           {#if cpuNotice && cpuToastOpen && !embedded}
             <div class="toast" role="status" data-testid="cpu-toast">
@@ -1492,6 +1507,23 @@ function openProps(id: string | null) {
                 <span class="t-text">{cpuNotice.text}</span>
               </div>
               <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} data-testid="cpu-toast-close" onclick={() => (cpuToastOpen = false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
+          {#if pwaUpdate}
+            <div class="toast" role="status" data-testid="pwa-update">
+              <span><Icon name="info" /></span>
+              <div class="t-body">
+                <span class="t-title">{t("pwa.updateTitle")}</span>
+                <span class="t-text">{t("pwa.updateText")}</span>
+                <span class="t-action">
+                  <button class="btn btn--sm btn--primary" type="button" data-testid="pwa-reload" onclick={() => pwaUpdate?.update()}>
+                    {t("pwa.reload")}
+                  </button>
+                </span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (pwaUpdate = null)}>
                 <Icon name="close" />
               </button>
             </div>
@@ -1880,6 +1912,14 @@ function openProps(id: string | null) {
 </div>
 
 <style>
+  /* Ansicht-Leiste mit Feld-Umschalter (Strömung): enger, Beschriftungen nur als aria-label, damit die
+     Farbskala-Auswahl bei 1440 px nicht unter die Schalter rutscht */
+  .ed-viewbar--dense {
+    gap: var(--space-3);
+  }
+  .ed-viewbar--dense > :global(.label) {
+    display: none;
+  }
   /* Einbettung (Task_20): nur Feld, optional Zeitsteuerung oben und Messwerte unten */
   .ed--embed {
     grid-template-columns: minmax(0, 1fr);

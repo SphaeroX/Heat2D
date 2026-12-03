@@ -1,0 +1,27 @@
+# Prüfung je Push/Pull-Request: Lint, Typen, Unit-Tests (Node), Build von Web-App und MCP-Server.
+# GPU-/Browser- und E2E-Tests brauchen eine Grafikkarte und laufen lokal (docs/testing.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check
+      - run: npm run test:unit
+      - run: npm run build
+      - run: npm run build:mcp

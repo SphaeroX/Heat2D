@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 20 20">
+  <title>Heat2D</title>
+  <rect x="0" y="0" width="20" height="20" rx="4.4" fill="#1B0C41"/>
+  <circle cx="8" cy="12" r="5" fill="#CF4446"/>
+  <circle cx="8" cy="12" r="2.4" fill="#FB9B06"/>
+  <path d="M13 4v8" stroke="#FCFFA4" stroke-width="1.6" stroke-linecap="round"/>
+</svg>

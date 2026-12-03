@@ -28,7 +28,10 @@ npx playwright install chromium   # Browser für GPU-/E2E-Tests
 npm run dev                 # Entwicklungsserver
 npm run build               # Produktions-Build
 npm run build:mcp           # MCP-Server bauen (dist-mcp/main.js, Einrichtung docs/mcp.md)
-npm test                    # alle Vitest-Tests (unit + browser)
+npm run tauri build         # Windows-Desktop-App + Installer (Rust nötig), danach npm run test:desktop
+npm run licenses            # THIRD_PARTY_LICENSES.md neu erzeugen (nach Abhängigkeitsänderungen)
+npm test                    # alle Vitest-Tests (unit + browser; desktop übersprungen ohne Build)
+npm run test:e2e            # Playwright: App (Dev-Server) und PWA (Produktions-Build)
 npx vitest run tests/unit/foo.test.ts   # einzelne Datei
 npm run lint                # Biome Lint
 npm run format              # Biome Format

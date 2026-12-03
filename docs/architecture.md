@@ -7,7 +7,7 @@
 - Sprache: TypeScript 6 (strict, `noUncheckedIndexedAccess`). TypeScript 7 erst, wenn `svelte-check` es unterstützt.
 - GPU: WebGPU mit direkt geschriebenem WGSL. Keine höheren GPU-Frameworks (Taichi, TypeGPU, Three.js) als Fundament – Begründung im Recherchebericht (`reports/`).
 - Oberfläche: Svelte 5 (Runes) für Panels, Inspector, Graphen. Das Simulationsfeld (Canvas + WebGPU) ist frameworkunabhängig.
-- Build: Vite 8. Desktop-Hülle: Tauri 2 (ab Task_22).
+- Build: Vite 8 mit `vite-plugin-pwa` (Workbox). Desktop-Hülle: Tauri 2 (Rust, WebView2), seit Task_22.
 - Typen für WebGPU: `@webgpu/types`.
 - Video (Task_20): `mediabunny` (WebM-Muxer für WebCodecs, MPL-2.0, dynamisch geladen).
 - MCP (Task_19): offizielles TypeScript-SDK v2 (`@modelcontextprotocol/server`, im Test `@modelcontextprotocol/client`), WebSocket-Server der Brücke mit `ws` (Node). Der Server läuft als eigener Node-Prozess (`dist-mcp/`), nicht im Browser-Bundle.
@@ -38,7 +38,7 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 - Geräteverlust (`device.lost`) wird behandelt: alle GPU-Ressourcen neu erzeugen.
 - WGSL-Shader liegen als `.wgsl`-Dateien neben dem TS-Modul und werden per `?raw` importiert.
 
-## Code-Struktur (Stand Task_21)
+## Code-Struktur (Stand Task_22)
 
 | Pfad | Inhalt |
 |---|---|
@@ -87,6 +87,9 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/render/overlay.ts` + `overlay-compute.wgsl` + `overlay.wgsl` | **Feld-Overlays** (Task_10): `FieldOverlay` rechnet je Bild Min/Max des Felds (ordnungserhaltende u32-Schlüssel, atomicMin/Max) und die Wärmestromvektoren an den sichtbaren Pfeilorten (Flächenflüsse aus `face-flux.wgsl`, größter Betrag per atomicMax), zeichnet Isothermen (Vollbild-Pass, Abstand |f − round f|/|∇f| in Pixeln) und Pfeile (instanziert, Abstandsfeld) in Bildschirmauflösung auf einen eigenen Canvas (vormultipliziertes Alpha); Statistik über einen Ring aus 3 Staging-Buffern asynchron. |
 | `src/ui/sim-runtime.ts` | rAF-Schleife: Superschritte je Bild + Rendern in einem Command-Buffer, neue Arbeit erst nach `onSubmittedWorkDone`; Frame-Budget (`frame-budget.ts`, 12 ms GPU-Zeit) regelt die Schritte je Bild; Energiediagnose asynchron je 0,5 s; Neuaufbau nach Geräteverlust. Szene als Dokument: `setScene(doc)` rastert asynchron auf der GPU (nur Änderungen, immer nur der neueste Stand – Zwischenstände beim Ziehen entfallen, solange eine Rasterung läuft) und ruft bei gleichem Gitter `GpuHeatSolver.updateRegion` (nur geänderte Zeilenabschnitte hochladen, bitgleich zu `setProblem`), sonst `setProblem` (Feld bleibt); simulierte Zeit und Schrittzahl zählt die Laufzeit über Problemwechsel hinweg (`simTime`, `stepCount`, Echtzeitfaktor; Löserzeit beginnt je `setProblem` bei 0); `loadScene` setzt nach dem Laden auf t = 0; RKL2 mit τ = 27·Δt_pos (s = 10); „Reset auf t = 0“ setzt das energietreue `T₀` der Szene. Seit Task_09: Sensorauswertung im selben Auftrag wie die Schritte jedes Bildes (Szenensensoren + Fühler „T unter dem Zeiger“), Verlauf in `runtime.log`, Änderungen nur an Sensoren/Name/Tiefe ohne Neu-Rasterung (Bilanz läuft weiter), Testhaken `injectBalanceErrorForTest`. Seit Task_10: `setVisual(Visual)` (Farbskala, Bereich in K, Isothermen, Pfeile, Statistik), `setOverlayLayout` (Viewport und Feldrechteck in CSS-px, dpr), Overlay im selben Auftrag nach dem Feld-Render-Pass, Feldstatistik als `RuntimeStats.field`. |
 | `src/api/` | **Kommando-API** (Task_18): `catalog.ts` (einzige Quelle aller Kommandos: Name, Gruppe, Beschreibung, Parameterschema, Rückgabe, Beispiel, Ausführung), `schema.ts` (Prüfung mit Pfad, Größen über das Einheitenmodul, `toJsonSchema` für MCP), `errors.ts` (`ApiError`: invalid_params, unknown_command, rejected, unavailable, internal), `host.ts` (`ApiHost`, `ApiStats`), `api.ts` (`HeatApi`: `call`/`callSync`/`list`, `onFrame`/`onTimeReset`), `scheduler.ts` (`SimScheduler`), `markdown.ts` (→ `docs/api.md`), `script/` (Sandbox: `runtime.ts` Worker-Seite, `host.ts` `ScriptHost` Hauptthread, `worker.ts`, `worker-connector.ts`, `protocol.ts`). |
+| `vite.config.ts`, `src/ui/pwa.ts`, `public/icons/` | **PWA** (Task_22): Manifest, Service Worker mit Vorab-Cache aller Build-Dateien, Update-Hinweis („Neu laden“), Icons aus dem Logo. Basis-Pfad über `HEAT2D_BASE` (GitHub Pages: `/Heat2D/`). |
+| `src-tauri/`, `src/ui/desktop.ts` | **Desktop-App** (Task_22, Tauri 2): Fenster 1440 × 900, Installer NSIS/MSI mit WebView2-Bootstrapper, Rauchtest `heat2d.exe --smoke=<datei>` (Rust-Befehle `smoke_mode`/`smoke_done`). |
+| `.github/workflows/`, `scripts/third-party-licenses.mjs` | CI (Lint, Typen, Unit-Tests, Builds) und Veröffentlichung auf GitHub Pages; Lizenzliste der ausgelieferten Pakete. |
 | `src/gallery/examples.ts` | **Beispielgalerie** (Task_21): 12 eigene Szenen in fünf Kategorien (`src/core/scene/examples/*.json`, nur Bibliotheksmaterialien, jeder Körper ≥ 10 Zellen) mit Titel und Erklärung DE/EN. |
 | `src/validation/` | **Validierung** (Task_21), eine Quelle für Testsuite und Validierungsgalerie: `references.ts` (Sollwerte mit Quelle, reine Daten), `iso10211.ts` (Normpunkt-Auswertung, Lauf auf der GPU), `convection.ts` (de Vahl Davis, Rayleigh-Bénard, Konjugation), `flow.ts` (Hohlraum, DFG 2D-2), `radiation.ts` (Sichtfaktor-Geometrie), `cases.ts` (`VALIDATION_CASES`, `judge`, `tolFor`). Die `*.bench`-Tests rufen dieselben Läufe auf. |
 | `src/core/scene/share.ts`, `src/sim/field-export.ts`, `src/ui/field-image.ts`, `src/ui/video.ts`, `src/ui/components/ShareDialog.svelte` | **Teilen und Export** (Task_20): Link im URL-Fragment (deflate-raw, Base64url, Grenze 32 000 Zeichen), Einbettung `?embed=1`, Feldexport CSV/VTK, PNG mit Legende (`fieldPngWithLegend`, Farbskala und Ticks aus `legendModel`, Farben aus den Tokens der Ansicht), Video (WebCodecs + Mediabunny als WebM, sonst MediaRecorder), Dialog „Teilen und exportieren“. |
@@ -99,6 +102,12 @@ Leitlinien (verbindlich, Begründung in `reports/` und `Roadmap/README.md`):
 | `src/ui/scene-file.ts` | Laden/Speichern von Szenendateien (File System Access API, sonst Download/`<input type="file">`). |
 | `src/ui/i18n/` | `de.ts` (Referenz-Schlüssel), `en.ts`, `translate.ts`, `format.ts` (Zahlen/Einheiten). |
 | `src/ui/theme/` | `tokens.css` (zentrale Token-Datei), `components.css`, `editor.css` (wörtlich aus dem Design), `app.css`, `theme.ts`. |
+
+## Auslieferung (Task_22)
+
+- **Web/PWA:** GitHub Pages (Entscheidung des Nutzers) unter <https://sphaerox.github.io/Heat2D/>, gebaut vom Workflow `pages.yml` mit `HEAT2D_BASE=/Heat2D/`. Service Worker: Vorab-Cache aller Dateien (`globPatterns`, bis 12 MB je Datei), `clientsClaim` (offline ab dem ersten Besuch), Update erst nach „Neu laden“ (`registerType: "prompt"`, kein `skipWaiting`). In Tauri und im Entwicklungsserver kein Service Worker.
+- **Desktop:** Tauri 2 lädt `dist/` in WebView2 (Chromium, WebGPU – geprüft per Rauchtest: GPU-Modus, ISO 10211 Fall 1 auf der GPU). Dateien öffnen/speichern über die File System Access API von WebView2 (native Dialoge), daher keine Tauri-Dateiplugins. Installer unsigniert (Signaturweg offen). Der MCP-Server läuft auf dem Desktop wie im Browser als eigener Node-Prozess (`node dist-mcp/main.js`, Tauri-Origins erlaubt); kein gebündelter Sidecar.
+- **Lizenzen:** Heat2D MIT; ausgelieferte Pakete in `THIRD_PARTY_LICENSES.md` (generiert), darunter MPL-2.0 (Mediabunny, einige Servo-Crates) unverändert.
 
 ## Galerie und Validierung (Task_21)
 
@@ -307,6 +316,8 @@ Entwicklungsrechner: Intel Core i9-13900HX, **NVIDIA GeForce RTX 4080 Laptop GPU
 
 - Node ≥ 24 (entwickelt mit Node 26), Paketmanager ausschließlich npm (`package-lock.json` wird versioniert).
 - Playwright-Chromium für Browser-/GPU-Tests: `npx playwright install chromium`.
+- Desktop-App: Rust stable (entwickelt mit 1.99) und WebView2; `npm run tauri build`.
+- `npm audit`: 4 moderate Befunde in `minimatch` unter `workbox-build` (nur Build-Werkzeug, nicht ausgeliefert); die angebotene Korrektur würde `vite-plugin-pwa` auf eine mit Vite 8 unverträgliche Version herabsetzen.
 
 ## Offene Entscheidungen
 

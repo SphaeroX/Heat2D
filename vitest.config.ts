@@ -30,7 +30,17 @@ export default defineConfig({
         },
       },
       {
+        // Desktop-Rauchtest gegen die gebaute Tauri-App (übersprungen ohne Build)
+        test: {
+          name: "desktop",
+          environment: "node",
+          include: ["tests/desktop/**/*.test.ts"],
+        },
+      },
+      {
         plugins: [svelte()],
+        // das PWA-Plugin läuft hier nicht: virtuelles Modul durch einen Stub ersetzen (Task_22)
+        resolve: { alias: { "virtual:pwa-register": "/tests/browser/helpers/pwa-register-stub.ts" } },
         test: {
           name: "browser",
           include: ["tests/browser/**/*.test.ts"],

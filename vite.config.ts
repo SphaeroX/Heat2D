@@ -1,8 +1,50 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
+
+// Basis-Pfad: GitHub Pages liefert unter /<repo>/ aus (HEAT2D_BASE=/Heat2D/), sonst „/“ (Tauri, Vorschau).
+const base = process.env.HEAT2D_BASE ?? "/";
 
 export default defineConfig({
-  plugins: [svelte()],
+  base,
+  plugins: [
+    svelte(),
+    // PWA (Task_22): Manifest, Service Worker mit Vorab-Cache aller Build-Dateien (inkl. Worker, Szenen,
+    // Mediabunny), Update-Hinweis in der App statt stillem Austausch
+    VitePWA({
+      registerType: "prompt",
+      injectRegister: false,
+      includeAssets: ["icons/icon.svg", "icons/apple-touch-icon.png"],
+      manifest: {
+        name: "Heat2D",
+        short_name: "Heat2D",
+        description:
+          "Interaktiver 2D-Simulator für Wärmeleitung, Konvektion und Wärmestrahlung auf der GPU – validiert gegen Benchmarks.",
+        lang: "de",
+        display: "standalone",
+        start_url: ".",
+        scope: ".",
+        background_color: "#0E1015",
+        theme_color: "#1B0C41",
+        categories: ["education", "science", "utilities"],
+        icons: [
+          { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: "icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,svg,png,json,wasm,webmanifest}"],
+        // große Chunks (App, Materialbibliothek, Mediabunny) vollständig vorhalten
+        maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+        navigateFallback: "index.html",
+        cleanupOutdatedCaches: true,
+        // erste Installation übernimmt die offene Seite sofort (offline ab dem ersten Besuch); Updates warten auf
+        // den Hinweis in der App (kein skipWaiting)
+        clientsClaim: true,
+      },
+    }),
+  ],
   build: {
     target: "es2023",
   },
