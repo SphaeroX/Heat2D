@@ -13,9 +13,10 @@ import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
 import { nextSensorId, sceneSensors } from "../core/scene/sensors";
 import { parseScene } from "../core/scene/serialize";
+import { decodeShareFragment, type EmbedOptions, embedOptionsFromUrl, shareUrl } from "../core/scene/share";
 import { type SceneDocument, type SensorKind, type Shape, sceneDepth } from "../core/scene/types";
 import { COLORMAP_NAMES, colormapGradient } from "../render/colormap";
-import { autoIsoStep, type ColorRange } from "../render/scale";
+import { autoIsoStep, type ColorRange, legendModel } from "../render/scale";
 import {
   type AccuracyVerdict,
   accuracyVerdict,
@@ -30,6 +31,7 @@ import {
   fitGridForCpu,
   type GridSize,
 } from "../sim/cpu/limits";
+import { fieldCsv, fieldVtk } from "../sim/field-export";
 import { FlowSceneError, sceneFluid } from "../sim/flow-scene";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
@@ -51,6 +53,7 @@ import type { MenuEntry } from "./components/MenuButton.svelte";
 import ScriptConsole from "./components/ScriptConsole.svelte";
 import Select from "./components/Select.svelte";
 import SensorGraph from "./components/SensorGraph.svelte";
+import ShareDialog, { type ExportKind } from "./components/ShareDialog.svelte";
 import StatusBar from "./components/StatusBar.svelte";
 import SteadyButton from "./components/SteadyButton.svelte";
 import Switch from "./components/Switch.svelte";
@@ -60,7 +63,7 @@ import TopBar from "./components/TopBar.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
 import { CpuRuntime } from "./cpu-runtime";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
-import { downloadText } from "./download";
+import { downloadBlob, downloadText } from "./download";
 import {
   EditorController,
   type EditorHost,
@@ -74,7 +77,7 @@ import { nextShapeId, type ShapeKind } from "./editor/shape-ops";
 import { shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
 import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
-import { fieldPng } from "./field-image";
+import { fieldPng, fieldPngWithLegend } from "./field-image";
 import { type GpuState, gpuMessage } from "./gpu-state";
 import { formatInteger, formatNumber, formatQuantity, formatScientific } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
@@ -98,6 +101,7 @@ import {
   TIME_SETTINGS_STORAGE_KEY,
   type TimeMode,
 } from "./time-control";
+import { recordCanvas, videoExtension, videoMimeType } from "./video";
 import {
   parseViewSettings,
   resolveVisual,
@@ -143,6 +147,8 @@ let {
   backend = backendFromUrl(),
   /** Testhaken: Kommando-API der App (Task_18) */
   onApi = undefined,
+  /** Einbettung (Task_20, Adresszusätze ?embed=1&controls=…&sensors=…): nur Feld, ggf. Zeitsteuerung und Messwerte */
+  embed = embedOptionsFromUrl(globalThis.location?.href ?? ""),
 }: {
   nav?: NavigatorLike | undefined;
   storage?: StorageLike | null;
@@ -153,7 +159,10 @@ let {
   onCpuRuntime?: ((rt: CpuRuntime | null) => void) | undefined;
   backend?: "auto" | "cpu";
   onApi?: ((api: HeatApi) => void) | undefined;
+  embed?: EmbedOptions;
 } = $props();
+/** schlanke Ansicht für iframes (Task_20) */
+const embedded = untrack(() => embed.embed);
 
 const read = (k: string) => {
   try {
@@ -593,7 +602,65 @@ function mcpDisconnect() {
   mcpLink = null;
 }
 onMount(() => () => mcpLink?.close());
+/** Teilen und Exportieren (Task_20) */
+let shareOpen = $state(false);
+async function makeShareUrl(e: { controls: boolean; sensors: boolean } | null): Promise<string> {
+  const base = globalThis.location?.href ?? "http://localhost/";
+  return shareUrl(history.doc, base, e ? { embed: true, ...e } : { embed: false });
+}
+function tokenColor(name: string, fallback: string): string {
+  const el = edRoot;
+  return (el ? getComputedStyle(el).getPropertyValue(name).trim() : "") || fallback;
+}
+async function exportFile(kind: ExportKind, seconds: number): Promise<void> {
+  const base = sceneFileName(shown).replace(/\.heat2d\.json$/, "");
+  if (kind === "sensors") {
+    exportCsv();
+    return;
+  }
+  if (kind === "video") {
+    if (!canvas) throw new Error(t("share.noField"));
+    const blob = await recordCanvas(canvas, seconds);
+    downloadBlob(`${base}.${videoExtension(blob.type)}`, blob);
+    return;
+  }
+  const f = await runtime?.readField();
+  if (!f) throw new Error(t("share.noField"));
+  if (kind === "png") {
+    const v = untrack(() => visual);
+    const legend = legendModel({
+      range: v.range,
+      unit: units.temperature,
+      locale,
+      isoStep: v.isotherms?.stepK ?? null,
+    });
+    const r = await fieldPngWithLegend(f, { colormap: v.colormap, range: v.range }, legend, {
+      background: tokenColor("--bg-canvas", "#111"),
+      text: tokenColor("--text-primary", "#eee"),
+      muted: tokenColor("--text-muted", "#999"),
+      font: `12px ${tokenColor("--font-ui", "sans-serif")}`,
+    });
+    downloadBlob(`${base}.png`, r.blob);
+    return;
+  }
+  const data = { ...f, domain: shown.domain };
+  if (kind === "fieldCsv") downloadText(`${base}-feld.csv`, fieldCsv(data, units.temperature), "text/csv");
+  else downloadText(`${base}-feld.vtk`, fieldVtk(data, shown.name), "text/plain");
+}
+// Start aus einem geteilten Link: #s=…
+onMount(() => {
+  const hash = globalThis.location?.hash ?? "";
+  if (!/(^#|&)s=/.test(hash)) return;
+  decodeShareFragment(hash).then(
+    (d) => loadDoc(d),
+    (e: Error) => {
+      fileError = { title: t("share.openError"), text: e.message };
+    },
+  );
+});
 const controller = new EditorController(host);
+// Einbettung: Feld nur verschieben/zoomen, nicht bearbeiten
+if (embedded) controller.setTool("hand");
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
 let sensorKind = $state<SensorKind>("thermometer");
 controller.subscribe(() => {
@@ -937,6 +1004,8 @@ function zoomBy(f: number) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  // Einbettung: keine Editor-Kürzel
+  if (embedded) return;
   if (optionsOpen && e.key === "Escape") {
     optionsOpen = false;
     return;
@@ -1043,6 +1112,11 @@ const fileEntries = $derived<MenuEntry[]>([
     label: t("file.exampleSun"),
     action: () => loadDoc(parseScene(sunExampleScene)),
     testid: "file-example-sun",
+  },
+  {
+    label: t("share.open"),
+    action: () => (shareOpen = true),
+    testid: "file-share",
   },
   {
     label: t("mcp.open"),
@@ -1240,7 +1314,9 @@ function openProps(id: string | null) {
 {/snippet}
 
 <div
-  class="ed ed--{layout} h2d"
+  class="ed ed--{embedded ? 'embed' : layout} h2d"
+  class:ed--embed-time={embedded && embed.controls}
+  class:ed--embed-sensors={embedded && embed.sensors}
   class:is-bottom-collapsed={layout === "compact" && bottomCollapsed}
   data-theme={theme}
   data-density={tablet ? "touch" : undefined}
@@ -1254,6 +1330,24 @@ function openProps(id: string | null) {
   lang={locale}
   bind:this={edRoot}
 >
+  {#if embedded}
+    {#if embed.controls}
+      <div class="ed-time" data-testid="embed-time">
+        <TimeControls
+          {t}
+          {locale}
+          running={running && ready}
+          {ready}
+          simTime={stats.simTime}
+          realtimeFactor={stats.realtimeFactor}
+          {timing}
+          onTogglePlay={togglePlay}
+          onReset={() => api.callSync("sim.reset")}
+          onStep={() => api.callSync("sim.step")}
+        />
+      </div>
+    {/if}
+  {:else}
   <TopBar
     {t}
     {locale}
@@ -1285,7 +1379,10 @@ function openProps(id: string | null) {
     steady={stats.steady}
     onSteady={() => void steady()}
   />
-  {#if layout === "tablet-p"}
+  {/if}
+  {#if embedded}
+    <!-- Einbettung: keine Werkzeuge -->
+  {:else if layout === "tablet-p"}
     <div class="ed-time">
       <TimeControls
         {t}
@@ -1306,7 +1403,7 @@ function openProps(id: string | null) {
     <ToolBar {t} {tool} onTool={setTool} {sensorKind} />
   {/if}
   <section class="ed-canvas">
-    {#if !tablet}
+    {#if !tablet && !embedded}
       <div class="ed-viewbar">
         {@render fieldSwitch()}
         <span class="label">{t("view.colorScale")}</span>
@@ -1377,9 +1474,9 @@ function openProps(id: string | null) {
       {#if consoleOpen}
         <ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
       {/if}
-      {#if !fileError && ((cpuNotice && cpuToastOpen) || simError || accuracyToast || steadyToast)}
+      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || simError || (accuracyToast && !embedded) || steadyToast)}
         <div class="ed-toasts">
-          {#if cpuNotice && cpuToastOpen}
+          {#if cpuNotice && cpuToastOpen && !embedded}
             <div class="toast" role="status" data-testid="cpu-toast">
               <span><Icon name="cpu" /></span>
               <div class="t-body">
@@ -1403,7 +1500,7 @@ function openProps(id: string | null) {
               </button>
             </div>
           {/if}
-          {#if accuracyToast}
+          {#if accuracyToast && !embedded}
           <div class="toast {accuracyToast.level === 'error' ? 'toast--error' : 'toast--warn'}" role="status" data-testid="accuracy-toast">
             <span><Icon name={accuracyToast.level === "error" ? "error" : "warn"} /></span>
             <div class="t-body">
@@ -1478,7 +1575,7 @@ function openProps(id: string | null) {
           flowKind={visual.field === "vorticity" ? "vorticity" : "speed"}
           onToggleFixed={toggleRangeFixed}
         />
-        {#if shown.shapes.length === 0 && ready}
+        {#if shown.shapes.length === 0 && ready && !embedded}
           <div class="ed-hint" data-testid="empty-hint">
             <h3>{t("empty.title")}</h3>
             <p>{t("empty.text")}</p>
@@ -1497,7 +1594,28 @@ function openProps(id: string | null) {
     </div>
   </section>
 
-  {#if layout === "desktop" || layout === "compact"}
+  {#if embedded}
+    {#if embed.sensors}
+      <MeasurePanel
+        {t}
+        {locale}
+        {sensors}
+        values={sensorValues}
+        log={runtime?.log ?? emptyLog}
+        revision={stats.logRevision}
+        units={measureUnits}
+        {balance}
+        {verdict}
+        numbers={flowNumbers}
+        directions={sensorDirections}
+        thermostats={thermostatRows}
+        selectedSensor={selectedSensorId}
+        onSelectSensor={selectSensorFromList}
+        onAddSensor={() => {}}
+        onExportCsv={exportCsv}
+      />
+    {/if}
+  {:else if layout === "desktop" || layout === "compact"}
     <Inspector
       {t}
       {locale}
@@ -1707,6 +1825,15 @@ function openProps(id: string | null) {
       </div>
     {/if}
   {/if}
+  {#if shareOpen}
+    <ShareDialog
+      {t}
+      makeUrl={makeShareUrl}
+      onExport={exportFile}
+      videoSupported={videoMimeType() !== null}
+      onClose={() => (shareOpen = false)}
+    />
+  {/if}
   {#if mcpOpen}
     <McpDialog
       {t}
@@ -1732,6 +1859,28 @@ function openProps(id: string | null) {
 </div>
 
 <style>
+  /* Einbettung (Task_20): nur Feld, optional Zeitsteuerung oben und Messwerte unten */
+  .ed--embed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "canvas";
+  }
+  .ed--embed.ed--embed-time {
+    grid-template-rows: 52px minmax(0, 1fr);
+    grid-template-areas: "time" "canvas";
+  }
+  .ed--embed.ed--embed-sensors {
+    grid-template-rows: minmax(0, 1fr) 212px;
+    grid-template-areas: "canvas" "bottom";
+  }
+  /* ohne Ansicht-Leiste: die Bühne füllt den ganzen Feldbereich */
+  .ed--embed :global(.ed-canvas) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .ed--embed.ed--embed-time.ed--embed-sensors {
+    grid-template-rows: 52px minmax(0, 1fr) 212px;
+    grid-template-areas: "time" "canvas" "bottom";
+  }
   .file-toast {
     position: absolute;
     right: var(--space-4);

@@ -144,6 +144,12 @@ Auswertung (Formeln, Genauigkeit): `src/sim/sensors/program.ts` (f64) und `src/s
 - Neue Version anlegen: Typen und `decodeScene` anpassen, `SCENE_VERSION` erhöhen, Migration `MIGRATIONS[alt]` ergänzen, Test „ältere Datei lädt“ mit einer echten Datei der alten Version hinzufügen, diese Datei aktualisieren.
 - Nicht Teil des Formats: Simulationszustand (Temperaturfeld, Zeit), Sensorverläufe (Export als CSV), Ansichtseinstellungen, Undo-Historie.
 
+## Teilen per Link (seit Task_20)
+
+- Fragment `#s=<base64url(deflate-raw(Szenendatei))>` – die Szenendatei wie oben (`format`, `version`, `units`, `scene`), ohne Leerraum. Das Fragment geht nicht an einen Server. Umsetzung: `src/core/scene/share.ts` (`encodeShareFragment`, `decodeShareFragment`, `shareUrl`); beim Laden gilt dieselbe strenge Prüfung und Migration wie für Dateien.
+- Grenze `MAX_SHARE_CHARS` = 32 000 Zeichen (Messenger und Lernplattformen kürzen längere Links); darüber Meldung „zu groß … als Datei speichern“.
+- Einbettung über Suchparameter: `?embed=1&controls=0|1&sensors=0|1` (Zeitsteuerung, Messwerte). Anzeigeeinstellungen, Einheiten und Sensorverlauf gehören nicht zum Link.
+
 ## Laden und Speichern in der App
 
 `src/ui/scene-file.ts`: Speichern über die File System Access API (`showSaveFilePicker`), sonst Download; Laden über `showOpenFilePicker`, sonst `<input type="file">`. Abbruch im Dialog ist kein Fehler. Ungültige Dateien zeigen eine Meldung mit Pfad und Grund (Toast); das aktuelle Dokument bleibt dann unverändert. Laden ersetzt das Dokument und leert die Undo-Historie.

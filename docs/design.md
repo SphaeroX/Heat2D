@@ -554,6 +554,14 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Teilen, Einbetten, Export (Task_20, per Delegation)
+
+Neue Komponente `ShareDialog.svelte` aus Design-System-Bausteinen (`.dialog` 640 px, `.input-wrap`, `.check`, `.btn`, `.help`), nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `share-dialog.png`, `embed.png` aus `tests/e2e/share.spec.ts` (Ablage `docs/screens/task20-teilen.png`, `task20-embed.png`).
+
+- **Datei → Teilen und exportieren …:** Abschnitte *Link* (Monospace-Feld, Kopieren, Hinweis mit Zeichenzahl bzw. Fehlertext `help--error` bei zu großer Szene), *Einbetten (iframe)* (Zeitsteuerung/Messwerte, Breite × Höhe; mit Messwerten Standardhöhe 640 px), Snippet-Feld mit Kopieren, *Exportieren* (Bild, Sensoren CSV, Feld CSV, Feld VTK, Video mit Dauer in s), Statuszeile.
+- **Einbettung:** nur Feld mit Legende auf `--bg-canvas`; optional Zeitleiste oben (`.ed-time`, 52 px) und Messbereich unten (212 px); keine Menüs, Werkzeuge, Inspector, Statusleiste, keine Genauigkeits-/CPU-Toasts.
+- **PNG-Export:** Feld (längere Seite 1024 px) und Legendenstreifen 132 px rechts in den Farben der aktuellen Ansicht (`--bg-canvas`, `--text-primary`, `--text-muted`, `--font-ui`).
+
 ### KI-Verbindung (Task_19, per Delegation)
 
 Neue Komponente `McpDialog.svelte` aus Design-System-Bausteinen (`.ed-scrim`, `.dialog`, `.field-row`, `.input-wrap`, `.btn--primary`/`--danger`), nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `mcp-dialog.png`, `app-mcp.png` aus `tests/e2e/mcp.spec.ts` (Ablage `docs/screens/task19-mcp*.png`).

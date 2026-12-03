@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
+    "mediabunny": "^1.66.5",
     "ws": "^8.23.1"
   }
 }

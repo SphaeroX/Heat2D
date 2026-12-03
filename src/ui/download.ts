@@ -21,3 +21,20 @@ export function downloadText(
   a.click();
   setTimeout(() => urls.revokeObjectURL(url), 0);
 }
+
+/** Blob als Datei herunterladen (PNG, Video, Task_20). */
+export function downloadBlob(
+  name: string,
+  blob: Blob,
+  host: DownloadHost = globalThis as unknown as DownloadHost,
+): void {
+  const d = host.document;
+  const urls = host.URL;
+  if (!d || !urls) throw new Error("Herunterladen wird in dieser Umgebung nicht unterstützt");
+  const url = urls.createObjectURL(blob);
+  const a = d.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => urls.revokeObjectURL(url), 1000);
+}

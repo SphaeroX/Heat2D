@@ -72,24 +72,25 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
+- Link: deflate-raw + Base64url im Fragment, Grenze 32 000 Zeichen; Haus in der Sonne ≈ 1,7 kB Link. Rundreise aller sieben Beispielszenen verlustfrei (Test).
+- Einbettung: `?embed=1&controls=…&sensors=…`; Prüfung im frischen Browserkontext und als iframe in einer lokalen Testseite per E2E (`tests/e2e/share.spec.ts`), Screenshots [`task20-teilen.png`](../../docs/screens/task20-teilen.png), [`task20-embed.png`](../../docs/screens/task20-embed.png). Befunde beim Abgleich: Bühne lag in der 36-px-Zeile der fehlenden Ansicht-Leiste (behoben), Genauigkeits-Toast verdeckte das Feld (in der Einbettung aus), Standardhöhe mit Messwerten 640 px.
+- Video: MediaRecorder liefert in Headless-Chromium 0 Bytes (auch für ein 2D-Canvas) → WebCodecs + Mediabunny (WebM); Test prüft den EBML-Kopf.
+- Abweichungen: PNG/Video ohne Isothermen, Pfeile, Tracer (nur Feld + Legende bzw. Feld); Feldexport nur Temperatur (kein Geschwindigkeitsfeld); „+“ im Messbereich der Einbettung ohne Wirkung.
+
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Teilen-Link (Fragment), Start aus dem Link, Einbettungsmodus mit Snippet-Generator, Export PNG mit Legende, Video (WebM), Sensor-CSV, Feld CSV/VTK, Dialog „Teilen und exportieren“. Abweichungen siehe Notizen (keine Overlays in PNG/Video, kein Geschwindigkeitsfeld).
+- **Learnings & Stolpersteine:** (1) `CompressionStream("deflate-raw")` gibt es in Browser und Node 24 – der Codec ist im Kern ohne DOM testbar. (2) MediaRecorder/`captureStream` liefern in Headless-Chromium keine Daten; WebCodecs (`VideoEncoder`) funktioniert. (3) Ohne Ansicht-Leiste muss `.ed-canvas` eine einzeilige Grid-Vorlage bekommen, sonst landet die Bühne in der 36-px-Zeile. (4) Typen aus Svelte-Komponenten (`ExportKind`) im `<script module>` exportieren. (5) Bibliotheks-/Beispielnamen in E2E nicht raten (Name der Beispielszene im Dokument prüfen).
+- **Wichtige Entscheidungen und ihre Gründe:** Ganze Szenendatei im Link (einfach, versionsfest, Migration greift); Grenze 32 000 Zeichen statt Browsergrenze (Weitergabe über Messenger/LMS). Mediabunny statt eigenem WebM-Muxer (gepflegt, nur dynamisch geladen). PNG ohne Overlays, weil die Overlays in Bildschirmauflösung auf einem eigenen Canvas liegen – Offscreen-Rendering wäre ein eigener Schritt.
+- **Auswirkungen auf Folge-Tasks:** Task_21 (Galerie): Einträge als Link/Einbettung öffnen, Vorschaubilder mit `fieldPng`. Task_22 (Desktop): Fragment-Links funktionieren auch in Tauri (Startadresse mit `#s=` übergeben); Video braucht WebCodecs in WebView2 (Chromium, vorhanden).
+- **Hinweise zu Tests und Befehlen:** `npx vitest run tests/unit/core/scene/share.test.ts tests/unit/sim/field-export.test.ts`; Browser `npx vitest run --project browser tests/browser/ui/share.test.ts`; E2E `npx playwright test tests/e2e/share.spec.ts`. Browser-Tests, die `location.hash` setzen, im `afterEach` zurücksetzen.

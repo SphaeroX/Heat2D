@@ -1,6 +1,6 @@
 # Heat2D – Kurzanleitung
 
-> Stand: 2026-12-03, nach Task_19. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU), **Wärmestrahlung** zwischen Oberflächen, **Sonneneinstrahlung** und **geregelte Heizungen**.
+> Stand: 2026-12-03, nach Task_20. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU), **Wärmestrahlung** zwischen Oberflächen, **Sonneneinstrahlung** und **geregelte Heizungen**.
 
 ## Starten
 
@@ -71,6 +71,12 @@
 - **Bearbeiten → Skriptkonsole …** führt JavaScript aus: `await heat.shape.add({ kind: "rect", width: "2 cm", height: "1 cm" })`, `await heat.sensors.read()`, `await heat.sim.runFor({ duration: "1 h" })` … Alle Kommandos mit Parametern und Beispielen: [`api.md`](api.md). Werte mit Einheit als Text („20 °C“, „5 mm“).
 - **Zeitgesteuert:** `heat.every(60, fn)` und `heat.at("1 h", fn)` laufen in **simulierter** Zeit und feuern genau dort, unabhängig von der Rechengeschwindigkeit. „Stopp“ beendet Skript und Aufgaben.
 - Skripte laufen abgeschottet ohne Zugriff auf Seite, Dateien oder Netz. Bearbeitungen aus Skripten lassen sich wie gewohnt rückgängig machen.
+
+## Teilen, Einbetten, Export (seit Task_20)
+
+- **Datei → Teilen und exportieren …** erzeugt einen Link, der die ganze Szene enthält (nichts wird hochgeladen); wer ihn öffnet, sieht die Szene im Ausgangszustand. Sehr große Szenen passen nicht in einen Link – dann als Datei speichern.
+- **Einbetten:** Das iframe-Snippet zeigt die Szene schlank (nur Feld, wahlweise Zeitsteuerung und Messwerte) – z. B. in Moodle oder auf einer Webseite.
+- **Export:** Bild (PNG mit Legende), Video (WebM, läuft mit der Simulation mit), Sensoren (CSV), Temperaturfeld (CSV oder VTK für ParaView). Isothermen, Pfeile und Tracer sind nicht im Bild/Video.
 
 ## KI-Assistent über MCP (seit Task_19)
 
