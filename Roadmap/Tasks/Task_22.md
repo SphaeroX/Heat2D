@@ -59,6 +59,7 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 ## Offene Fragen / Annahmen
 
+- Hinweis Task_21: Die Validierungsgalerie (Datei → Galerie und Validierung → Schnelle Fälle) eignet sich als Abnahmetest der Release-Builds (WebGPU in WebView2).
 - Hinweis Task_19: Der MCP-Server ist ein Node-Prozess (`dist-mcp/main.js`, Abhängigkeiten `@modelcontextprotocol/server`, `ws`); für den Desktop entweder als Sidecar (z. B. mit Node-SEA gebündelt) mitliefern oder Node voraussetzen. Tauri-Origins (`tauri://localhost`, `http(s)://tauri.localhost`) erlaubt die Brücke bereits.
 - Offen: Signaturweg unter Windows (Store/MSIX, SignPath, OV-Zertifikat oder zunächst unsigniert) – Nutzer entscheidet.
 - Offen: Hosting-Anbieter und Domain – Nutzer entscheidet.

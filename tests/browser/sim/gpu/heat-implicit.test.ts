@@ -1,15 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fall1Text from "../../../../src/core/scene/examples/iso10211-fall1.json?raw";
 import fall2Text from "../../../../src/core/scene/examples/iso10211-fall2.json?raw";
-import { parseScene } from "../../../../src/core/scene/serialize";
 import { GpuHeatSolver } from "../../../../src/sim/gpu/heat-solver";
-import { SceneCompiler } from "../../../../src/sim/raster/compiler";
-import { GpuRasterizer } from "../../../../src/sim/raster/raster-gpu";
 import { buildCoefficients } from "../../../../src/sim/ref/coefficients";
 import { powerTerms } from "../../../../src/sim/ref/energy";
 import { SingularProblemError } from "../../../../src/sim/ref/implicit";
 import { createProblem } from "../../../../src/sim/ref/problem";
 import { RefHeatSolver } from "../../../../src/sim/ref-solver";
+import { solveIsoScene } from "../../../../src/validation/iso10211";
 import {
   bottomHeatFlow,
   CASE1_REF,
@@ -214,16 +212,9 @@ describe("Stationär lösen auf der GPU", () => {
 
 describe("ISO 10211 auf der GPU (Szene → GPU-Rasterung → stationär)", () => {
   async function solve(text: string) {
-    const doc = parseScene(text);
-    const compiled = await new SceneCompiler(new GpuRasterizer(device)).compile(doc);
-    const gpu = GpuHeatSolver.create(device, compiled.problem, { tRef: compiled.tRef });
-    gpu.setTemperature(compiled.T0);
-    const r = await gpu.solveSteady({ tol: 1e-6 });
-    expect(r.converged).toBe(true);
-    const T = await gpu.readTemperature();
-    const { nx, ny, dx, dy } = compiled.problem.grid;
-    gpu.destroy();
-    return { f: { nx, ny, dx, dy, T: T.map((v) => v - 273.15), k: compiled.problem.k }, r };
+    const r = await solveIsoScene(device, text);
+    expect(r.r.converged).toBe(true);
+    return r;
   }
 
   it("Fall 1: 28 Temperaturen ±0,1 K (Norm) und < 0,02 K (analytisch)", async () => {

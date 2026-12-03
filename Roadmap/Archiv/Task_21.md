@@ -74,24 +74,44 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
+**Auswahl der Beispielszenen (per Delegation getroffen, zur Durchsicht durch den Nutzer):**
+
+| Kategorie | Szene | Datei | neu |
+|---|---|---|---|
+| Wärmeleitung | Kupferstab in PVC | `kupferstab.json` | – |
+| Wärmeleitung | Löffel im heißen Tee (Silber, Edelstahl, Eiche) | `loeffel-tee.json` | ja |
+| Konvektion | Heizkörper unter dem Fenster (Fenster, Brüstung, Heizkörper 5 cm statt 3 cm) | `heizkoerper-fenster.json` | geändert |
+| Konvektion | Heißer Zylinder in Luft (Auftriebsfahne) | `zylinder-auftrieb.json` | ja |
+| Konvektion | Wasser im Topf (Rayleigh-Bénard-Zellen) | `topf-wasser.json` | ja |
+| Konvektion | Kanal mit Hindernis (1024 × 256) | `kanal-hindernis.json` | feiner |
+| Strahlung | Strahlungsschild aus Aluminium | `strahlungsschild.json` | ja |
+| Strahlung | Infrarotheizung über dem Tisch | `infrarot-heizung.json` | ja |
+| Sonne/Gebäude | Wärmebrücke Balkonplatte | `waermebruecke-balkon.json` | ja |
+| Sonne/Gebäude | Sonne, Schatten und Boden | `sonne-mauer.json` | ja |
+| Elektronik | Kühlkörper mit Ventilator (Rippen 4 mm, 512 × 208) | `kuehlkoerper-ventilator.json` | geändert |
+| Elektronik | Leiterplatte mit Chip und Kühlkörper | `leiterplatte-chip.json` | ja |
+
+- Erzeugt mit einem einmaligen Generator (Werte unverändert aus `materials.json`); jede Szene: Bibliotheksmaterialien, ≥ 10 Zellen je Körper, 100 Schritte ohne Ampelwarnung (CPU und GPU geprüft).
+- Befund der vollen Suite: „Heizkörper unter dem Fenster“ bei 512² verletzte den Abnahmetest aus Task_14 (Abwärtsströmung am Messpunkt nach 20 s – andere Transiente bei feinerem Gitter). Statt den Test anzupassen: zurück auf 256², Fenster/Brüstung/Heizkörper 5 cm dick (10,7 Zellen); Abnahmetest grün.
+- Der Zeitbenchmark `cost.bench.test.ts` (< 100 ms) verfehlt unter Volllast der vollen Suite gelegentlich knapp (100,8 ms; setzt sein Gitter selbst, unabhängig von dieser Änderung), einzeln stabil grün.
+- „Haus in der Sonne“ bleibt Menü-Beispiel, nicht in der Galerie: das Glas (8 cm) hat 2 Zellen; ≥ 10 Zellen bräuchten 1250 Zellen Breite (mit Strömung zu langsam).
+- **Validierungsfälle (12):** ISO 10211 Fall 1, Fall 2 (Temperaturen, Wärmestrom), Sichtfaktor paralleler Platten, de Vahl Davis 10⁴/10⁵/10⁶, Rayleigh-Bénard 1600/1800, Konjugation, Hohlraum Re 1000, DFG 2D-2. Erhaltungstests (Energiebilanz) zeigt die Ampel jeder Szene ohnehin; kein eigener Galeriefall.
+- **Design:** Die Galerie-Ansicht wurde nicht vorab im Artefakt abgenommen (Delegation, wie seit Task_07); Beschreibung in `docs/design.md`, Screenshots [`task21-galerie.png`](../../docs/screens/task21-galerie.png), [`task21-validierung.png`](../../docs/screens/task21-validierung.png). Befund beim Abgleich: Toleranz der de-Vahl-Davis-Fälle muss vom Modus abhängen (Interaktiv 5 %) – behoben; Fälle mit Soll 0 als „≤ Toleranz“ angezeigt.
+
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Beispielgalerie (12 Szenen, DE/EN), Validierungsgalerie (12 Fälle) mit gemeinsamer Quelle für Sollwerte, Szenen und Läufe (`src/validation/`), Dialog „Galerie und Validierung“. Abweichungen: Galerie-Ansicht ohne Abnahme im Artefakt (Delegation), Teilzellen-Mischung bei schrägen Grenzen nicht als eigener Fall (keine belastbare Referenz), Energieerhaltung nicht als eigener Galeriefall (Ampel jeder Szene).
+- **Learnings & Stolpersteine:** (1) Die Ampel warnt bei Körpern unter 10 Zellen – viele „schöne“ Szenen sind zu grob; Galerie-Szenen mit dem Generator und dem Test „≥ 10 Zellen“ entwerfen. (2) Strahlung/Sonne begrenzen die simulierte Zeit je Bild – Smoke-Tests bis zu einer Schrittzahl laufen lassen, nicht eine feste Bildzahl. (3) Toleranzen der Testsuite hängen teils vom Modus ab (`tolFor`). (4) `tests/helpers` dürfen Sollwerte aus `src/validation/references.ts` weiterreichen (reine Daten), die unabhängige analytische Lösung bleibt im Helfer.
+- **Wichtige Entscheidungen und ihre Gründe:** Sollwerte als TS-Konstanten (typisiert, mit Quelle) statt JSON; Läufe aus den Bench-Tests 1:1 nach `src/validation/` verschoben (Tests unverändert in Aussage und Toleranz). Gallery-Szenen nur aus Bibliotheksmaterialien (jede Zahl mit Quelle).
+- **Auswirkungen auf Folge-Tasks:** Task_22: Galerie und Validierung im Desktop-Build prüfen (WebGPU in WebView2); die Validierungsgalerie eignet sich als Abnahmetest der Release-Builds. Neue Szenen/Benchmarks: in `GALLERY` bzw. `VALIDATION_CASES` eintragen, Tests prüfen sie automatisch.
+- **Hinweise zu Tests und Befehlen:** `npx vitest run tests/unit/gallery`; Browser `npx vitest run --project browser tests/browser/ui/gallery.test.ts tests/browser/validation/cases.test.ts`; E2E `npx playwright test tests/e2e/gallery.spec.ts` (≈ 2,5 min). Neue Galerie-Szenen mit dem Generator-Muster (Materialien aus `materials.json`) bauen.

@@ -43,6 +43,7 @@ import { sensorCsv } from "../sim/sensors/csv";
 import { SensorLog } from "../sim/sensors/log";
 import type { SteadyResult } from "../sim/solver";
 import FieldView from "./components/FieldView.svelte";
+import GalleryDialog from "./components/GalleryDialog.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
 import Legend from "./components/Legend.svelte";
@@ -602,6 +603,8 @@ function mcpDisconnect() {
   mcpLink = null;
 }
 onMount(() => () => mcpLink?.close());
+/** Galerie und Validierung (Task_21) */
+let galleryOpen = $state(false);
 /** Teilen und Exportieren (Task_20) */
 let shareOpen = $state(false);
 async function makeShareUrl(e: { controls: boolean; sensors: boolean } | null): Promise<string> {
@@ -1112,6 +1115,11 @@ const fileEntries = $derived<MenuEntry[]>([
     label: t("file.exampleSun"),
     action: () => loadDoc(parseScene(sunExampleScene)),
     testid: "file-example-sun",
+  },
+  {
+    label: t("gallery.menu"),
+    action: () => (galleryOpen = true),
+    testid: "file-gallery",
   },
   {
     label: t("share.open"),
@@ -1824,6 +1832,19 @@ function openProps(id: string | null) {
         </div>
       </div>
     {/if}
+  {/if}
+  {#if galleryOpen}
+    <GalleryDialog
+      {t}
+      {locale}
+      device={gpu.kind === "ok" ? gpu.device : null}
+      {mode}
+      onOpen={(g) => {
+        galleryOpen = false;
+        loadDoc(parseScene(g.file));
+      }}
+      onClose={() => (galleryOpen = false)}
+    />
   {/if}
   {#if shareOpen}
     <ShareDialog

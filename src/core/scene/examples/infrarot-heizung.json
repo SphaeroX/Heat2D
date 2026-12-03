@@ -1,0 +1,185 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Infrarotheizung über dem Tisch",
+    "domain": {
+      "width": 2.0,
+      "height": 1.5
+    },
+    "grid": {
+      "nx": 200,
+      "ny": 150
+    },
+    "initialTemperature": 288.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 8,
+        "Tinf": 288.15
+      },
+      "east": {
+        "type": "robin",
+        "h": 8,
+        "Tinf": 288.15
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "robin",
+        "h": 8,
+        "Tinf": 288.15
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "concrete": {
+        "name": "Normalbeton",
+        "k": 2.15,
+        "rho": 2400,
+        "cp": 900,
+        "phase": "solid"
+      },
+      "hardwood-oak": {
+        "name": "Laubholz (Eiche), quer zur Faser",
+        "k": 0.177,
+        "rho": 728,
+        "cp": 1620,
+        "phase": "solid"
+      },
+      "stainless-304": {
+        "name": "Edelstahl AISI 304 (1.4301)",
+        "k": 16.2,
+        "rho": 8000,
+        "cp": 500,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "boden",
+        "name": "Estrich (Beton)",
+        "geometry": {
+          "kind": "rect",
+          "width": 2.0,
+          "height": 0.15
+        },
+        "transform": {
+          "x": 1.0,
+          "y": 0.075,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "tisch",
+        "name": "Tischplatte (Eiche)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.8,
+          "height": 0.1
+        },
+        "transform": {
+          "x": 1.0,
+          "y": 0.75,
+          "rotation": 0
+        },
+        "material": "hardwood-oak",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "heizer",
+        "name": "Infrarotpaneel 120 °C",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.6,
+          "height": 0.1
+        },
+        "transform": {
+          "x": 1.0,
+          "y": 1.4,
+          "rotation": 0
+        },
+        "material": "stainless-304",
+        "role": {
+          "kind": "fixed",
+          "temperature": 393.15
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Tischoberfläche",
+        "kind": "thermometer",
+        "x": 1.0,
+        "y": 0.799
+      },
+      {
+        "id": "T2",
+        "name": "Boden unter dem Tisch",
+        "kind": "thermometer",
+        "x": 1.0,
+        "y": 0.149
+      },
+      {
+        "id": "T3",
+        "name": "Boden frei",
+        "kind": "thermometer",
+        "x": 0.2,
+        "y": 0.149
+      }
+    ],
+    "radiation": {
+      "boundary": {
+        "west": {
+          "type": "environment",
+          "temperature": 288.15
+        },
+        "east": {
+          "type": "environment",
+          "temperature": 288.15
+        },
+        "south": {
+          "type": "environment",
+          "temperature": 288.15
+        },
+        "north": {
+          "type": "environment",
+          "temperature": 288.15
+        }
+      }
+    }
+  }
+}

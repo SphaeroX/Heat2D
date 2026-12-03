@@ -1,0 +1,194 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Löffel im heißen Tee",
+    "domain": {
+      "width": 0.16,
+      "height": 0.2
+    },
+    "grid": {
+      "nx": 160,
+      "ny": 200
+    },
+    "initialTemperature": 293.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 293.15
+      },
+      "east": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 293.15
+      },
+      "south": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 293.15
+      },
+      "north": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 293.15
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "hardwood-oak": {
+        "name": "Laubholz (Eiche), quer zur Faser",
+        "k": 0.177,
+        "rho": 728,
+        "cp": 1620,
+        "phase": "solid"
+      },
+      "silver": {
+        "name": "Silber",
+        "k": 429,
+        "rho": 10500,
+        "cp": 235,
+        "phase": "solid"
+      },
+      "stainless-304": {
+        "name": "Edelstahl AISI 304 (1.4301)",
+        "k": 16.2,
+        "rho": 8000,
+        "cp": 500,
+        "phase": "solid"
+      },
+      "water": {
+        "name": "Wasser",
+        "k": 0.59801,
+        "rho": 998.21,
+        "cp": 4184.1,
+        "phase": "fluid",
+        "mu": 0.0010016,
+        "beta": 0.000207
+      }
+    },
+    "shapes": [
+      {
+        "id": "tee",
+        "name": "Tee 80 °C",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.16,
+          "height": 0.06
+        },
+        "transform": {
+          "x": 0.08,
+          "y": 0.03,
+          "rotation": 0
+        },
+        "material": "water",
+        "role": {
+          "kind": "fixed",
+          "temperature": 353.15
+        }
+      },
+      {
+        "id": "silber",
+        "name": "Silberlöffel",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.01,
+          "height": 0.15
+        },
+        "transform": {
+          "x": 0.03,
+          "y": 0.105,
+          "rotation": 0
+        },
+        "material": "silver",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "edelstahl",
+        "name": "Edelstahllöffel",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.01,
+          "height": 0.15
+        },
+        "transform": {
+          "x": 0.08,
+          "y": 0.105,
+          "rotation": 0
+        },
+        "material": "stainless-304",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "holz",
+        "name": "Holzlöffel (Eiche)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.01,
+          "height": 0.15
+        },
+        "transform": {
+          "x": 0.13,
+          "y": 0.105,
+          "rotation": 0
+        },
+        "material": "hardwood-oak",
+        "role": {
+          "kind": "none"
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Silber oben",
+        "kind": "thermometer",
+        "x": 0.03,
+        "y": 0.175
+      },
+      {
+        "id": "T2",
+        "name": "Edelstahl oben",
+        "kind": "thermometer",
+        "x": 0.08,
+        "y": 0.175
+      },
+      {
+        "id": "T3",
+        "name": "Holz oben",
+        "kind": "thermometer",
+        "x": 0.13,
+        "y": 0.175
+      }
+    ]
+  }
+}

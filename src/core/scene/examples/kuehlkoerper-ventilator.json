@@ -22,8 +22,8 @@
       "height": 0.08
     },
     "grid": {
-      "nx": 256,
-      "ny": 104
+      "nx": 512,
+      "ny": 208
     },
     "initialTemperature": 293.15,
     "background": {
@@ -130,7 +130,7 @@
         "name": "Rippe 1",
         "geometry": {
           "kind": "rect",
-          "width": 0.002,
+          "width": 0.004,
           "height": 0.035
         },
         "transform": {
@@ -148,7 +148,7 @@
         "name": "Rippe 2",
         "geometry": {
           "kind": "rect",
-          "width": 0.002,
+          "width": 0.004,
           "height": 0.035
         },
         "transform": {
@@ -166,7 +166,7 @@
         "name": "Rippe 3",
         "geometry": {
           "kind": "rect",
-          "width": 0.002,
+          "width": 0.004,
           "height": 0.035
         },
         "transform": {
@@ -184,7 +184,7 @@
         "name": "Rippe 4",
         "geometry": {
           "kind": "rect",
-          "width": 0.002,
+          "width": 0.004,
           "height": 0.035
         },
         "transform": {
@@ -202,7 +202,7 @@
         "name": "Rippe 5",
         "geometry": {
           "kind": "rect",
-          "width": 0.002,
+          "width": 0.004,
           "height": 0.035
         },
         "transform": {

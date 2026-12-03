@@ -50,7 +50,7 @@
         "rho": 1.204,
         "cp": 1006,
         "phase": "fluid",
-        "mu": 1.813e-5,
+        "mu": 1.813e-05,
         "beta": 0.00341122
       },
       "concrete": {
@@ -107,11 +107,11 @@
         "name": "Fenster",
         "geometry": {
           "kind": "rect",
-          "width": 0.03,
+          "width": 0.05,
           "height": 0.6
         },
         "transform": {
-          "x": 0.095,
+          "x": 0.105,
           "y": 0.85,
           "rotation": 0
         },
@@ -126,11 +126,11 @@
         "name": "Brüstung",
         "geometry": {
           "kind": "rect",
-          "width": 0.03,
+          "width": 0.05,
           "height": 0.53
         },
         "transform": {
-          "x": 0.095,
+          "x": 0.105,
           "y": 0.285,
           "rotation": 0
         },
@@ -144,11 +144,11 @@
         "name": "Heizkörper (55 °C)",
         "geometry": {
           "kind": "rect",
-          "width": 0.03,
+          "width": 0.05,
           "height": 0.4
         },
         "transform": {
-          "x": 0.16,
+          "x": 0.165,
           "y": 0.3,
           "rotation": 0
         },

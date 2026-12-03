@@ -1,0 +1,165 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Wärmebrücke Balkonplatte",
+    "domain": {
+      "width": 1.0,
+      "height": 1.0
+    },
+    "grid": {
+      "nx": 200,
+      "ny": 200
+    },
+    "initialTemperature": 293.15,
+    "background": {
+      "material": "concrete"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 7.7,
+        "Tinf": 293.15
+      },
+      "east": {
+        "type": "adiabatic"
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "adiabatic"
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "concrete": {
+        "name": "Normalbeton",
+        "k": 2.15,
+        "rho": 2400,
+        "cp": 900,
+        "phase": "solid"
+      },
+      "eps": {
+        "name": "EPS (expandiertes Polystyrol)",
+        "k": 0.037,
+        "rho": 19,
+        "cp": 1270,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "wand",
+        "name": "Außenwand (Beton)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.2,
+          "height": 1.0
+        },
+        "transform": {
+          "x": 0.1,
+          "y": 0.5,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "daemmung",
+        "name": "Dämmung (EPS)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.14,
+          "height": 1.0
+        },
+        "transform": {
+          "x": 0.27,
+          "y": 0.5,
+          "rotation": 0
+        },
+        "material": "eps",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "aussen",
+        "name": "Außenluft −5 °C",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.66,
+          "height": 1.0
+        },
+        "transform": {
+          "x": 0.67,
+          "y": 0.5,
+          "rotation": 0
+        },
+        "material": "air-dry",
+        "role": {
+          "kind": "fixed",
+          "temperature": 268.15
+        }
+      },
+      {
+        "id": "platte",
+        "name": "Balkonplatte (Beton)",
+        "geometry": {
+          "kind": "rect",
+          "width": 1.0,
+          "height": 0.2
+        },
+        "transform": {
+          "x": 0.5,
+          "y": 0.5,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "none"
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Innenecke unter der Platte",
+        "kind": "thermometer",
+        "x": 0.0025,
+        "y": 0.3975
+      },
+      {
+        "id": "T2",
+        "name": "Wand ungestört",
+        "kind": "thermometer",
+        "x": 0.0025,
+        "y": 0.9
+      }
+    ]
+  }
+}

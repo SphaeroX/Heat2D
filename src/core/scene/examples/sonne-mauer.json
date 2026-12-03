@@ -1,0 +1,169 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Sonne, Schatten und Boden",
+    "domain": {
+      "width": 4.0,
+      "height": 2.0
+    },
+    "grid": {
+      "nx": 400,
+      "ny": 200
+    },
+    "initialTemperature": 288.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 288.15
+      },
+      "east": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 288.15
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 288.15
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "clay-brick": {
+        "name": "Vollziegel (gebrannter Ton)",
+        "k": 0.895,
+        "rho": 1920,
+        "cp": 790,
+        "phase": "solid"
+      },
+      "dry-sand": {
+        "name": "Quarzsand, trocken",
+        "k": 0.39,
+        "rho": 1829,
+        "cp": 711,
+        "phase": "solid"
+      },
+      "granite": {
+        "name": "Granit",
+        "k": 3.2,
+        "rho": 2560,
+        "cp": 790,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "granit",
+        "name": "Granitpflaster",
+        "geometry": {
+          "kind": "rect",
+          "width": 2.0,
+          "height": 0.3
+        },
+        "transform": {
+          "x": 1.0,
+          "y": 0.15,
+          "rotation": 0
+        },
+        "material": "granite",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "sand",
+        "name": "Sand",
+        "geometry": {
+          "kind": "rect",
+          "width": 2.0,
+          "height": 0.3
+        },
+        "transform": {
+          "x": 3.0,
+          "y": 0.15,
+          "rotation": 0
+        },
+        "material": "dry-sand",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "mauer",
+        "name": "Ziegelmauer",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.24,
+          "height": 1.5
+        },
+        "transform": {
+          "x": 1.52,
+          "y": 1.05,
+          "rotation": 0
+        },
+        "material": "clay-brick",
+        "role": {
+          "kind": "none"
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Granit in der Sonne",
+        "kind": "thermometer",
+        "x": 0.7,
+        "y": 0.295
+      },
+      {
+        "id": "T2",
+        "name": "Sand im Schatten",
+        "kind": "thermometer",
+        "x": 2.5,
+        "y": 0.295
+      },
+      {
+        "id": "T3",
+        "name": "Sand in der Sonne",
+        "kind": "thermometer",
+        "x": 3.7,
+        "y": 0.295
+      }
+    ],
+    "sun": {
+      "kind": "angle",
+      "angle": 2.4434609528,
+      "irradiance": 800
+    }
+  }
+}

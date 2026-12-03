@@ -21,8 +21,8 @@
       "height": 0.25
     },
     "grid": {
-      "nx": 512,
-      "ny": 128
+      "nx": 1024,
+      "ny": 256
     },
     "initialTemperature": 293.15,
     "background": {

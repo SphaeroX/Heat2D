@@ -1,0 +1,119 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Wasser im Topf: Konvektionszellen",
+    "domain": {
+      "width": 0.24,
+      "height": 0.08
+    },
+    "grid": {
+      "nx": 240,
+      "ny": 80
+    },
+    "initialTemperature": 293.15,
+    "background": {
+      "material": "water"
+    },
+    "boundary": {
+      "west": {
+        "type": "adiabatic"
+      },
+      "east": {
+        "type": "adiabatic"
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "dirichlet",
+        "T": 293.15
+      }
+    },
+    "materials": {
+      "stainless-304": {
+        "name": "Edelstahl AISI 304 (1.4301)",
+        "k": 16.2,
+        "rho": 8000,
+        "cp": 500,
+        "phase": "solid"
+      },
+      "water": {
+        "name": "Wasser",
+        "k": 0.59801,
+        "rho": 998.21,
+        "cp": 4184.1,
+        "phase": "fluid",
+        "mu": 0.0010016,
+        "beta": 0.000207
+      }
+    },
+    "shapes": [
+      {
+        "id": "boden",
+        "name": "Topfboden 40 °C (Edelstahl)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.24,
+          "height": 0.012
+        },
+        "transform": {
+          "x": 0.12,
+          "y": 0.006,
+          "rotation": 0
+        },
+        "material": "stainless-304",
+        "role": {
+          "kind": "fixed",
+          "temperature": 313.15
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Wasser Mitte",
+        "kind": "thermometer",
+        "x": 0.12,
+        "y": 0.045
+      },
+      {
+        "id": "U1",
+        "name": "Strömung",
+        "kind": "anemometer",
+        "x": 0.12,
+        "y": 0.03
+      }
+    ],
+    "flow": {
+      "boundary": {
+        "west": {
+          "type": "wall"
+        },
+        "east": {
+          "type": "wall"
+        },
+        "south": {
+          "type": "wall"
+        },
+        "north": {
+          "type": "wall"
+        }
+      }
+    }
+  }
+}

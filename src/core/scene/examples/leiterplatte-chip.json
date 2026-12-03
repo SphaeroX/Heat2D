@@ -1,0 +1,276 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Leiterplatte mit Chip und Kühlkörper",
+    "domain": {
+      "width": 0.06,
+      "height": 0.0195
+    },
+    "grid": {
+      "nx": 400,
+      "ny": 130
+    },
+    "initialTemperature": 298.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 298.15
+      },
+      "east": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 298.15
+      },
+      "south": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 298.15
+      },
+      "north": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 298.15
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "aluminium": {
+        "name": "Aluminium (rein)",
+        "k": 237,
+        "rho": 2700,
+        "cp": 897,
+        "phase": "solid"
+      },
+      "fr4": {
+        "name": "FR-4 Leiterplattenlaminat",
+        "k": 0.4,
+        "rho": 1850,
+        "cp": 977,
+        "phase": "solid"
+      },
+      "silicon": {
+        "name": "Silizium (einkristallin)",
+        "k": 130,
+        "rho": 2329,
+        "cp": 700,
+        "phase": "solid"
+      },
+      "thermal-grease": {
+        "name": "Wärmeleitpaste (Parker Chomerics T670)",
+        "k": 3.0,
+        "rho": 2600,
+        "cp": 1000,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "platine",
+        "name": "Leiterplatte (FR4)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.05,
+          "height": 0.0016
+        },
+        "transform": {
+          "x": 0.03,
+          "y": 0.0048,
+          "rotation": 0
+        },
+        "material": "fr4",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "chip",
+        "name": "Chip (Silizium)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.01,
+          "height": 0.0015
+        },
+        "transform": {
+          "x": 0.03,
+          "y": 0.00635,
+          "rotation": 0
+        },
+        "material": "silicon",
+        "role": {
+          "kind": "heater",
+          "power": 25
+        }
+      },
+      {
+        "id": "pad",
+        "name": "Wärmeleitpad",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.01,
+          "height": 0.0015
+        },
+        "transform": {
+          "x": 0.03,
+          "y": 0.00785,
+          "rotation": 0
+        },
+        "material": "thermal-grease",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "sockel",
+        "name": "Kühlkörper-Sockel (Alu)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.03,
+          "height": 0.003
+        },
+        "transform": {
+          "x": 0.03,
+          "y": 0.0101,
+          "rotation": 0
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "rippe1",
+        "name": "Rippe 1",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.0015,
+          "height": 0.006
+        },
+        "transform": {
+          "x": 0.01775,
+          "y": 0.0146,
+          "rotation": 0
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "rippe2",
+        "name": "Rippe 2",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.0015,
+          "height": 0.006
+        },
+        "transform": {
+          "x": 0.02425,
+          "y": 0.0146,
+          "rotation": 0
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "rippe3",
+        "name": "Rippe 3",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.0015,
+          "height": 0.006
+        },
+        "transform": {
+          "x": 0.03075,
+          "y": 0.0146,
+          "rotation": 0
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "rippe4",
+        "name": "Rippe 4",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.0015,
+          "height": 0.006
+        },
+        "transform": {
+          "x": 0.03725,
+          "y": 0.0146,
+          "rotation": 0
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "rippe5",
+        "name": "Rippe 5",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.0015,
+          "height": 0.006
+        },
+        "transform": {
+          "x": 0.04375,
+          "y": 0.0146,
+          "rotation": 0
+        },
+        "material": "aluminium",
+        "role": {
+          "kind": "none"
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Chip",
+        "kind": "thermometer",
+        "x": 0.03,
+        "y": 0.0063
+      },
+      {
+        "id": "T2",
+        "name": "Platinenrand",
+        "kind": "thermometer",
+        "x": 0.006,
+        "y": 0.0048
+      }
+    ],
+    "depth": 0.02
+  }
+}

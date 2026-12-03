@@ -3,81 +3,26 @@
 // unvollständiger Iteration), schwarze Platten, graues Netzwerk mit rückstrahlenden Seiten (Incropera 13.30).
 import { describe, expect, it } from "vitest";
 import {
-  castRays,
   type PatchGeom,
   radiosityFlux,
   SIGMA,
   solveRadiosity,
-  viewFactors,
 } from "../../../../src/sim/radiation/view-factors";
+import {
+  backSides,
+  domainSides,
+  groupViewFactor,
+  splitSegment,
+  viewFactorSetup,
+} from "../../../../src/validation/radiation";
 import { crossedStrings, SIGMA_REF } from "../../../helpers/view-factor";
 
-type Seg = { a: [number, number]; b: [number, number]; n: [number, number]; side?: PatchGeom["side"] };
-
-/** Strecke in m gleich lange Stücke zerlegen (Normale fest). */
-function split(s: Seg, m: number): PatchGeom[] {
-  const out: PatchGeom[] = [];
-  for (let k = 0; k < m; k++) {
-    const t0 = k / m;
-    const t1 = (k + 1) / m;
-    const x0 = s.a[0] + (s.b[0] - s.a[0]) * t0;
-    const y0 = s.a[1] + (s.b[1] - s.a[1]) * t0;
-    const x1 = s.a[0] + (s.b[0] - s.a[0]) * t1;
-    const y1 = s.a[1] + (s.b[1] - s.a[1]) * t1;
-    out.push({
-      x0,
-      y0,
-      x1,
-      y1,
-      nx: s.n[0],
-      ny: s.n[1],
-      length: Math.hypot(x1 - x0, y1 - y0),
-      side: s.side ?? null,
-    });
-  }
-  return out;
-}
-
-/** deckungsgleiche Rückseiten (Normale −n): frei stehende Platten sind dünne, zweiseitige Körper */
-function back(g: PatchGeom[]): PatchGeom[] {
-  return g.map((p) => ({ ...p, x0: p.x1, y0: p.y1, x1: p.x0, y1: p.y0, nx: -p.nx, ny: -p.ny }));
-}
-
-/** Gebietsränder [0, W] × [0, H] als Stücke mit Normale ins Gebiet. */
-function sides(W: number, H: number, m: number): PatchGeom[] {
-  return [
-    ...split({ a: [0, 0], b: [W, 0], n: [0, 1], side: "south" }, m),
-    ...split({ a: [W, 0], b: [W, H], n: [-1, 0], side: "east" }, m),
-    ...split({ a: [W, H], b: [0, H], n: [0, -1], side: "north" }, m),
-    ...split({ a: [0, H], b: [0, 0], n: [1, 0], side: "west" }, m),
-  ];
-}
-
-/** flächengewichteter Sichtfaktor von Gruppe A nach Gruppe B aus der dünnen Matrix. */
-function groupF(vf: ReturnType<typeof viewFactors>, len: Float64Array, A: number[], B: Set<number>): number {
-  let num = 0;
-  let la = 0;
-  for (const i of A) {
-    la += len[i] as number;
-    for (let k = vf.rowPtr[i] as number; k < (vf.rowPtr[i + 1] as number); k++)
-      if (B.has(vf.col[k] as number)) num += (len[i] as number) * (vf.val[k] as number);
-  }
-  return num / la;
-}
-
-function setup(groups: PatchGeom[][], W = 1, H = 1, K = 512) {
-  const patches = groups.flat();
-  const idx: number[][] = [];
-  let o = 0;
-  for (const g of groups) {
-    idx.push(g.map((_, k) => o + k));
-    o += g.length;
-  }
-  const hits = castRays(patches, { width: W, height: H }, K);
-  const vf = viewFactors(patches, hits, K, { width: W, height: H });
-  const len = Float64Array.from(patches, (p) => p.length);
-  return { patches, idx, vf, len };
-}
+// Geometriehilfen gemeinsam mit der Validierungsgalerie (src/validation/radiation.ts, Task_21)
+const split = splitSegment;
+const back = backSides;
+const sides = domainSides;
+const groupF = groupViewFactor;
+const setup = viewFactorSetup;
 
 describe("Sichtfaktoren per Strahlen", () => {
   it("senkrechte gleich breite Streifen: F = 1 − √2/2 (< 1 %)", () => {

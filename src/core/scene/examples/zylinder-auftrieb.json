@@ -1,0 +1,122 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Heißer Zylinder in Luft (Auftriebsfahne)",
+    "domain": {
+      "width": 0.3,
+      "height": 0.5
+    },
+    "grid": {
+      "nx": 192,
+      "ny": 320
+    },
+    "initialTemperature": 293.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "dirichlet",
+        "T": 293.15
+      },
+      "east": {
+        "type": "dirichlet",
+        "T": 293.15
+      },
+      "south": {
+        "type": "dirichlet",
+        "T": 293.15
+      },
+      "north": {
+        "type": "dirichlet",
+        "T": 293.15
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "copper": {
+        "name": "Kupfer (rein, Cu-OFE)",
+        "k": 394,
+        "rho": 8940,
+        "cp": 394,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "zylinder",
+        "name": "Kupferzylinder 60 °C",
+        "geometry": {
+          "kind": "ellipse",
+          "width": 0.04,
+          "height": 0.04
+        },
+        "transform": {
+          "x": 0.15,
+          "y": 0.1,
+          "rotation": 0
+        },
+        "material": "copper",
+        "role": {
+          "kind": "fixed",
+          "temperature": 333.15
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Über dem Zylinder",
+        "kind": "thermometer",
+        "x": 0.15,
+        "y": 0.3
+      },
+      {
+        "id": "U1",
+        "name": "Fahne",
+        "kind": "anemometer",
+        "x": 0.15,
+        "y": 0.22
+      }
+    ],
+    "flow": {
+      "boundary": {
+        "west": {
+          "type": "wall"
+        },
+        "east": {
+          "type": "wall"
+        },
+        "south": {
+          "type": "wall"
+        },
+        "north": {
+          "type": "wall"
+        }
+      }
+    }
+  }
+}

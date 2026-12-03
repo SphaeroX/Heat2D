@@ -554,6 +554,12 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Galerie und Validierung (Task_21, per Delegation)
+
+Neue Komponente `GalleryDialog.svelte` aus Design-System-Bausteinen (`.dialog` 880 × 720 px, `.tabs`/`.tab`, Karten auf `--bg-panel` mit `--radius-md`, `.badge--outline` „WebGPU“, `.badge--ok`/`--error`), nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus** (der Task sah eine Abnahme im Artefakt vor). Abgleich: `galerie.png`, `validierung.png` aus `tests/e2e/gallery.spec.ts` (Ablage `docs/screens/task21-*.png`).
+
+- **Datei → Galerie und Validierung …:** Tab *Beispiele*: Kategorien als Überschriften, Karten (Titel, Badge „WebGPU“ bei Strömung, Erklärung, „Öffnen“; ohne WebGPU deaktiviert mit Tooltip). Tab *Validierung*: Hinweistext mit Modus, „Schnelle Fälle ausführen“, „Alle ausführen“ bzw. „Abbrechen“; Tabelle Fall (Titel, Kenngröße · Quelle · Laufzeit, Details in Monospace, Fehler `help--error`) · Soll (± Toleranz bzw. „≤“, „<“, „>“) · Ist · Abweichung · Ampel-Badge „erfüllt“/„verfehlt“ bzw. Fortschritt in % · „Ausführen“.
+
 ### Teilen, Einbetten, Export (Task_20, per Delegation)
 
 Neue Komponente `ShareDialog.svelte` aus Design-System-Bausteinen (`.dialog` 640 px, `.input-wrap`, `.check`, `.btn`, `.help`), nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `share-dialog.png`, `embed.png` aus `tests/e2e/share.spec.ts` (Ablage `docs/screens/task20-teilen.png`, `task20-embed.png`).
