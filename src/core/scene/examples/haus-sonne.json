@@ -1,0 +1,333 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Haus in der Sonne mit geregelter Heizung",
+    "domain": {
+      "width": 10,
+      "height": 5
+    },
+    "grid": {
+      "nx": 256,
+      "ny": 128
+    },
+    "initialTemperature": 291.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 278.15
+      },
+      "east": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 278.15
+      },
+      "south": {
+        "type": "dirichlet",
+        "T": 283.15
+      },
+      "north": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 278.15
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "clay-brick": {
+        "name": "Vollziegel (gebrannter Ton)",
+        "k": 0.895,
+        "rho": 1920,
+        "cp": 790,
+        "phase": "solid"
+      },
+      "concrete": {
+        "name": "Normalbeton",
+        "k": 2.15,
+        "rho": 2400,
+        "cp": 900,
+        "phase": "solid"
+      },
+      "soda-lime-glass": {
+        "name": "Kalk-Natron-Floatglas",
+        "k": 0.937,
+        "rho": 2500,
+        "cp": 880,
+        "phase": "solid"
+      },
+      "stone-wool": {
+        "name": "Steinwolle",
+        "k": 0.034,
+        "rho": 60,
+        "cp": 840,
+        "phase": "solid"
+      },
+      "dry-sand": {
+        "name": "Quarzsand, trocken",
+        "k": 0.39,
+        "rho": 1829,
+        "cp": 711,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "s1",
+        "name": "Erdreich",
+        "geometry": {
+          "kind": "rect",
+          "width": 10,
+          "height": 0.6
+        },
+        "transform": {
+          "x": 5,
+          "y": 0.3,
+          "rotation": 0
+        },
+        "material": "dry-sand",
+        "role": {
+          "kind": "none"
+        },
+        "initialTemperature": 283.15
+      },
+      {
+        "id": "s2",
+        "name": "Bodenplatte",
+        "geometry": {
+          "kind": "rect",
+          "width": 6,
+          "height": 0.20000000000000007
+        },
+        "transform": {
+          "x": 5,
+          "y": 0.7,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "s3",
+        "name": "Nordwand",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.2999999999999998,
+          "height": 2.8
+        },
+        "transform": {
+          "x": 2.15,
+          "y": 2.2,
+          "rotation": 0
+        },
+        "material": "clay-brick",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "s4",
+        "name": "Südwand unten",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.2999999999999998,
+          "height": 0.8
+        },
+        "transform": {
+          "x": 7.85,
+          "y": 1.2000000000000002,
+          "rotation": 0
+        },
+        "material": "clay-brick",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "s5",
+        "name": "Südfenster",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.08,
+          "height": 1.4
+        },
+        "transform": {
+          "x": 7.85,
+          "y": 2.3,
+          "rotation": 0
+        },
+        "material": "soda-lime-glass",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "s6",
+        "name": "Südwand oben",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.2999999999999998,
+          "height": 0.6000000000000001
+        },
+        "transform": {
+          "x": 7.85,
+          "y": 3.3,
+          "rotation": 0
+        },
+        "material": "clay-brick",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "s7",
+        "name": "Decke",
+        "geometry": {
+          "kind": "rect",
+          "width": 6,
+          "height": 0.19999999999999973
+        },
+        "transform": {
+          "x": 5,
+          "y": 3.7,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "s8",
+        "name": "Dachdämmung",
+        "geometry": {
+          "kind": "rect",
+          "width": 6,
+          "height": 0.20000000000000018
+        },
+        "transform": {
+          "x": 5,
+          "y": 3.9,
+          "rotation": 0
+        },
+        "material": "stone-wool",
+        "role": {
+          "kind": "none"
+        }
+      },
+      {
+        "id": "s9",
+        "name": "Heizkörper",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.10000000000000009,
+          "height": 0.7
+        },
+        "transform": {
+          "x": 2.45,
+          "y": 1.35,
+          "rotation": 0
+        },
+        "material": "clay-brick",
+        "role": {
+          "kind": "heater",
+          "power": 600,
+          "thermostat": {
+            "sensor": "T1",
+            "mode": "onOff",
+            "setpoint": 293.15,
+            "hysteresis": 1
+          }
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Raum",
+        "kind": "thermometer",
+        "x": 5,
+        "y": 2.2
+      },
+      {
+        "id": "T2",
+        "name": "Boden am Fenster",
+        "kind": "thermometer",
+        "x": 6.5,
+        "y": 0.75
+      }
+    ],
+    "radiation": {
+      "boundary": {
+        "west": {
+          "type": "environment",
+          "temperature": 278.15
+        },
+        "east": {
+          "type": "environment",
+          "temperature": 278.15
+        },
+        "south": {
+          "type": "environment",
+          "temperature": 283.15
+        },
+        "north": {
+          "type": "environment",
+          "temperature": 263.15
+        }
+      }
+    },
+    "sun": {
+      "kind": "location",
+      "start": "2026-03-21T06:00:00Z",
+      "latitude": 0.9166469231474219,
+      "longitude": 0.23396138622983986,
+      "planeAzimuth": 3.141592653589793,
+      "dni": 800,
+      "dayCourse": true
+    },
+    "flow": {
+      "boundary": {
+        "west": {
+          "type": "wall"
+        },
+        "east": {
+          "type": "wall"
+        },
+        "south": {
+          "type": "wall"
+        },
+        "north": {
+          "type": "wall"
+        }
+      }
+    }
+  }
+}

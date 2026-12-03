@@ -213,3 +213,44 @@ describe("GPU-Konvektion", () => {
     hs.destroy();
   });
 });
+
+describe("GPU-Konvektion: Anfahren aus der Ruhe (Befund Task_17)", () => {
+  it("Luftraum mit kaltem Robin-Rand (−13 K), Δt nach CFL ½ und 0,8·Δt_pos: bleibt im Bereich [T∞, T₀]", async () => {
+    const nx = 64;
+    const ny = 32;
+    const dx = 0.039;
+    const T0 = 291.15;
+    const Tinf = 278.15;
+    const heat = createProblem({
+      nx,
+      ny,
+      dx,
+      dy: dx,
+      k: 0.026,
+      rhoCp: 1.2 * 1005,
+      bc: { north: { type: "robin", h: 10, Tinf }, west: { type: "robin", h: 10, Tinf } },
+    });
+    const flow = openFlowProblem({ nx, ny, dx, dy: dx }, 1.2, 1.8e-5, WALLS);
+    const hs = GpuHeatSolver.create(device, heat, { tRef: T0 });
+    hs.setTemperature(new Float64Array(nx * ny).fill(T0));
+    const fs = GpuFlowSolver.create(device, flow);
+    fs.setTimeControl({ cfl: 0.5, dtMax: 0.8 * hs.dtPos });
+    const conv = GpuConvection.create(device, hs, fs, { cf: 1.2 * 1005, gBeta: GRAVITY / T0, tb: T0 });
+    conv.step(1500);
+    const T = await hs.readTemperature();
+    const clock = await fs.readClock();
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
+    for (const v of T) {
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    expect(clock.failed).toBe(false);
+    expect(lo).toBeGreaterThan(Tinf - 1e-3);
+    expect(hi).toBeLessThan(T0 + 1e-3);
+    expect(clock.time).toBeGreaterThan(60);
+    conv.destroy();
+    fs.destroy();
+    hs.destroy();
+  });
+});

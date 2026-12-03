@@ -68,6 +68,7 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 ## Offene Fragen / Annahmen
 
 - Offen: Skriptsprache – Annahme: JavaScript in Sandbox; Alternativen nur nach Rücksprache.
+- Hinweis Task_17: Sonne über `updateScene({ sun })`, Thermostat als `role.thermostat` der Wärmequelle; Stellgrößen und Sonnenstand stehen in `RuntimeStats.sun`/`.thermostats` (GPU) bzw. `CpuFrame` – für Abfragen der Konsole nutzbar.
 
 ## Notizen zu diesem Task
 

@@ -1,6 +1,6 @@
 # Heat2D – Kurzanleitung
 
-> Stand: 2026-12-02, nach Task_16. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU) und **Wärmestrahlung** zwischen Oberflächen.
+> Stand: 2026-12-03, nach Task_17. Heat2D simuliert **Wärmeleitung** in festen Körpern, **Konvektion** (Strömung mit Auftrieb und Wärmetransport, nur mit WebGPU), **Wärmestrahlung** zwischen Oberflächen, **Sonneneinstrahlung** und **geregelte Heizungen**.
 
 ## Starten
 
@@ -59,6 +59,13 @@
 - Geprüft gegen Hottels Fadenmethode (Sichtfaktoren < 1 %), die Netzwerkmethode für graue Flächen und das Abkühlen einer Platte durch Strahlung (< 0,5 %); die Energiebilanz enthält die Strahlung.
 - **Grenzen:** keine spiegelnden Flächen, kein Glas, das Wärmestrahlung durchlässt, kein Spektrum, keine strahlenden Gase; „stationär lösen“ ist mit Strahlung gesperrt (die Simulation erreicht den stationären Zustand mit Zeitraffer).
 
+## Sonne und Thermostat (seit Task_17)
+
+- **Szene → Sonne:** als Winkel (Einfallsrichtung und Bestrahlung) oder aus **Ort und Zeit** (UTC, Breite, Länge, Himmelsrichtung der +x-Achse, Direktstrahlung) mit optionalem **Tagesgang**. Die Sonne wirft Schatten; Oberflächen nehmen nach ihrem solaren Absorptionsgrad α_s auf, Glas lässt τ_s durch (Treibhauseffekt mit der Wärmestrahlung). Reflektiertes Licht wird diffus weiterverteilt.
+- **Thermostat:** an einer Wärmequelle (Objekt-Tab) – Zweipunkt mit Schaltdifferenz oder PI-Regler – mit einem Thermometer bzw. Bereichsmittel als Fühler. Die Stellgröße steht im Messbereich. Geregelt wird je Bild; solange ein Thermostat aktiv ist, rechnet ein Bild höchstens 10 s simulierte Zeit.
+- **Beispiel:** Datei → „Haus in der Sonne mit geregelter Heizung“ (Konvektion, Strahlung, Sonne mit Tagesgang am 21. März in Berlin, Zweipunkt-Thermostat 20 °C).
+- **Grenzen:** keine diffuse Himmelsstrahlung, keine spiegelnden Flächen, Glas ohne Winkelabhängigkeit (ab ≈ 60° Einfall > 10 % Fehler), Sonne nur im senkrechten Schnitt.
+
 ## Wie belastbar sind die Zahlen?
 
 - Alle Rechnungen in SI-Einheiten; Leistungen und Energien **je Meter Tiefe** (2D-Schnitt), Anzeige in W über die eingestellte Tiefe.
@@ -68,7 +75,7 @@
 
 ## Grenzen des MVP
 
-- Keine Sonne/Thermostate – folgen in späteren Versionen. Im Leitungs-Zeitraffer transportiert die (eingefrorene) Strömung keine Wärme.
+- Im Leitungs-Zeitraffer transportiert die (eingefrorene) Strömung keine Wärme.
 - Keine Phasenwechsel, keine temperaturabhängigen Stoffwerte, keine Achsensymmetrie, keine bauphysikalischen Kennwerte (Ψ, U, f_Rsi) als Auswertung.
 - Noch nicht vorhanden: Skriptkonsole/Kommando-API, MCP-Server für KI-Modelle, Teilen per Link, Einbetten, PNG/Video-Export, Beispiel- und Validierungsgalerie, installierbare App bzw. Windows-Paket.
 - Die simulierte Zeit und das Temperaturfeld werden nicht in der Szenendatei gespeichert (nur die Szene selbst).

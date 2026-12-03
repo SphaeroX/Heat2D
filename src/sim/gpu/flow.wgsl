@@ -359,7 +359,9 @@ fn cell_rate(p: u32) -> f32 {
   let s = vi(i, j);
   let a = max(abs(U[w]), abs(U[w + 1u]));
   let b = max(abs(V[s]), abs(V[s + prm.nx]));
-  let r = a / prm.dx + b / prm.dy;
+  // Beschleunigung der Knoten (Auftrieb, Task_17): Δt ≤ √(CFL·h/|a|) ⇔ Rate √(CFL·|a|/h)
+  let fa = max(max(abs(GU[w].force), abs(GU[w + 1u].force)), max(abs(GV[s].force), abs(GV[s + prm.nx].force)));
+  let r = max(a / prm.dx + b / prm.dy, sqrt(prm.cfl * fa / min(prm.dx, prm.dy)));
   if (!finite(U[w]) || !finite(U[w + 1u]) || !finite(V[s]) || !finite(V[s + prm.nx]) || !finite(r)) {
     return BIG;
   }

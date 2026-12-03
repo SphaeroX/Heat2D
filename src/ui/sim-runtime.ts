@@ -4,6 +4,15 @@ import { FieldRenderer } from "../render/field-renderer";
 import { FlowOverlay } from "../render/flow-overlay";
 import { FieldOverlay, type OverlayTicket } from "../render/overlay";
 import { summarizeBalance } from "../sim/balance";
+import {
+  limitedStep,
+  needsRadiationModel,
+  radiationModelDoc,
+  SUN_RECOMPUTE,
+  sunFrameLimit,
+  sunNow,
+  ThermostatBank,
+} from "../sim/dynamics";
 import { FlowSceneError, flowProblemFromScene, sceneFans, sceneFluid } from "../sim/flow-scene";
 import { type ConvectionGpuParams, fanNodes, GpuConvection } from "../sim/gpu/convection";
 import { type FlowClock, GpuFlowSolver } from "../sim/gpu/flow";
@@ -20,6 +29,7 @@ import {
   radiationDtLimitAt,
   sceneMaxTemperature,
 } from "../sim/radiation/model";
+import type { RadiationResponse } from "../sim/radiation/protocol";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SceneCompiler } from "../sim/raster/compiler";
 import { GpuRasterizer } from "../sim/raster/raster-gpu";
@@ -27,6 +37,7 @@ import { COUPLED_DT_FACTOR, GRAVITY } from "../sim/ref/convection";
 import { SensorLog } from "../sim/sensors/log";
 import { compileSensors, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
+import { THERMOSTAT_FRAME_DT } from "../sim/thermostat";
 import { adaptStepsPerFrame } from "./frame-budget";
 import type { Backend, Runtime } from "./runtime";
 import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
@@ -82,6 +93,10 @@ export interface RuntimeStats {
   speed: SpeedSetting;
   /** Flächenstrahlung (Task_16); null ohne Strahlung in der Szene */
   radiation: RadiationRuntimeStats | null;
+  /** Sonne (Task_17): Profilwinkel (rad) und G₂D (W/m²) zur aktuellen simulierten Zeit; null ohne Sonne */
+  sun: { beta: number; irradiance: number; ready: boolean } | null;
+  /** Thermostate (Task_17): Wärmequelle (Form-ID), Sensor, Stellgröße 0…1 */
+  thermostats: { shape: string; sensor: string; output: number }[];
 }
 
 /** Zustand der Flächenstrahlung (Task_16). */
@@ -247,6 +262,15 @@ export class SimRuntime implements Runtime {
   private radError: string | null = null;
   private radDtLimit = Number.POSITIVE_INFINITY;
   private rhoCp: Float64Array | null = null;
+  private radiationLongwave = false;
+  /** Sonne (Task_17): Deposition je 1 W/m² für `sunBeta` */
+  private sunBeta = Number.NaN;
+  private sunRequested = Number.NaN;
+  private sunState: { beta: number; irradiance: number } | null = null;
+  /** Thermostate (Task_17) */
+  private readonly bank = new ThermostatBank();
+  private heaterIds: string[] = [];
+  private ctlTime = Number.NaN;
 
   constructor(
     ctx: GpuContext,
@@ -274,7 +298,7 @@ export class SimRuntime implements Runtime {
     this.overlayCanvas = opts.overlayCanvas ?? null;
     if (opts.visual) this.vis = opts.visual;
     if (opts.mode) this.modeCfg = MODES[opts.mode];
-    this.radClient = new RadiationClient((m, key, ms, err) => this.receiveRadiation(m, key, ms, err));
+    this.radClient = new RadiationClient((r) => this.receiveRadiation(r));
     this.unsub.push(ctx.onLost(() => this.releaseGpu()));
     this.unsub.push(ctx.onRestored(() => this.build()));
     this.build();
@@ -385,7 +409,10 @@ export class SimRuntime implements Runtime {
     if (this.radiation && this.radiation.heat !== this.solver) {
       this.radiation.destroy();
       this.radiation = null;
+      this.radModelKey = "";
+      this.sunBeta = Number.NaN;
     }
+    this.updateThermostats(doc, r.heaterCells, r.problem.q, r.problem.grid.dx * r.problem.grid.dy, r.heaters);
     this.updateRadiation(doc);
     this.applyRange();
     const solver = this.solver as GpuHeatSolver;
@@ -441,36 +468,86 @@ export class SimRuntime implements Runtime {
     this.syncFlowOverlay();
   }
 
-  /** Strahlungsmodell der Szene anfordern bzw. abschalten (Task_16). */
+  private ensureDynamics(): GpuRadiation | null {
+    if (this.solver && !this.radiation) this.radiation = new GpuRadiation(this.ctx.device, this.solver);
+    return this.radiation;
+  }
+
+  /** Thermostate der Szene (Task_17): Reglerbank, Zellzuordnung der geregelten Quellen. */
+  private updateThermostats(
+    doc: SceneDocument,
+    cells: Int32Array,
+    q: Float64Array,
+    V: number,
+    heaters: { id: string }[],
+  ): void {
+    this.bank.sync(doc);
+    this.heaterIds = heaters.map((h) => h.id);
+    if (!this.bank.active) {
+      this.radiation?.setHeaters(null, null, 0);
+      return;
+    }
+    const qV = Float64Array.from(q, (v) => v * V);
+    this.ensureDynamics()?.setHeaters(cells, qV, heaters.length);
+    this.radiation?.setControl(this.bank.outputs);
+  }
+
+  /** Strahlungsmodell (Flächenstrahlung oder Sonne) der Szene anfordern bzw. abschalten (Task_16/17). */
   private updateRadiation(doc: SceneDocument): void {
-    const key = radiationKey(doc, this.modeCfg.mode);
-    if (!key) {
+    const mdoc = needsRadiationModel(doc) ? radiationModelDoc(doc) : null;
+    const key = mdoc ? radiationKey(mdoc, this.modeCfg.mode) : "";
+    if (!key || !mdoc) {
       this.radKey = "";
       this.radModel = null;
       this.radModelKey = "";
       this.radError = null;
       this.radDtLimit = Number.POSITIVE_INFINITY;
       this.radiation?.setModel(null);
+      this.radiation?.setSun(null);
+      this.sunBeta = Number.NaN;
+      this.sunRequested = Number.NaN;
+      this.sunState = null;
       return;
     }
-    if (this.solver && !this.radiation) this.radiation = new GpuRadiation(this.ctx.device, this.solver);
+    this.ensureDynamics();
+    this.sunState = sunNow(doc, this.simTime);
+    if (!doc.sun) {
+      this.radiation?.setSun(null);
+      this.sunBeta = Number.NaN;
+    }
     if (key === this.radKey) {
-      // Modell schon da (z. B. nach GPU-Neuaufbau): erneut laden
-      if (this.radModel && this.radModelKey === key && this.radiation && !this.radiation.current)
-        this.loadRadiation();
+      // Modell schon da (z. B. nach GPU-Neuaufbau oder Wechsel der Strahlung an/aus): erneut laden
+      if (this.radModel && this.radModelKey === key) this.loadRadiation();
+      if (doc.sun && this.sunBeta !== this.sunState?.beta) this.requestSun(mdoc, key);
       return;
     }
     this.radKey = key;
-    this.radClient.request(doc, this.modeCfg.mode, key);
+    this.sunBeta = Number.NaN;
+    this.sunRequested = this.sunState?.beta ?? Number.NaN;
+    this.radClient.request(mdoc, this.modeCfg.mode, key, this.sunState?.beta ?? null);
   }
 
-  private receiveRadiation(m: RadiationModel | null, key: string, ms: number, err?: string): void {
-    if (key !== this.radKey) return; // veraltet
-    this.radMs = ms;
-    this.radError = err ?? null;
-    this.radModel = m;
-    this.radModelKey = key;
-    this.loadRadiation();
+  private requestSun(mdoc: SceneDocument, key: string): void {
+    const b = this.sunState?.beta;
+    if (b === undefined || this.radClient.busy) return;
+    this.sunRequested = b;
+    this.radClient.request(mdoc, this.modeCfg.mode, key, b);
+  }
+
+  private receiveRadiation(r: RadiationResponse): void {
+    if (r.key !== this.radKey) return; // veraltet
+    if (r.model !== undefined) {
+      this.radMs = r.modelMs;
+      this.radModel = r.model;
+      this.radModelKey = r.key;
+      this.radError = r.error ?? null;
+      this.loadRadiation();
+    } else if (r.error) this.radError = r.error;
+    if (r.sun && this.applied?.sun) {
+      this.radiation?.setSun(r.sun.S);
+      this.sunBeta = r.sun.beta;
+      this.dirty = true;
+    }
     this.emit();
   }
 
@@ -479,7 +556,14 @@ export class SimRuntime implements Runtime {
     const s = this.solver;
     const doc = this.applied;
     if (!this.radiation || !s || !m || !doc || m.nx !== s.nx || m.ny !== s.ny) return;
-    this.radiation.setModel(m, RADIATION_MODES[this.modeCfg.mode].sweeps);
+    if (this.radiation.current !== m || !doc.radiation !== !this.radiationLongwave)
+      this.radiation.setModel(m, RADIATION_MODES[this.modeCfg.mode].sweeps, !!doc.radiation);
+    this.radiationLongwave = !!doc.radiation;
+    if (!doc.radiation) {
+      this.radDtLimit = Number.POSITIVE_INFINITY;
+      this.dirty = true;
+      return;
+    }
     this.radDtLimit = this.rhoCp
       ? radiationDtLimitAt(
           m,
@@ -491,7 +575,7 @@ export class SimRuntime implements Runtime {
   }
 
   private radiationStats(): RadiationRuntimeStats | null {
-    if (!this.radKey) return null;
+    if (!this.radKey || !this.applied?.radiation) return null;
     const m = this.radiation?.current ?? null;
     return {
       active: !!m && this.radModelKey === this.radKey,
@@ -502,6 +586,33 @@ export class SimRuntime implements Runtime {
       frameDtLimit: this.radDtLimit,
       error: this.radError,
     };
+  }
+
+  /** Sonne nachführen und Thermostate abtasten (je Bild vor den Schritten). */
+  private updateDynamicsForFrame(rad: GpuRadiation): void {
+    const doc = this.applied;
+    if (!doc) return;
+    const t = this.simTime;
+    if (doc.sun) {
+      this.sunState = sunNow(doc, t);
+      rad.setSunScale(Number.isFinite(this.sunBeta) ? (this.sunState?.irradiance ?? 0) : 0);
+      const b = this.sunState?.beta ?? Number.NaN;
+      const tol = SUN_RECOMPUTE[this.modeCfg.mode];
+      const ref = Number.isFinite(this.sunRequested) ? this.sunRequested : this.sunBeta;
+      if (Number.isFinite(b) && !(Math.abs(b - ref) < tol) && this.radKey)
+        this.requestSun(radiationModelDoc(doc), this.radKey);
+    }
+    if (this.bank.active) {
+      const h = Number.isFinite(this.ctlTime) ? Math.max(0, t - this.ctlTime) : 0;
+      this.ctlTime = t;
+      const reading = this.reading;
+      const read = (id: string) => {
+        if (!reading) return undefined;
+        const k = reading.ids.indexOf(id);
+        return k >= 0 ? (reading.values[k] as number) : undefined;
+      };
+      rad.setControl(this.bank.update(read, h));
+    }
   }
 
   /** Strömungsquelle der Tracer/Stromlinien (Task_15): MAC-Geschwindigkeiten, Uhr und Fluidanteile. */
@@ -870,6 +981,14 @@ export class SimRuntime implements Runtime {
       timeMode: this.timeMode,
       speed: this.speed,
       radiation: this.radiationStats(),
+      sun: this.sunState
+        ? { ...this.sunState, ready: Number.isFinite(this.sunBeta) && !!this.radiation?.current }
+        : null,
+      thermostats: this.bank.controlled.map((c) => ({
+        shape: this.heaterIds[c.index] ?? "",
+        sensor: c.sensor,
+        output: this.bank.outputs[c.index] as number,
+      })),
     });
   }
 
@@ -912,11 +1031,20 @@ export class SimRuntime implements Runtime {
     const flowRuns = this.running && !!flow && !this.flowClock?.failed && !frozen;
     let steps = 0;
     let fsteps = 0;
-    // Strahlung (Task_16): simulierte Zeit je Bild begrenzt (verzögerte Einstrahlung stabil halten)
-    const rad = this.radiation?.current ? this.radiation : null;
-    const lim = rad ? this.radDtLimit : Number.POSITIVE_INFINITY;
+    // Strahlung (Task_16): simulierte Zeit je Bild begrenzt (verzögerte Einstrahlung stabil halten);
+    // Thermostate (Task_17): höchstens THERMOSTAT_FRAME_DT je Bild (Abtastung)
+    const rad = this.radiation?.active ? this.radiation : null;
+    let lim =
+      rad && this.radiation?.current && this.radiationLongwave ? this.radDtLimit : Number.POSITIVE_INFINITY;
+    if (this.bank.active) lim = Math.min(lim, THERMOSTAT_FRAME_DT);
+    if (this.applied) lim = Math.min(lim, sunFrameLimit(this.applied, this.modeCfg.mode));
+    // Grenze kürzt auch den einzelnen Leitungsschritt (lange RKL2-Superschritte grober Gitter)
+    if (!conv) {
+      const want = limitedStep(solver.dtPos * this.modeCfg.stepFactor, lim);
+      if (solver.plan?.dt !== want) solver.setTimeStep(want);
+    }
     const cap = (budget: number, dt: number) =>
-      Number.isFinite(lim) && dt > 0 ? Math.max(1, Math.min(budget, Math.floor(lim / dt))) : budget;
+      Number.isFinite(lim) && dt > 0 ? Math.max(1, Math.min(budget, Math.floor(lim / dt + 1e-9))) : budget;
     if (conv) {
       const fdt = this.flowClock?.dt ?? Number.NaN;
       if (flowRuns) fsteps = this.governor.steps(this.speed, wallDt, fdt, cap(this.flowSub, fdt));
@@ -928,8 +1056,11 @@ export class SimRuntime implements Runtime {
     if (steps === 0 && fsteps === 0 && !this.dirty) return;
     const device = this.ctx.device;
     const enc = device.createCommandEncoder({ label: "frame" });
-    // Strahlungsquellen für den Zustand am Bildanfang (Task_16)
-    if (rad && (steps > 0 || fsteps > 0)) rad.encode(enc);
+    // dynamische Zellquellen für den Zustand am Bildanfang (Task_16/17): Sonne, Thermostate, Strahlung
+    if (rad && (steps > 0 || fsteps > 0)) {
+      this.updateDynamicsForFrame(rad);
+      rad.encode(enc);
+    }
     if (conv) {
       // gekoppelt (Task_14): Strömung + Temperatur je Teilschritt gemeinsam
       conv.encodeSteps(enc, fsteps);
@@ -1030,9 +1161,17 @@ export class SimRuntime implements Runtime {
    */
   async solveSteady(): Promise<SteadyResult | null> {
     const s = this.solver;
-    // mit Strömung oder Strahlung gibt es kein „stationär lösen“ (nur Leitung, Task_11/16); die Oberfläche
-    // sperrt den Knopf
-    if (!s || this.conv || this.radKey || this.steadyCtl || this.pumping || this.applied !== this.scene)
+    // mit Strömung, Strahlung, Sonne oder Thermostat gibt es kein „stationär lösen“ (nur Leitung, Task_11/16/17);
+    // die Oberfläche sperrt den Knopf
+    if (
+      !s ||
+      this.conv ||
+      this.radKey ||
+      this.bank.active ||
+      this.steadyCtl ||
+      this.pumping ||
+      this.applied !== this.scene
+    )
       return null;
     const ctl = new AbortController();
     this.steadyCtl = ctl;

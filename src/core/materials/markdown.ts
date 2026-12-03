@@ -40,16 +40,20 @@ export function materialsMarkdown(lib: MaterialLibrary): string {
     out.push(`## ${CAT_DE[c]}`);
     out.push("");
     const fluid = c === "fluid";
-    out.push(`| ID | Name | λ | ρ | c_p |${fluid ? " μ | β |" : ""} ε | Gültig für | Quellen |`);
-    out.push(`|---|---|---|---|---|${fluid ? "---|---|" : ""}---|---|---|`);
+    out.push(
+      `| ID | Name | λ | ρ | c_p |${fluid ? " μ | β |" : ""} ε |${fluid ? "" : " α_s | τ_s |"} Gültig für | Quellen |`,
+    );
+    out.push(`|---|---|---|---|---|${fluid ? "---|---|" : ""}---|${fluid ? "" : "---|---|"}---|---|`);
     for (const m of items) {
-      const refs = (["k", "rho", "cp", "mu", "beta", "emissivity"] as const)
+      const refs = (
+        ["k", "rho", "cp", "mu", "beta", "emissivity", "solarAbsorptance", "solarTransmittance"] as const
+      )
         .map((p) => m.refs[p])
         .filter((r) => r !== undefined)
         .map((r) => srcIndex.get(r.source));
       const uniq = [...new Set(refs)].map((i) => `[${i}]`).join(" ");
       out.push(
-        `| \`${m.id}\` | ${cell(m.name.de)} | ${num(m.k)} | ${num(m.rho)} | ${num(m.cp)} |${fluid ? ` ${m.mu === undefined ? "–" : num(m.mu)} | ${m.beta === undefined ? "–" : num(m.beta)} |` : ""} ${m.emissivity === null ? "–" : num(m.emissivity)} | ${cell(m.validity)} | ${uniq} |`,
+        `| \`${m.id}\` | ${cell(m.name.de)} | ${num(m.k)} | ${num(m.rho)} | ${num(m.cp)} |${fluid ? ` ${m.mu === undefined ? "–" : num(m.mu)} | ${m.beta === undefined ? "–" : num(m.beta)} |` : ""} ${m.emissivity === null ? "–" : num(m.emissivity)} |${fluid ? "" : ` ${m.solarAbsorptance === undefined ? "–" : num(m.solarAbsorptance)} | ${m.solarTransmittance === undefined ? "–" : num(m.solarTransmittance)} |`} ${cell(m.validity)} | ${uniq} |`,
       );
     }
   }

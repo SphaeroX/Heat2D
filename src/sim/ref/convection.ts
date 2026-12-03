@@ -4,7 +4,16 @@
 // Temperaturen in K (oder beliebig verschoben), Flüsse je Meter Tiefe.
 
 import type { Coefficients } from "./coefficients";
-import { type FlowGeometry, type FlowProblem, type FlowState, muscl, stepFlow, uIndex, vIndex } from "./flow";
+import {
+  type FlowGeometry,
+  type FlowProblem,
+  type FlowState,
+  flowTimeStep,
+  muscl,
+  stepFlow,
+  uIndex,
+  vIndex,
+} from "./flow";
 import { netHeatInflow } from "./operator";
 import { SIDES, type Side } from "./problem";
 
@@ -57,6 +66,29 @@ export function addBuoyancy(
       out[k] = (out[k] as number) + gBeta * (tv - tb);
     }
   }
+}
+
+/**
+ * Zeitschritt der Kopplung: CFL der Strömung (`flowTimeStep`) und zusätzlich das Beschleunigungskriterium
+ * Δt ≤ √(CFL·h/|a|max) mit der Auftriebsbeschleunigung a = gβ(T − T_b) an freien v-Knoten – sonst beschleunigt
+ * der Auftrieb ruhende Luft in einem langen Schritt weit über die CFL-Grenze (Befund Task_17). Ventilatoren
+ * zählen nicht (weiche Vorgabe κ = ½/Δt begrenzt sich selbst).
+ */
+export function coupledTimeStep(
+  pr: FlowProblem,
+  geo: FlowGeometry,
+  st: { flow: FlowState; T: Float64Array },
+  params: ConvectionParams,
+  cfl: number,
+  dtMax = Infinity,
+): number {
+  const dt = flowTimeStep(pr, geo, st.flow, cfl, dtMax);
+  if (params.gBeta === 0) return dt;
+  const a = new Float64Array(st.flow.v.length);
+  addBuoyancy(geo, st.T, params.gBeta, params.tb, a);
+  let amax = 0;
+  for (const x of a) amax = Math.max(amax, Math.abs(x));
+  return amax > 0 ? Math.min(dt, Math.sqrt((cfl * Math.min(geo.dx, geo.dy)) / amax)) : dt;
 }
 
 /**

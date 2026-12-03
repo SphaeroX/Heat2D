@@ -64,7 +64,7 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 
 ## Offene Fragen / Annahmen
 
-Keine.
+- Hinweis Task_17: Szenen können `sun`, Material-Felder `solarAbsorptance`/`solarTransmittance` und `role.thermostat` enthalten (Format v1); Teilen/Export muss sie verlustfrei übertragen.
 
 ## Notizen zu diesem Task
 

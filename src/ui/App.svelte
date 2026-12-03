@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
 import { applyCommand, type Command } from "../core/scene/commands";
+import sunExampleScene from "../core/scene/examples/haus-sonne.json?raw";
 import flowExampleScene from "../core/scene/examples/kanal-hindernis.json?raw";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
@@ -269,6 +270,8 @@ let stats = $state<RuntimeStats>({
   timeMode: "transient",
   speed: "max",
   radiation: null,
+  sun: null,
+  thermostats: [],
 });
 let canvas = $state<HTMLCanvasElement | null>(null);
 let overlayCanvas = $state<HTMLCanvasElement | null>(null);
@@ -371,6 +374,24 @@ const timing = $derived<Timing>({
     saveTime();
   },
 });
+/** Grund, warum „Stationär lösen“ gesperrt ist (Strömung, Strahlung, Sonne, Thermostat) */
+const steadyBlockedReason = $derived(
+  stats.radiation
+    ? t("steady.radiationDisabled")
+    : stats.sun || stats.thermostats.length > 0
+      ? t("steady.dynamicDisabled")
+      : stats.flow?.coupled
+        ? t("steady.flowDisabled")
+        : null,
+);
+/** Thermostate für den Messbereich: Name der Wärmequelle statt ID */
+const thermostatRows = $derived(
+  stats.thermostats.map((th) => ({
+    name: shown.shapes.find((s) => s.id === th.shape)?.name ?? th.shape,
+    sensor: th.sensor,
+    output: th.output,
+  })),
+);
 const flowUnavailable = $derived(
   stats.flow?.unsupported
     ? t("flow.cpuUnsupported")
@@ -908,6 +929,11 @@ const fileEntries = $derived<MenuEntry[]>([
     action: () => loadDoc(parseScene(flowExampleScene)),
     testid: "file-example-flow",
   },
+  {
+    label: t("file.exampleSun"),
+    action: () => loadDoc(parseScene(sunExampleScene)),
+    testid: "file-example-sun",
+  },
   { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
   { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
 ]);
@@ -1153,7 +1179,7 @@ function openProps(id: string | null) {
     {layout}
     running={running && ready}
     {ready}
-    steadyBlocked={stats.radiation ? t("steady.radiationDisabled") : stats.flow?.coupled ? t("steady.flowDisabled") : null}
+    steadyBlocked={steadyBlockedReason}
     simTime={stats.simTime}
     realtimeFactor={stats.realtimeFactor}
     {timing}
@@ -1192,7 +1218,7 @@ function openProps(id: string | null) {
         onStep={() => runtime?.stepOnce()}
       />
       <span class="ed-spacer"></span>
-      <SteadyButton {t} {locale} {ready} blockedReason={stats.radiation ? t("steady.radiationDisabled") : stats.flow?.coupled ? t("steady.flowDisabled") : null} steady={stats.steady} onSteady={() => void steady()} />
+      <SteadyButton {t} {locale} {ready} blockedReason={steadyBlockedReason} steady={stats.steady} onSteady={() => void steady()} />
     </div>
   {:else}
     <ToolBar {t} {tool} onTool={setTool} {sensorKind} />
@@ -1420,6 +1446,7 @@ function openProps(id: string | null) {
       {verdict}
       numbers={flowNumbers}
       directions={sensorDirections}
+      thermostats={thermostatRows}
       selectedSensor={selectedSensorId}
       onSelectSensor={selectSensorFromList}
       onAddSensor={addSensorFromPanel}
@@ -1444,6 +1471,7 @@ function openProps(id: string | null) {
       cpuMaxGrid={CPU_MAX_GRID}
       flow={stats.flow}
       radiation={stats.radiation}
+      sun={stats.sun}
     />
   {:else}
     {#if layout === "tablet-l"}
@@ -1582,6 +1610,7 @@ function openProps(id: string | null) {
               {verdict}
               numbers={flowNumbers}
               directions={sensorDirections}
+              thermostats={thermostatRows}
               selectedSensor={selectedSensorId}
               onSelectSensor={selectSensorFromList}
               onAddSensor={addSensorFromPanel}

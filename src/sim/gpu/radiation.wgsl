@@ -18,9 +18,11 @@ struct U {
   /// Index des ersten Zelleintrags im Randpuffer der Leitung
   first: u32,
   tRef: f32,
-  _p0: f32,
-  _p1: f32,
-  _p2: f32,
+  /// Faktor auf die Sonnen-Deposition (aktuelle G₂D, W/m²; die Deposition gilt für 1 W/m²)
+  sunScale: f32,
+  /// alle Zellen nx·ny (combine)
+  nAll: u32,
+  _p2: u32,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -132,6 +134,14 @@ fn patchcoef(@builtin(global_invocation_id) gid: vec3u) {
 /// (Stück, Gewicht als Bitmuster)
 @group(0) @binding(15) var<storage, read> ENT: array<vec2u>;
 @group(0) @binding(16) var<storage, read_write> BND: array<vec4f>;
+/// je Zelle (A, B) der Flächenstrahlung (dicht; 0 ohne Strahlung)
+@group(0) @binding(17) var<storage, read_write> RAD: array<vec2f>;
+/// je Zelle Sonnen-Deposition bei 1 W/m², W/m
+@group(0) @binding(18) var<storage, read> SUN: array<f32>;
+/// je Zelle (Index der Wärmequelle oder 0xffffffff, Bitmuster q·V in W/m)
+@group(0) @binding(19) var<storage, read> HEAT: array<vec2u>;
+/// Stellgröße je Wärmequelle (1 = ungeregelt)
+@group(0) @binding(20) var<storage, read> UCTL: array<f32>;
 
 @compute @workgroup_size(WG)
 fn cellsrc(@builtin(global_invocation_id) gid: vec3u) {
@@ -150,6 +160,22 @@ fn cellsrc(@builtin(global_invocation_id) gid: vec3u) {
     a = a + w * pc.x;
     b = b + w * pc.y;
   }
-  let idx = u.first + c.x;
-  BND[idx] = vec4f(a, TH[c.x] + LO[c.x], b, BND[idx].w);
+  RAD[c.x] = vec2f(a, b);
+}
+
+/// Zellquelle der Leitung je Zelle: Strahlung + Sonne + Regelkorrektur (u − 1)·q·V (Task_17)
+@compute @workgroup_size(WG)
+fn combine(@builtin(global_invocation_id) gid: vec3u) {
+  let c = gid.x;
+  if (c >= u.nAll) {
+    return;
+  }
+  let r = RAD[c];
+  var b = r.y + u.sunScale * SUN[c];
+  let h = HEAT[c];
+  if (h.x != 0xffffffffu) {
+    b = b + (UCTL[h.x] - 1.0) * bitcast<f32>(h.y);
+  }
+  let idx = u.first + c;
+  BND[idx] = vec4f(r.x, TH[c] + LO[c], b, BND[idx].w);
 }

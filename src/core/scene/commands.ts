@@ -14,6 +14,7 @@ import type {
   Sensor,
   Shape,
   Side,
+  SunSettings,
   Transform,
 } from "./types";
 import { decodeScene, SceneValidationError } from "./validate";
@@ -40,6 +41,8 @@ export interface SceneChanges {
   flow?: FlowSettings | null;
   /** Flächenstrahlung (Task_16); `null` schaltet sie aus */
   radiation?: RadiationSettings | null;
+  /** Sonne (Task_17); `null` entfernt sie */
+  sun?: SunSettings | null;
 }
 
 /** Änderbare Felder eines Sensors (nur die zum Typ passenden; das Ergebnis wird streng geprüft). */
@@ -217,6 +220,11 @@ function applyRaw(doc: SceneDocument, cmd: Command): CommandResult {
         back.radiation = doc.radiation ?? null;
         if (c.radiation === null) delete next.radiation;
         else next.radiation = c.radiation;
+      }
+      if (c.sun !== undefined) {
+        back.sun = doc.sun ?? null;
+        if (c.sun === null) delete next.sun;
+        else next.sun = c.sun;
       }
       return { doc: next, inverse: { type: "updateScene", changes: back } };
     }

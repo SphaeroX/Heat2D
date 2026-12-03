@@ -554,6 +554,17 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 - **Auflösung:** Dropdown im Inspector nur 32…256; geladene Szenen höchstens 128 Zellen je Seite.
 - **Fehler aus der Simulation** (Worker): Toast `.toast--error` „Fehler in der Simulation“ mit Meldung.
 
+### Sonne und Thermostat (Task_17, per Delegation)
+
+Nur Beschreibung, **kein neues CSS**; neue Komponente `NumberInput.svelte` (Zahlenfeld ohne Einheitenumrechnung im Stil von `UnitInput`: `.input-wrap > .input--num .unit`, Fehlerzustand `.is-error`). **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: `inspector-sonne.png`, `inspector-thermostat.png`, `app-haus-sonne.png` aus `tests/e2e/sun.spec.ts` (Ablage `docs/screens/task17-haus-sonne.png`).
+
+- **Szenen-Tab „Sonne“** (vor „Strahlung“): `.segmented` Aus | Winkel | Ort/Zeit. Winkel: `UnitInput` Einfallswinkel (°) und Bestrahlung (W/m²). Ort/Zeit: Start als Textfeld (ISO ohne „Z“, Einheit „UTC“), Breite, Länge, Ausrichtung +x (°), Direktstrahlung (W/m²), Tagesgang Aus | An; Hilfetext zur Projektion.
+- **Objekt-Tab, Rolle Wärmequelle:** Zeile „Thermostat“ `.segmented` Aus | Zweipunkt | PI (deaktiviert ohne Temperatursensor, Hinweistext); darunter Sensor (Dropdown der Thermometer/Bereichsmittel), Sollwert (Temperatur), Zweipunkt: Schaltdiff. (K), PI: K_p (1/K), T_i (s); Hilfetext je Modus.
+- **Material:** Zeile „α_s / τ_s“ unter ε; eigenes Material im Bibliotheksdialog mit Feldern α_s und τ_s (leer = Standard).
+- **Messbereich:** Block „Thermostate“ (wie Kennzahlen, `.ed-balance`) mit „Heizkörper ← T1 · 100 %“. **Abweichung:** Die Stellgröße steht dort statt als Kurve im Graphen (der Graph hat nur zwei Achsen: Temperatur links, Leistung bzw. Geschwindigkeit rechts).
+- **Statusleiste:** „Sonne β · G₂D“ bzw. „Sonne unter dem Horizont“ / „Sonne · wird berechnet …“.
+- **„Stationär lösen“** mit Sonne oder Thermostat deaktiviert (Tooltip).
+
 ### Strahlung (Task_16, per Delegation)
 
 Nur Beschreibung, **kein neues CSS, keine neue Komponente**. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**

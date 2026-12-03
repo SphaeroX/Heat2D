@@ -31,6 +31,7 @@ let {
   collapsed = $bindable(false),
   numbers = null,
   directions = undefined,
+  thermostats = [],
 }: {
   t: Translate;
   locale: Locale;
@@ -52,6 +53,8 @@ let {
   numbers?: { regime: RegimeResult; nu: { name: string; value: number }[] } | null;
   /** Richtungen der Anemometer je Sensor-ID (rad, Task_15) */
   directions?: ReadonlyMap<string, number>;
+  /** Thermostate (Task_17): Name der Wärmequelle, Sensor, Stellgröße 0…1 */
+  thermostats?: readonly { name: string; sensor: string; output: number }[];
 } = $props();
 
 const REGIME: Record<
@@ -248,6 +251,14 @@ const bar = $derived.by(() => {
               <span class="badge {LEVEL_CLASS[rs.level]}"><span class="dot"></span><span class="num">{t("balance.resolutionValue", { v: formatInteger(rs.value, locale) })}</span></span>
             {:else}<span class="num">{t("balance.noBodies")}</span>{/if}
           </div>
+        </div>
+      {/if}
+      {#if thermostats.length > 0}
+        <div class="ed-balance" data-testid="thermostats">
+          <div class="row"><span class="label">{t("measure.thermostats")}</span></div>
+          {#each thermostats as th (th.name + th.sensor)}
+            <div class="row"><span class="label">{th.name} ← {th.sensor}</span><span class="num" data-testid="thermostat-output">{formatNumber(100 * th.output, locale, 0)} %</span></div>
+          {/each}
         </div>
       {/if}
       {#if numbers}

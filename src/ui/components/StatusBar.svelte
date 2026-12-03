@@ -23,6 +23,7 @@ let {
   cpuMaxGrid = 0,
   flow = null,
   radiation = null,
+  sun = null,
 }: {
   t: Translate;
   locale: Locale;
@@ -48,7 +49,20 @@ let {
   flow?: FlowRuntimeStats | null;
   /** Flächenstrahlung (Task_16), null ohne Strahlung */
   radiation?: RadiationRuntimeStats | null;
+  /** Sonne (Task_17): Profilwinkel (rad), G₂D (W/m²), Deposition berechnet */
+  sun?: { beta: number; irradiance: number; ready: boolean } | null;
 } = $props();
+
+const sunItem = $derived.by(() => {
+  const s = sun;
+  if (!s) return null;
+  if (!s.ready) return t("status.sunComputing");
+  if (!(s.irradiance > 0)) return t("status.sunNight");
+  return t("status.sun", {
+    beta: formatQuantity((s.beta * 180) / Math.PI, "°", locale, 1),
+    g: formatQuantity(s.irradiance, "W/m²", locale, 0),
+  });
+});
 
 const radItem = $derived.by(() => {
   const r = radiation;
@@ -139,6 +153,9 @@ const adapterName = $derived(
   </span>
   <span class="item">{t("status.realtime", { v: rtf })}</span>
   <span class="item" data-testid="step-count">{t("status.steps", { v: formatInteger(stepCount, locale) })}</span>
+  {#if sunItem}
+    <span class="item" data-testid="sun-status">{sunItem}</span>
+  {/if}
   {#if radItem}
     <span class="item" data-testid="radiation-status" title={radItem.title}>
       {#if radItem.cls}<span class="badge status-badge {radItem.cls}"><span class="dot"></span>{radItem.text}</span>{:else}{radItem.text}{/if}

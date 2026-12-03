@@ -220,3 +220,15 @@ describe("Radiosität", () => {
     expect(Math.abs(Q1 / ref - 1)).toBeLessThan(0.01);
   });
 });
+
+describe("traceRay", () => {
+  it("trifft keine Strecke hinter dem Startpunkt, auch nicht abgewandte innerhalb des Aufschlags", async () => {
+    const { buildBuckets, traceRay } = await import("../../../../src/sim/radiation/view-factors");
+    const dom = { width: 3, height: 3 };
+    const north: PatchGeom = { x0: 3, y0: 3, x1: 0, y1: 3, nx: 0, ny: -1, length: 3, side: "north" };
+    const floor: PatchGeom = { x0: 0, y0: 0, x1: 3, y1: 0, nx: 0, ny: 1, length: 3, side: "south" };
+    const ps = [north, floor];
+    // Start 4 µm unter dem Nordrand, Richtung nach unten: Nordrand liegt hinter dem Start
+    expect(traceRay(ps, buildBuckets(ps, dom), dom, -1, 1.5, 3 - 4e-6, 0, -1)).toBe(1);
+  });
+});

@@ -25,7 +25,63 @@ export interface Material {
    * Fluide sind durchsichtig. Fehlt der Wert, gilt `DEFAULT_EMISSIVITY`.
    */
   emissivity?: number;
+  /** solarer (kurzwelliger) Absorptionsgrad α_s, 0…1 (optional, seit Task_17; fehlt: Bibliothek bzw. 0,6) */
+  solarAbsorptance?: number;
+  /** solarer Transmissionsgrad τ_s je Körperdurchquerung, 0…1, α_s + τ_s ≤ 1 (optional, seit Task_17; fehlt: 0) */
+  solarTransmittance?: number;
 }
+
+/** solarer Absorptionsgrad, wenn ein Festkörper keinen angibt (Beton, Ziegel, Holz ≈ 0,6; Task_17). */
+export const DEFAULT_SOLAR_ABSORPTANCE = 0.6;
+
+/**
+ * Sonne (Task_17): Parallelbündel. „angle“: Licht aus Richtung (cos β, sin β) der Szene mit der effektiven
+ * Bestrahlungsstärke G₂D; „location“: Sonnenstand aus Zeit und Ort, projiziert in den vertikalen Schnitt,
+ * dessen +x-Achse in Richtung `planeAzimuth` zeigt (Azimut von Nord im Uhrzeigersinn).
+ */
+export type SunSettings =
+  | {
+      kind: "angle";
+      /** Profilwinkel β, rad, 0 < β < π */
+      angle: number;
+      /** W/m², ≥ 0 */
+      irradiance: number;
+    }
+  | {
+      kind: "location";
+      /** Zeitpunkt bei t = 0, ISO 8601 in UTC (z. B. „2026-06-21T10:00:00Z“) */
+      start: string;
+      /** Breite und Länge, rad (Nord bzw. Ost positiv) */
+      latitude: number;
+      longitude: number;
+      /** Azimut der +x-Achse der Szene, rad */
+      planeAzimuth: number;
+      /** Direktnormalstrahlung, W/m², ≥ 0 */
+      dni: number;
+      /** Sonne läuft mit der simulierten Zeit */
+      dayCourse: boolean;
+    };
+
+/** Thermostat einer Wärmequelle (Task_17): regelt die Leistung anhand eines Temperatursensors. */
+export type Thermostat =
+  | {
+      /** ID eines Temperatursensors (Thermometer oder Bereichsmittel) */
+      sensor: string;
+      mode: "onOff";
+      /** Sollwert, K */
+      setpoint: number;
+      /** Schaltdifferenz, K (> 0): ein bei Soll − Δ/2, aus bei Soll + Δ/2 */
+      hysteresis: number;
+    }
+  | {
+      sensor: string;
+      mode: "pi";
+      setpoint: number;
+      /** Verstärkung K_p, 1/K (> 0) */
+      kp: number;
+      /** Nachstellzeit T_i, s (> 0) */
+      ti: number;
+    };
 
 /** Emissionsgrad, wenn ein Festkörper keinen angibt (typisch nichtmetallische Oberflächen, Task_16). */
 export const DEFAULT_EMISSIVITY = 0.9;
@@ -78,7 +134,7 @@ export interface Transform {
 export type Role =
   | { kind: "none" }
   /** Wärmequelle: Gesamtleistung je Meter Tiefe, W/m (gleichmäßig über die sichtbare Fläche verteilt) */
-  | { kind: "heater"; power: number }
+  | { kind: "heater"; power: number; thermostat?: Thermostat }
   /** Körper fester Temperatur (Dirichlet-Zellen), K */
   | { kind: "fixed"; temperature: number }
   /**
@@ -157,6 +213,8 @@ export interface SceneDocument {
   flow?: FlowSettings;
   /** graue, diffuse Flächenstrahlung (optional, seit Task_16; fehlt das Feld, keine Strahlung) */
   radiation?: RadiationSettings;
+  /** Sonne als Parallelbündel (optional, seit Task_17) */
+  sun?: SunSettings;
 }
 
 /** Standardtiefe des 2D-Schnitts, m. */

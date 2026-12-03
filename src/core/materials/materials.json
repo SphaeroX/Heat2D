@@ -542,6 +542,30 @@
       "publisher": "ThermoWorks",
       "url": "https://www.thermoworks.com/emissivity-table/",
       "accessed": "2026-12-02"
+    },
+    "cengel-a19": {
+      "title": "Heat and Mass Transfer, Appendix 1, Table A-19 'Solar radiative properties of materials' (data from Sharma & Sharma, Energy 14 (1989) 805-810)",
+      "publisher": "McGraw-Hill Education (Çengel & Ghajar)",
+      "url": "https://highered.mheducation.com/sites/dl/free/0073398187/1016975/Appendix1.pdf",
+      "accessed": "2026-12-02"
+    },
+    "etb-solar-absorbed": {
+      "title": "Solar Radiation Absorbed by Materials",
+      "publisher": "The Engineering ToolBox",
+      "url": "https://www.engineeringtoolbox.com/solar-radiation-absorbed-materials-d_1568.html",
+      "accessed": "2026-12-02"
+    },
+    "iesve-table14": {
+      "title": "Table 14 Solar Absorptivity",
+      "publisher": "IES Virtual Environment documentation",
+      "url": "https://help.iesve.com/ve2021/table_14_solar_absorptivity.htm",
+      "accessed": "2026-12-02"
+    },
+    "lbnl-igdb-tables": {
+      "title": "New style tables and graphs v10.4 (IGDB peer review; clear float glass 4/6/10 mm, T_sol and R_sol)",
+      "publisher": "Lawrence Berkeley National Laboratory, Windows & Daylighting",
+      "url": "https://windows.lbl.gov/sites/default/files/2025-03/new_style_tables_and_graphsv104.pdf",
+      "accessed": "2026-12-02"
     }
   },
   "materials": [
@@ -580,8 +604,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Copper | commercial, burnished | 20 °C | T — FLIR 'Copper scraped 27 °C T 0.07' agrees.",
           "original": "0.07"
+        },
+        "solarAbsorptance": {
+          "source": "etb-solar-absorbed",
+          "locator": "Copper, polished",
+          "original": "0.18"
         }
-      }
+      },
+      "solarAbsorptance": 0.18
     },
     {
       "id": "aluminium",
@@ -618,8 +648,14 @@
           "source": "etb",
           "locator": "Surface Emissivity Coefficients, 'Aluminum Commercial sheet', ~300 K — FLIR 'Aluminum as received, sheet 100 °C T 0.09' agrees.",
           "original": "0.09"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Aluminum, polished",
+          "original": "0.09"
         }
-      }
+      },
+      "solarAbsorptance": 0.09
     },
     {
       "id": "al-6061-t6",
@@ -770,8 +806,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Stainless steel | type 18-8, buffed | 20 °C | T — 18-8 is the 304 family. Design1st 'Stainless Steel Machined 0.14' is similar; ETB lists 'Stainless Steel, polished 0.075'.",
           "original": "0.16"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Stainless steel, mirror-finish (stand-in for technical surface)",
+          "original": "0.41"
         }
-      }
+      },
+      "solarAbsorptance": 0.41
     },
     {
       "id": "stainless-316",
@@ -808,8 +850,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Stainless steel | type 18-8, buffed | 20 °C | T — No 316 row; the austenitic 18-8 row is used.",
           "original": "0.16"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Stainless steel, mirror-finish (stand-in for technical surface)",
+          "original": "0.41"
         }
-      }
+      },
+      "solarAbsorptance": 0.41
     },
     {
       "id": "grey-cast-iron",
@@ -1614,8 +1662,20 @@
           "source": "etb",
           "locator": "Surface Emissivity Coefficients, 'Glass smooth', ~300 K — Generic glass row. Midpoint of the range.",
           "original": "0.92 - 0.94"
+        },
+        "solarAbsorptance": {
+          "source": "lbnl-igdb-tables",
+          "locator": "Clear float 4 mm: α = 1 − T_sol − R_sol = 1 − 0.828 − 0.076 (rows seen in a search excerpt only; consistent with Fresnel/Bouguer, K ≈ 25 1/m, docs/research/Task_17, 3.4)",
+          "original": "T_sol 0.828, R_sol 0.076"
+        },
+        "solarTransmittance": {
+          "source": "lbnl-igdb-tables",
+          "locator": "Clear float 4 mm, T_sol (search excerpt; Çengel Table A-19 gives 0.79 for 3.2 mm float glass)",
+          "original": "0.828"
         }
-      }
+      },
+      "solarAbsorptance": 0.09,
+      "solarTransmittance": 0.83
     },
     {
       "id": "borosilicate-borofloat33",
@@ -1728,8 +1788,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Concrete | (no specification) | 20 °C | T — ETB lists 'Concrete 0.85' and 'Concrete, rough 0.94'.",
           "original": "0.92"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Concrete",
+          "original": "0.60"
         }
-      }
+      },
+      "solarAbsorptance": 0.6
     },
     {
       "id": "aerated-concrete",
@@ -1804,8 +1870,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Brick | red, common | 20 °C | T — ETB 'Brick, red rough 0.93' agrees.",
           "original": "0.93"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Brick, red (Purdue)",
+          "original": "0.63"
         }
-      }
+      },
+      "solarAbsorptance": 0.63
     },
     {
       "id": "gypsum-plasterboard",
@@ -2169,8 +2241,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Wood | planed | 20 °C | T — Generic planed-wood row. Midpoint of the range. ThermoWorks lists 'Wood: spruce, polished, dry 0.86'.",
           "original": "0.8-0.9"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Wood",
+          "original": "0.59"
         }
-      }
+      },
+      "solarAbsorptance": 0.59
     },
     {
       "id": "hardwood-oak",
@@ -2207,8 +2285,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Wood | planed oak | 20 °C | T — ETB lists 'Oak, planed 0.89'.",
           "original": "0.90"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Wood",
+          "original": "0.59"
         }
-      }
+      },
+      "solarAbsorptance": 0.59
     },
     {
       "id": "plywood",
@@ -2245,8 +2329,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Wood | plywood, untreated | 20 °C | SW — SW band (2-5 um), not total.",
           "original": "0.83"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Wood",
+          "original": "0.59"
         }
-      }
+      },
+      "solarAbsorptance": 0.59
     },
     {
       "id": "granite",
@@ -2283,8 +2373,14 @@
           "source": "etb",
           "locator": "Surface Emissivity Coefficients, 'Granite, natural surface', ~300 K — FLIR gives 'Granite rough 21 °C LLW 0.879'.",
           "original": "0.96"
+        },
+        "solarAbsorptance": {
+          "source": "iesve-table14",
+          "locator": "Granite (red)",
+          "original": "0.55"
         }
-      }
+      },
+      "solarAbsorptance": 0.55
     },
     {
       "id": "sandstone",
@@ -2359,8 +2455,14 @@
           "source": "flir-t810442",
           "locator": "Table 10.1, Sand | (no specification) | 20 °C | T — ETB 'Sand 0.9' agrees. FLIR also lists a 'Sand T 0.60' row with no temperature.",
           "original": "0.90"
+        },
+        "solarAbsorptance": {
+          "source": "cengel-a19",
+          "locator": "Table A-19, Sand (dry, light)",
+          "original": "0.52"
         }
-      }
+      },
+      "solarAbsorptance": 0.52
     },
     {
       "id": "ice",
@@ -2397,8 +2499,14 @@
           "source": "etb",
           "locator": "Surface Emissivity Coefficients, 'Ice smooth', ~300 K — FLIR gives 'Water ice, smooth -10 °C T 0.96'.",
           "original": "0.966"
+        },
+        "solarAbsorptance": {
+          "source": "etb-solar-absorbed",
+          "locator": "Ice (granular)",
+          "original": "0.33"
         }
-      }
+      },
+      "solarAbsorptance": 0.33
     },
     {
       "id": "pvc-u",

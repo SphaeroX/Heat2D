@@ -530,6 +530,8 @@ export class CpuRuntime implements Runtime {
       radiation: f?.radiation
         ? { ...f.radiation, active: !!f.radiation.patches || !!f.radiation.exterior, computing: false }
         : null,
+      sun: f?.sun ?? null,
+      thermostats: f?.thermostats ?? [],
     });
   }
 

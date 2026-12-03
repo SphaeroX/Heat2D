@@ -27,6 +27,8 @@ export type PatchKind = "surface" | "environment" | "reflective";
 
 export interface RadPatch extends PatchGeom {
   kind: PatchKind;
+  /** Materialschlüssel der undurchsichtigen (festen) Seite; "" bei Randstücken (Task_17: solare Werte) */
+  material: string;
   /** Emissionsgrad (Umgebung 1, reflektierend 0) */
   eps: number;
   /** feste Temperatur der Umgebungsstücke, K (sonst NaN) */
@@ -140,6 +142,37 @@ function envTemperature(doc: SceneDocument, b: RadiationBoundary): number {
   return b.type === "environment" ? (b.temperature ?? doc.initialTemperature) : Number.NaN;
 }
 
+export interface MaterialSample {
+  /** Material (null außerhalb des Gebiets: undurchsichtig, ohne Besitzer) */
+  m: Material | null;
+  key: string;
+  /** Index der obersten Form, −1 Hintergrund, −2 außerhalb */
+  owner: number;
+}
+
+/**
+ * Material und oberste Form an (x, y) aus den analytischen Konturen (Ellipsen als dasselbe Polygon wie die
+ * Flächenstücke, Stücklänge `patchLength`).
+ */
+export function sceneSampler(
+  doc: SceneDocument,
+  patchLength: number,
+): (x: number, y: number) => MaterialSample {
+  const W = doc.domain.width;
+  const H = doc.domain.height;
+  const outlines = doc.shapes.map((s) => outline(s, patchLength));
+  const bg = doc.materials[doc.background.material] as Material;
+  return (x, y) => {
+    if (x < 0 || y < 0 || x > W || y > H) return { m: null, key: "", owner: -2 };
+    for (let s = outlines.length - 1; s >= 0; s--) {
+      const o = outlines[s] as Outline;
+      if (inPolygon(o.pts, x, y))
+        return { m: doc.materials[o.shape.material] ?? null, key: o.shape.material, owner: s };
+    }
+    return { m: bg, key: doc.background.material, owner: -1 };
+  };
+}
+
 /** Flächenstücke und Außenflächen der Szene (ohne Sichtfaktoren). */
 export function buildPatches(
   doc: SceneDocument,
@@ -156,17 +189,7 @@ export function buildPatches(
   const delta = 0.25 * hmin;
   const lp = opts.patchLength;
   const outlines = doc.shapes.map((s) => outline(s, lp));
-  const bg = doc.materials[doc.background.material] as Material;
-  /** Material und oberste Form an (x, y); außerhalb des Gebiets: null (undurchsichtig, ohne Besitzer) */
-  const at = (x: number, y: number): { m: Material | null; key: string; owner: number } => {
-    if (x < 0 || y < 0 || x > W || y > H) return { m: null, key: "", owner: -2 };
-    for (let s = outlines.length - 1; s >= 0; s--) {
-      const o = outlines[s] as Outline;
-      if (inPolygon(o.pts, x, y))
-        return { m: doc.materials[o.shape.material] ?? null, key: o.shape.material, owner: s };
-    }
-    return { m: bg, key: doc.background.material, owner: -1 };
-  };
+  const at = sceneSampler(doc, lp);
   const emissivity = (r: { m: Material | null; key: string }) => materialEmissivity(r.key, r.m as Material);
   const clear = (m: Material | null) => m !== null && m.phase === "fluid";
   const cellOf = (x: number, y: number) => {
@@ -228,6 +251,7 @@ export function buildPatches(
           length: Math.hypot(px1 - px0, py1 - py0),
           side: null,
           kind: "surface",
+          material: solid.key,
           eps: emissivity(solid),
           tFixed: Number.NaN,
           cells: w.cells,
@@ -290,6 +314,7 @@ export function buildPatches(
           kind: b.type === "environment" ? "environment" : "reflective",
           eps: b.type === "environment" ? 1 : 0,
           tFixed: tSur,
+          material: "",
           cells: empty,
           weights: none,
         });

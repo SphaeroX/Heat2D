@@ -22,9 +22,10 @@ export interface ConvectionGpuParams {
   cf: number;
 }
 
-type Pipe = "force" | "faceflux" | "advect";
+type Pipe = "force_buoy" | "force" | "faceflux" | "advect";
 const USES: Record<Pipe, number[]> = {
-  force: [0, 1, 2, 3, 4, 5, 6],
+  force_buoy: [2, 3, 5],
+  force: [0, 1, 2, 3, 4, 6],
   faceflux: [0, 1, 2, 3, 7],
   advect: [7, 8, 9, 10, 11, 12, 13],
 };
@@ -37,6 +38,7 @@ export class GpuConvection {
   /** groups[pipe][parität] (Gruppe 0) */
   private readonly groups: Record<Pipe, [GPUBindGroup, GPUBindGroup]>;
   private readonly prmGroups: {
+    force_buoy: GPUBindGroup;
     force: GPUBindGroup;
     faceflux: GPUBindGroup;
     advect: [GPUBindGroup, GPUBindGroup];
@@ -116,6 +118,7 @@ export class GpuConvection {
         ],
       });
     this.prmGroups = {
+      force_buoy: g1("force_buoy", this.prm[0], false),
       force: g1("force", this.prm[0], false),
       faceflux: g1("faceflux", this.prm[0], false),
       advect: [g1("advect", this.prm[0], true), g1("advect", this.prm[1], true)],
@@ -201,12 +204,22 @@ export class GpuConvection {
       const c = this.heat.currentIndex;
       const p1 = encoder.beginComputePass({ label: "conv-flow" });
       this.flow.encodeRebuildIfPending(p1);
-      this.flow.encodeSubstep(p1, (pass) => {
-        pass.setPipeline(this.pipes.force);
-        pass.setBindGroup(0, this.groups.force[c]);
-        pass.setBindGroup(1, this.prmGroups.force);
-        pass.dispatchWorkgroups(gx2, gy2);
-      });
+      this.flow.encodeSubstep(
+        p1,
+        (pass) => {
+          if (!this.hasFans) return;
+          pass.setPipeline(this.pipes.force);
+          pass.setBindGroup(0, this.groups.force[c]);
+          pass.setBindGroup(1, this.prmGroups.force);
+          pass.dispatchWorkgroups(gx2, gy2);
+        },
+        (pass) => {
+          pass.setPipeline(this.pipes.force_buoy);
+          pass.setBindGroup(0, this.groups.force_buoy[c]);
+          pass.setBindGroup(1, this.prmGroups.force_buoy);
+          pass.dispatchWorkgroups(gx2, gy2);
+        },
+      );
       p1.end();
       encoder.copyBufferToBuffer(clock, 0, tau, 0, 4);
       const p2 = encoder.beginComputePass({ label: "conv-heat" });

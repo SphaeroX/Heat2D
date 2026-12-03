@@ -126,8 +126,9 @@ export function traceRay(
       const s = (wx * dy - wy * dx) / den;
       // abgewandte Seiten zählen nur, wenn keine zugewandte am selben Ort liegt (deckungsgleiche Vorder- und
       // Rückseiten dünner Körper)
-      const t = (wx * ey - wy * ex) / den + (dx * p.nx + dy * p.ny < 0 ? 0 : backPenalty);
-      if (t > 0 && s >= 0 && s <= 1 && t < bestT) {
+      const t0 = (wx * ey - wy * ex) / den;
+      const t = t0 + (dx * p.nx + dy * p.ny < 0 ? 0 : backPenalty);
+      if (t0 > 0 && s >= 0 && s <= 1 && t < bestT) {
         bestT = t;
         best = q;
       }

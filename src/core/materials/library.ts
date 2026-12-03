@@ -2,7 +2,7 @@
 // `materials.json`. Die Bibliothek füllt nur `scene.materials` (Szenendateien bleiben selbstständig);
 // Quellen gehören in die Bibliothek, nicht ins Szenenformat. Liste mit Quellen: docs/materials.md.
 
-import { DEFAULT_EMISSIVITY, type Material } from "../scene/types";
+import { DEFAULT_EMISSIVITY, DEFAULT_SOLAR_ABSORPTANCE, type Material } from "../scene/types";
 import libraryJson from "./materials.json";
 
 export const LIBRARY_FORMAT = "heat2d-material-library";
@@ -55,12 +55,24 @@ export interface LibraryMaterial {
   beta?: number;
   /** Gesamt-Emissionsgrad (für die Strahlung ab Task_16), null = unbekannt */
   emissivity: number | null;
+  /** solarer Absorptions- bzw. Transmissionsgrad (Task_17, optional, nur Festkörper) */
+  solarAbsorptance?: number;
+  solarTransmittance?: number;
   /** Kennfarbe für die Liste (Datenwert, keine UI-Farbe) */
   color: string;
   /** Gültigkeitsbereich (Temperatur, Zustand, Feuchte) */
   validity: string;
   note: string;
-  refs: { k: ValueRef; rho: ValueRef; cp: ValueRef; emissivity?: ValueRef; mu?: ValueRef; beta?: ValueRef };
+  refs: {
+    k: ValueRef;
+    rho: ValueRef;
+    cp: ValueRef;
+    emissivity?: ValueRef;
+    mu?: ValueRef;
+    beta?: ValueRef;
+    solarAbsorptance?: ValueRef;
+    solarTransmittance?: ValueRef;
+  };
 }
 
 export interface MaterialLibrary {
@@ -165,6 +177,17 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
       if (phase !== "fluid") fail(`${p}.beta`, "Ausdehnungskoeffizient nur für Fluide");
       refs.beta = ref("beta");
     }
+    const solar: { solarAbsorptance?: number; solarTransmittance?: number } = {};
+    for (const key of ["solarAbsorptance", "solarTransmittance"] as const) {
+      if (x[key] === undefined) continue;
+      const v = x[key];
+      if (typeof v !== "number" || !(v >= 0 && v <= 1)) fail(`${p}.${key}`, "muss zwischen 0 und 1 liegen");
+      if (phase !== "solid") fail(`${p}.${key}`, "solare Werte nur für Festkörper");
+      solar[key] = v as number;
+      refs[key] = ref(key);
+    }
+    if ((solar.solarAbsorptance ?? 0) + (solar.solarTransmittance ?? 0) > 1 + 1e-12)
+      fail(p, "α_s + τ_s muss ≤ 1 sein");
     const entry: LibraryMaterial = {
       id,
       name: { de: str(name, "de", `${p}.name`), en: str(name, "en", `${p}.name`) },
@@ -181,6 +204,7 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
     };
     if (mu !== undefined) entry.mu = mu;
     if (beta !== undefined) entry.beta = beta;
+    Object.assign(entry, solar);
     return entry;
   });
   return { version: LIBRARY_VERSION, categories: CATEGORIES, sources, materials };
@@ -229,6 +253,19 @@ export function matchLibrary(key: string, m: Material, lib = LIBRARY): LibraryMa
 export function materialEmissivity(key: string, m: Material): number {
   if (m.phase === "fluid") return 0;
   return m.emissivity ?? matchLibrary(key, m)?.emissivity ?? DEFAULT_EMISSIVITY;
+}
+
+/**
+ * Solare Stoffwerte eines Szenenmaterials (Task_17): eigener Wert, sonst unverändertes Bibliotheksmaterial,
+ * sonst α_s = 0,6 und τ_s = 0. Fluide sind durchsichtig (α_s = 0, τ_s = 1).
+ */
+export function materialSolar(key: string, m: Material): { absorptance: number; transmittance: number } {
+  if (m.phase === "fluid") return { absorptance: 0, transmittance: 1 };
+  const lib = matchLibrary(key, m);
+  return {
+    absorptance: m.solarAbsorptance ?? lib?.solarAbsorptance ?? DEFAULT_SOLAR_ABSORPTANCE,
+    transmittance: m.solarTransmittance ?? lib?.solarTransmittance ?? 0,
+  };
 }
 
 /** Prandtl-Zahl Pr = μ c_p / k (undefined ohne μ). */

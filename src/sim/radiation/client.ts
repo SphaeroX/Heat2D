@@ -1,10 +1,15 @@
-// Zugang zum Sichtfaktor-Worker (Task_16): immer nur der neueste Auftrag zählt (beim Ziehen entstehen viele
+// Zugang zum Strahlungs-Worker (Task_16/17): immer nur der neueste Auftrag zählt (beim Ziehen entstehen viele
 // Zwischenstände); ohne Worker-Unterstützung wird synchron gerechnet.
 
 import type { SceneDocument } from "../../core/scene/types";
 import type { AccuracyMode } from "../modes";
-import { buildRadiationModel, RADIATION_MODES, type RadiationModel } from "./model";
-import type { RadiationRequest, RadiationResponse } from "./worker";
+import { RADIATION_MODES } from "./model";
+import {
+  handleRadiationRequest,
+  type RadiationCache,
+  type RadiationRequest,
+  type RadiationResponse,
+} from "./protocol";
 
 /** Schlüssel der strahlungsrelevanten Teile einer Szene (Geometrie, Materialien, Ränder, Gitter, Modus). */
 export function radiationKey(doc: SceneDocument, mode: AccuracyMode): string {
@@ -25,13 +30,11 @@ export class RadiationClient {
   private worker: Worker | null = null;
   private nextId = 1;
   private inflight: number | null = null;
-  private queued: { doc: SceneDocument; mode: AccuracyMode; key: string } | null = null;
-  private readonly keys = new Map<number, string>();
+  private queued: Omit<RadiationRequest, "id"> | null = null;
+  private readonly cache: RadiationCache = { key: "", model: null };
   private destroyed = false;
 
-  constructor(
-    private readonly onModel: (model: RadiationModel | null, key: string, ms: number, error?: string) => void,
-  ) {
+  constructor(private readonly onResponse: (r: RadiationResponse) => void) {
     try {
       this.worker = new Worker(new URL("./worker.ts", import.meta.url), {
         type: "module",
@@ -43,40 +46,38 @@ export class RadiationClient {
     }
   }
 
-  /** Neues Modell anfordern; ein laufender Auftrag läuft zu Ende, danach nur der neueste wartende. */
-  request(doc: SceneDocument, mode: AccuracyMode, key: string): void {
+  /** Modell (bei neuem Schlüssel) und Sonnen-Deposition für `sunBeta` anfordern. */
+  request(doc: SceneDocument, mode: AccuracyMode, key: string, sunBeta: number | null): void {
     if (this.destroyed) return;
-    if (this.inflight !== null) {
-      this.queued = { doc, mode, key };
-      return;
-    }
     const cfg = RADIATION_MODES[mode];
-    if (!this.worker) {
-      const t0 = performance.now();
-      try {
-        const m = buildRadiationModel(doc, cfg);
-        this.onModel(m, key, performance.now() - t0);
-      } catch (e) {
-        this.onModel(null, key, performance.now() - t0, (e as Error).message);
-      }
+    this.send({ key, doc, patchCells: cfg.patchCells, rays: cfg.rays, sunBeta });
+  }
+
+  private send(req: Omit<RadiationRequest, "id">): void {
+    if (this.inflight !== null) {
+      this.queued = req;
       return;
     }
     const id = this.nextId++;
+    if (!this.worker) {
+      this.onResponse(handleRadiationRequest(this.cache, { ...req, id }));
+      return;
+    }
     this.inflight = id;
-    this.keys.set(id, key);
-    const msg: RadiationRequest = { id, doc, patchCells: cfg.patchCells, rays: cfg.rays };
-    this.worker.postMessage(msg);
+    this.worker.postMessage({ ...req, id } satisfies RadiationRequest);
+  }
+
+  get busy(): boolean {
+    return this.inflight !== null;
   }
 
   private receive(r: RadiationResponse): void {
     if (this.destroyed) return;
-    const key = this.keys.get(r.id) ?? "";
-    this.keys.delete(r.id);
     if (this.inflight === r.id) this.inflight = null;
-    this.onModel(r.model, key, r.ms, r.error);
+    this.onResponse(r);
     const q = this.queued;
     this.queued = null;
-    if (q) this.request(q.doc, q.mode, q.key);
+    if (q) this.send(q);
   }
 
   destroy(): void {

@@ -28,6 +28,7 @@ import type { MessageKey } from "../i18n/de";
 import { formatInteger, formatNumber, formatQuantity } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
 import Icon from "./Icon.svelte";
+import NumberInput from "./NumberInput.svelte";
 import Select from "./Select.svelte";
 import UnitInput from "./UnitInput.svelte";
 
@@ -114,7 +115,12 @@ const libSel = $derived(sel.kind === "lib" ? libraryMaterial(sel.id) : undefined
 const ownSel = $derived(sel.kind === "own" ? doc.materials[sel.key] : undefined);
 const editing = $derived(sel.kind === "new" || sel.kind === "own");
 const draftValid = $derived(
-  !!draft && draft.name.trim().length > 0 && draft.k > 0 && draft.rho > 0 && draft.cp > 0,
+  !!draft &&
+    draft.name.trim().length > 0 &&
+    draft.k > 0 &&
+    draft.rho > 0 &&
+    draft.cp > 0 &&
+    (draft.solarAbsorptance ?? 0) + (draft.solarTransmittance ?? 0) <= 1,
 );
 const canAssign = $derived((sel.kind === "lib" && !!libSel) || (sel.kind === "own" && !!ownSel));
 
@@ -162,6 +168,8 @@ function startCopy(m: LibraryMaterial) {
     cp: m.cp,
     phase: m.phase,
     ...(m.emissivity !== null && m.phase === "solid" ? { emissivity: m.emissivity } : {}),
+    ...(m.solarAbsorptance !== undefined ? { solarAbsorptance: m.solarAbsorptance } : {}),
+    ...(m.solarTransmittance !== undefined ? { solarTransmittance: m.solarTransmittance } : {}),
   };
   sel = { kind: "new" };
 }
@@ -316,6 +324,12 @@ function onKey(e: KeyboardEvent) {
                     onchange={(e) => setDraftEps((e.currentTarget as HTMLInputElement).value)}
                   />
                 </div>
+              </div>
+              <div class="field-row"><span class="label">α<sub>s</sub></span>
+                <NumberInput value={draft.solarAbsorptance} {locale} min={0} max={1} placeholder="0,60" label={t("library.solarAbsorptance")} testid="own-alpha" onCommit={(v) => draft && (draft.solarAbsorptance = v)} onClear={() => draft && delete draft.solarAbsorptance} />
+              </div>
+              <div class="field-row"><span class="label">τ<sub>s</sub></span>
+                <NumberInput value={draft.solarTransmittance} {locale} min={0} max={1} placeholder="0" label={t("library.solarTransmittance")} testid="own-tau" onCommit={(v) => draft && (draft.solarTransmittance = v)} onClear={() => draft && delete draft.solarTransmittance} />
               </div>
             {/if}
             <div class="field-row"><span class="label">{t("library.phase")}</span>

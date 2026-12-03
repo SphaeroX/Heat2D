@@ -2,111 +2,111 @@
 
 > Wann lesen: bevor du Stoffwerte änderst oder ergänzt. **Generiert** aus `src/core/materials/materials.json` – nicht von Hand bearbeiten; aktualisieren mit `HEAT2D_WRITE_DOCS=1 npx vitest run tests/unit/core/materials/materials-doc.test.ts`.
 
-69 Stoffe in 9 Kategorien, 87 Quellen. Konstante Stoffwerte (keine Temperaturabhängigkeit in v1) in SI: λ in W/(m·K), ρ in kg/m³, c_p in J/(kg·K), μ (dynamische Viskosität, nur Fluide, für die Strömung ab Task_13) in Pa·s, β (Wärmeausdehnungskoeffizient, nur Fluide, für den Auftrieb ab Task_14) in 1/K. Jeder Wert trägt eine Quelle mit Fundstelle (Spalte „Quellen“ verweist auf die nummerierte Liste unten; Fundstelle und Originalangabe stehen in der JSON-Datei). Emissionsgrade sind nur angegeben, wo eine Quelle sie nennt (für die Strahlung ab Task_16).
+69 Stoffe in 9 Kategorien, 91 Quellen. Konstante Stoffwerte (keine Temperaturabhängigkeit in v1) in SI: λ in W/(m·K), ρ in kg/m³, c_p in J/(kg·K), μ (dynamische Viskosität, nur Fluide, für die Strömung ab Task_13) in Pa·s, β (Wärmeausdehnungskoeffizient, nur Fluide, für den Auftrieb ab Task_14) in 1/K. Jeder Wert trägt eine Quelle mit Fundstelle (Spalte „Quellen“ verweist auf die nummerierte Liste unten; Fundstelle und Originalangabe stehen in der JSON-Datei). Emissionsgrade sind nur angegeben, wo eine Quelle sie nennt (für die Strahlung ab Task_16).
 
 Regeln: nur Einzelwerte mit Quellenangabe, keine Normtabellen kopieren (DIN EN ISO 10456 u. a. sind kostenpflichtig); Herstellerdatenblätter und offene Datenbanken (NIST WebBook, Ioffe, EnergyPlus/ASHRAE, USDA Wood Handbook) bevorzugt, Engineering ToolBox nur als letzte Wahl. Werte gelten für den Gültigkeitsbereich der Spalte „Gültig für“ (Originaltext der Quelle, englisch).
 
 ## Metalle
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `copper` | Kupfer (rein, Cu-OFE) | 394 | 8940 | 394 | 0,07 | 20 °C, Cu ≥ 99.99 % (oxygen-free electronic) | [10] [85] |
-| `aluminium` | Aluminium (rein) | 237 | 2700 | 897 | 0,09 | high-purity element, ~300 K | [80] [68] [84] |
-| `al-6061-t6` | Aluminiumlegierung 6061-T6 (AlMg1SiCu) | 167 | 2700 | 896 | 0,09 | ~25 °C (77 °F), T6/T651 temper | [6] [84] |
-| `al-5083` | Aluminiumlegierung 5083 (AlMg4,5Mn0,7), H112 | 117 | 2660 | 900 | 0,09 | room temperature (not explicitly stated for k and cp), H112 temper | [5] [84] |
-| `iron` | Eisen (rein) | 80,4 | 7870 | 449 | 0,24 | high-purity element, ~300 K | [80] [70] [85] |
-| `stainless-304` | Edelstahl AISI 304 (1.4301) | 16,2 | 8000 | 500 | 0,16 | mean over 0–100 °C | [4] [85] |
-| `stainless-316` | Edelstahl AISI 316 (1.4401) | 15 | 8000 | 500 | 0,16 | 20 °C | [77] [85] |
-| `grey-cast-iron` | Grauguss EN-GJL-250 | 48,5 | 7200 | 460 | 0,44 | k: upper end of 100–500 °C range (≈100 °C); cp: mean 20–200 °C; foundry works standard based on DIN EN 1561 | [53] [84] |
-| `brass-cuzn37` | Messing CuZn37 (CW508L) | 120 | 8440 | 377 | 0,22 | 20 °C | [21] [85] |
-| `bronze-cusn8` | Zinnbronze CuSn8 (CW453K) | 67 | 8800 | 377 | 0,06 | 20 °C (cp explicitly; k and rho room temperature) | [11] [85] |
-| `titanium-grade-2` | Titan Grade 2 (Reintitan, geglüht) | 16,4 | 4510 | 523 | 0,19 | room temperature (not explicitly stated), annealed | [8] [84] |
-| `ti-6al-4v` | Titanlegierung Ti-6Al-4V (Grade 5, geglüht) | 6,7 | 4430 | 526 | 0,19 | room temperature (not explicitly stated), annealed | [9] [84] |
-| `inconel-718` | Nickelbasislegierung Inconel 718 | 11,4 | 8190 | 435 | 0,1 | room temperature (not explicitly stated) | [7] [86] |
-| `silver` | Silber | 429 | 10500 | 235 | 0,025 | high-purity element, ~300 K | [80] [67] [84] |
-| `gold` | Gold | 318 | 19300 | 129 | 0,03 | high-purity element, ~300 K | [80] [69] [86] |
-| `lead` | Blei | 35,3 | 11300 | 130 | 0,28 | high-purity element, ~300 K | [80] [71] [85] |
-| `zinc` | Zink | 116 | 7134 | 388 | 0,25 | high-purity element, ~300 K | [80] [72] [84] |
-| `mg-az31b` | Magnesiumlegierung AZ31B | 96 | 1770 | 1010 | 0,07 | room temperature; k and rho for H24 temper, cp measured at 20 °C on as-received AZ31 sheet | [75] [54] [85] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `copper` | Kupfer (rein, Cu-OFE) | 394 | 8940 | 394 | 0,07 | 0,18 | – | 20 °C, Cu ≥ 99.99 % (oxygen-free electronic) | [10] [85] [89] |
+| `aluminium` | Aluminium (rein) | 237 | 2700 | 897 | 0,09 | 0,09 | – | high-purity element, ~300 K | [80] [68] [84] [88] |
+| `al-6061-t6` | Aluminiumlegierung 6061-T6 (AlMg1SiCu) | 167 | 2700 | 896 | 0,09 | – | – | ~25 °C (77 °F), T6/T651 temper | [6] [84] |
+| `al-5083` | Aluminiumlegierung 5083 (AlMg4,5Mn0,7), H112 | 117 | 2660 | 900 | 0,09 | – | – | room temperature (not explicitly stated for k and cp), H112 temper | [5] [84] |
+| `iron` | Eisen (rein) | 80,4 | 7870 | 449 | 0,24 | – | – | high-purity element, ~300 K | [80] [70] [85] |
+| `stainless-304` | Edelstahl AISI 304 (1.4301) | 16,2 | 8000 | 500 | 0,16 | 0,41 | – | mean over 0–100 °C | [4] [85] [88] |
+| `stainless-316` | Edelstahl AISI 316 (1.4401) | 15 | 8000 | 500 | 0,16 | 0,41 | – | 20 °C | [77] [85] [88] |
+| `grey-cast-iron` | Grauguss EN-GJL-250 | 48,5 | 7200 | 460 | 0,44 | – | – | k: upper end of 100–500 °C range (≈100 °C); cp: mean 20–200 °C; foundry works standard based on DIN EN 1561 | [53] [84] |
+| `brass-cuzn37` | Messing CuZn37 (CW508L) | 120 | 8440 | 377 | 0,22 | – | – | 20 °C | [21] [85] |
+| `bronze-cusn8` | Zinnbronze CuSn8 (CW453K) | 67 | 8800 | 377 | 0,06 | – | – | 20 °C (cp explicitly; k and rho room temperature) | [11] [85] |
+| `titanium-grade-2` | Titan Grade 2 (Reintitan, geglüht) | 16,4 | 4510 | 523 | 0,19 | – | – | room temperature (not explicitly stated), annealed | [8] [84] |
+| `ti-6al-4v` | Titanlegierung Ti-6Al-4V (Grade 5, geglüht) | 6,7 | 4430 | 526 | 0,19 | – | – | room temperature (not explicitly stated), annealed | [9] [84] |
+| `inconel-718` | Nickelbasislegierung Inconel 718 | 11,4 | 8190 | 435 | 0,1 | – | – | room temperature (not explicitly stated) | [7] [86] |
+| `silver` | Silber | 429 | 10500 | 235 | 0,025 | – | – | high-purity element, ~300 K | [80] [67] [84] |
+| `gold` | Gold | 318 | 19300 | 129 | 0,03 | – | – | high-purity element, ~300 K | [80] [69] [86] |
+| `lead` | Blei | 35,3 | 11300 | 130 | 0,28 | – | – | high-purity element, ~300 K | [80] [71] [85] |
+| `zinc` | Zink | 116 | 7134 | 388 | 0,25 | – | – | high-purity element, ~300 K | [80] [72] [84] |
+| `mg-az31b` | Magnesiumlegierung AZ31B | 96 | 1770 | 1010 | 0,07 | – | – | room temperature; k and rho for H24 temper, cp measured at 20 °C on as-received AZ31 sheet | [75] [54] [85] |
 
 ## Elektronik und Halbleiter
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `silicon` | Silizium (einkristallin) | 130 | 2329 | 700 | – | 300 K | [47] [46] |
-| `gallium-arsenide` | Galliumarsenid | 55 | 5320 | 330 | – | 300 K | [45] [44] |
-| `silicon-carbide-4h` | Siliziumkarbid (4H-SiC, einkristallin) | 370 | 3211 | 690 | 0,895 | 300 K | [49] [48] [84] |
-| `diamond-cvd` | Diamant (CVD, polykristallin) | 2000 | 3520 | 520 | – | 300 K | [23] [43] |
-| `fr4` | FR-4 Leiterplattenlaminat | 0,4 | 1850 | 977 | 0,91 | ~20-25 °C | [50] [1] [57] [85] |
-| `solder-sac305` | Lötzinn SAC305 (Sn96,5Ag3,0Cu0,5) | 61 | 7370 | 232 | 0,04 | room temperature (not stated explicitly) | [41] [2] [84] |
-| `thermal-grease` | Wärmeleitpaste (Parker Chomerics T670) | 3 | 2600 | 1000 | – | room temperature (typical values, temperature not stated) | [14] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `silicon` | Silizium (einkristallin) | 130 | 2329 | 700 | – | – | – | 300 K | [47] [46] |
+| `gallium-arsenide` | Galliumarsenid | 55 | 5320 | 330 | – | – | – | 300 K | [45] [44] |
+| `silicon-carbide-4h` | Siliziumkarbid (4H-SiC, einkristallin) | 370 | 3211 | 690 | 0,895 | – | – | 300 K | [49] [48] [84] |
+| `diamond-cvd` | Diamant (CVD, polykristallin) | 2000 | 3520 | 520 | – | – | – | 300 K | [23] [43] |
+| `fr4` | FR-4 Leiterplattenlaminat | 0,4 | 1850 | 977 | 0,91 | – | – | ~20-25 °C | [50] [1] [57] [85] |
+| `solder-sac305` | Lötzinn SAC305 (Sn96,5Ag3,0Cu0,5) | 61 | 7370 | 232 | 0,04 | – | – | room temperature (not stated explicitly) | [41] [2] [84] |
+| `thermal-grease` | Wärmeleitpaste (Parker Chomerics T670) | 3 | 2600 | 1000 | – | – | – | room temperature (typical values, temperature not stated) | [14] |
 
 ## Gläser und Keramik
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `alumina-96` | Aluminiumoxid 96 % (Al2O3) | 24,7 | 3720 | 880 | 0,8 | 20 °C (k); cp at 100 °C | [16] [84] |
-| `aluminium-nitride` | Aluminiumnitrid (AlN) | 170 | 3340 | 720 | – | 20 °C / RT | [13] |
-| `zirconia-ytzp` | Zirkonoxid (Y-TZP, gesintert) | 2,2 | 6020 | 400 | – | 20 °C (k, rho); cp at 100 °C | [17] |
-| `soda-lime-glass` | Kalk-Natron-Floatglas | 0,937 | 2500 | 880 | 0,93 | 75 °F (~24 °C) | [59] [84] |
-| `borosilicate-borofloat33` | Borosilikatglas (SCHOTT BOROFLOAT 33) | 1,2 | 2230 | 830 | 0,92 | rho at 25 °C; k at 90 °C; cp mean 20-100 °C | [73] [84] |
-| `fused-silica` | Quarzglas (Heraeus HERASIL 102) | 1,38 | 2200 | 772 | 0,93 | 20 °C (k); cp mean 0-100 °C | [39] [84] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `alumina-96` | Aluminiumoxid 96 % (Al2O3) | 24,7 | 3720 | 880 | 0,8 | – | – | 20 °C (k); cp at 100 °C | [16] [84] |
+| `aluminium-nitride` | Aluminiumnitrid (AlN) | 170 | 3340 | 720 | – | – | – | 20 °C / RT | [13] |
+| `zirconia-ytzp` | Zirkonoxid (Y-TZP, gesintert) | 2,2 | 6020 | 400 | – | – | – | 20 °C (k, rho); cp at 100 °C | [17] |
+| `soda-lime-glass` | Kalk-Natron-Floatglas | 0,937 | 2500 | 880 | 0,93 | 0,09 | 0,83 | 75 °F (~24 °C) | [59] [84] [91] |
+| `borosilicate-borofloat33` | Borosilikatglas (SCHOTT BOROFLOAT 33) | 1,2 | 2230 | 830 | 0,92 | – | – | rho at 25 °C; k at 90 °C; cp mean 20-100 °C | [73] [84] |
+| `fused-silica` | Quarzglas (Heraeus HERASIL 102) | 1,38 | 2200 | 772 | 0,93 | – | – | 20 °C (k); cp mean 0-100 °C | [39] [84] |
 
 ## Baustoffe
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `concrete` | Normalbeton | 2,15 | 2400 | 900 | 0,92 | room temperature, oven-dry/typical service (ASHRAE design value) | [24] [85] |
-| `aerated-concrete` | Porenbeton (Ytong PP 2-0,35) | 0,09 | 325 | 900 | 0,92 | design value at practical moisture (DIN 4108 Bemessungswert); density dry | [81] [19] [24] [85] |
-| `clay-brick` | Vollziegel (gebrannter Ton) | 0,895 | 1920 | 790 | 0,93 | room temperature, ASHRAE design value | [24] [85] |
-| `gypsum-plasterboard` | Gipskartonplatte (GKB) | 0,25 | 680 | 960 | 0,91 | 20 C, normal indoor conditions | [60] [84] |
-| `lime-cement-plaster` | Kalkzementputz / Moertel | 0,97 | 1600 | 900 | 0,91 | room temperature, ASHRAE design value | [24] [85] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `concrete` | Normalbeton | 2,15 | 2400 | 900 | 0,92 | 0,6 | – | room temperature, oven-dry/typical service (ASHRAE design value) | [24] [85] [88] |
+| `aerated-concrete` | Porenbeton (Ytong PP 2-0,35) | 0,09 | 325 | 900 | 0,92 | – | – | design value at practical moisture (DIN 4108 Bemessungswert); density dry | [81] [19] [24] [85] |
+| `clay-brick` | Vollziegel (gebrannter Ton) | 0,895 | 1920 | 790 | 0,93 | 0,63 | – | room temperature, ASHRAE design value | [24] [85] [88] |
+| `gypsum-plasterboard` | Gipskartonplatte (GKB) | 0,25 | 680 | 960 | 0,91 | – | – | 20 C, normal indoor conditions | [60] [84] |
+| `lime-cement-plaster` | Kalkzementputz / Moertel | 0,97 | 1600 | 900 | 0,91 | – | – | room temperature, ASHRAE design value | [24] [85] |
 
 ## Dämmstoffe
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `stone-wool` | Steinwolle | 0,034 | 60 | 840 | – | declared value, 10 C mean temperature, dry | [62] [61] |
-| `glass-wool` | Glaswolle | 0,032 | 29 | 1030 | – | declared value, dry, ~10 C mean temperature | [78] [52] |
-| `eps` | EPS (expandiertes Polystyrol) | 0,037 | 19 | 1270 | 0,935 | declared value, dry, 10 C mean temperature | [51] [84] |
-| `xps` | XPS (extrudiertes Polystyrol, Styrodur 3035 CS) | 0,035 | 35 | 1210 | 0,935 | declared value (90-day aged), 10 C mean, dry | [18] [24] [84] |
-| `pir` | PIR-Hartschaum | 0,02 | 32 | 920 | 0,935 | room temperature, ASHRAE 2005 design value | [24] [84] |
-| `wood-fibre-insulation` | Holzfaserdaemmung (flexibel) | 0,036 | 50 | 2100 | 0,85 | declared value, 10 C mean, conditioned 23 C / 50 % RH | [74] [85] |
-| `cork-board` | Backkork (expandierter Kork) | 0,039 | 110 | 1560 | – | typical values, room temperature | [3] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `stone-wool` | Steinwolle | 0,034 | 60 | 840 | – | – | – | declared value, 10 C mean temperature, dry | [62] [61] |
+| `glass-wool` | Glaswolle | 0,032 | 29 | 1030 | – | – | – | declared value, dry, ~10 C mean temperature | [78] [52] |
+| `eps` | EPS (expandiertes Polystyrol) | 0,037 | 19 | 1270 | 0,935 | – | – | declared value, dry, 10 C mean temperature | [51] [84] |
+| `xps` | XPS (extrudiertes Polystyrol, Styrodur 3035 CS) | 0,035 | 35 | 1210 | 0,935 | – | – | declared value (90-day aged), 10 C mean, dry | [18] [24] [84] |
+| `pir` | PIR-Hartschaum | 0,02 | 32 | 920 | 0,935 | – | – | room temperature, ASHRAE 2005 design value | [24] [84] |
+| `wood-fibre-insulation` | Holzfaserdaemmung (flexibel) | 0,036 | 50 | 2100 | 0,85 | – | – | declared value, 10 C mean, conditioned 23 C / 50 % RH | [74] [85] |
+| `cork-board` | Backkork (expandierter Kork) | 0,039 | 110 | 1560 | – | – | – | typical values, room temperature | [3] |
 
 ## Holz
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `softwood-spruce` | Nadelholz (Fichte), quer zur Faser | 0,121 | 470 | 1620 | 0,85 | 12 % moisture content, ~20-24 C, across grain (radial/tangential) | [38] [85] |
-| `hardwood-oak` | Laubholz (Eiche), quer zur Faser | 0,177 | 728 | 1620 | 0,9 | 12 % moisture content, ~20-24 C, across grain (radial/tangential) | [38] [85] |
-| `plywood` | Sperrholz | 0,12 | 540 | 1210 | 0,83 | room temperature, typical service moisture, through-thickness | [24] [85] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `softwood-spruce` | Nadelholz (Fichte), quer zur Faser | 0,121 | 470 | 1620 | 0,85 | 0,59 | – | 12 % moisture content, ~20-24 C, across grain (radial/tangential) | [38] [85] [88] |
+| `hardwood-oak` | Laubholz (Eiche), quer zur Faser | 0,177 | 728 | 1620 | 0,9 | 0,59 | – | 12 % moisture content, ~20-24 C, across grain (radial/tangential) | [38] [85] [88] |
+| `plywood` | Sperrholz | 0,12 | 540 | 1210 | 0,83 | 0,59 | – | room temperature, typical service moisture, through-thickness | [24] [85] [88] |
 
 ## Naturstoffe und Böden
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `granite` | Granit | 3,2 | 2560 | 790 | 0,96 | room temperature, ASHRAE design value | [24] [84] |
-| `sandstone` | Sandstein | 3,5 | 2240 | 790 | 0,935 | room temperature, ASHRAE design value | [24] [85] |
-| `dry-sand` | Quarzsand, trocken | 0,39 | 1829 | 711 | 0,9 | oven-dry, packed by air-pluviation, room temperature | [20] [85] |
-| `ice` | Eis (0 C) | 2,24 | 916,72 | 2096,7 | 0,966 | 0 C (273.15 K), 101325 Pa | [12] [40] [84] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `granite` | Granit | 3,2 | 2560 | 790 | 0,96 | 0,55 | – | room temperature, ASHRAE design value | [24] [84] [90] |
+| `sandstone` | Sandstein | 3,5 | 2240 | 790 | 0,935 | – | – | room temperature, ASHRAE design value | [24] [85] |
+| `dry-sand` | Quarzsand, trocken | 0,39 | 1829 | 711 | 0,9 | 0,52 | – | oven-dry, packed by air-pluviation, room temperature | [20] [85] [88] |
+| `ice` | Eis (0 C) | 2,24 | 916,72 | 2096,7 | 0,966 | 0,33 | – | 0 C (273.15 K), 101325 Pa | [12] [40] [84] [89] |
 
 ## Kunststoffe und Elastomere
 
-| ID | Name | λ | ρ | c_p | ε | Gültig für | Quellen |
-|---|---|---|---|---|---|---|---|
-| `pvc-u` | PVC-U (hart) | 0,2 | 1450 | 1098 | 0,92 | 20-23 °C | [65] [56] [84] |
-| `pe-hd` | PE-HD | 0,4 | 950 | 1900 | 0,92 | room temperature (guideline values) | [63] [84] |
-| `pp` | PP (Homopolymer) | 0,2 | 900 | 1700 | 0,97 | room temperature (guideline values) | [64] [84] |
-| `pa6` | PA 6 | 0,37 | 1140 | 1600 | 0,935 | room temperature | [26] [84] |
-| `pom` | POM (Copolymer) | 0,39 | 1410 | 1400 | 0,87 | room temperature | [25] [86] |
-| `pmma` | PMMA (Acrylglas) | 0,19 | 1190 | 1470 | 0,94 | 23 °C, 50 % r.h. (typical values) | [66] [87] |
-| `pc` | PC (Polycarbonat) | 0,25 | 1190 | 1300 | 0,935 | room temperature | [27] [84] |
-| `ptfe` | PTFE | 0,25 | 2160 | 1400 | 0,92 | 20-23 °C | [22] [84] |
-| `peek` | PEEK | 0,27 | 1310 | 1100 | 0,935 | room temperature | [28] [84] |
-| `abs` | ABS | 0,17 | 1040 | 1170 | 0,935 | room temperature | [42] [29] [84] |
-| `epoxy-cast` | Epoxidharz (Guss, ungefüllt) | 0,17 | 1150 | 1110 | 0,935 | room temperature (cp at 0 °C) | [36] [34] [37] [84] |
-| `silicone-rubber` | Silikonkautschuk | 0,25 | 1150 | 1250 | 0,95 | room temperature (k stated at 100 °C) | [79] [85] |
+| ID | Name | λ | ρ | c_p | ε | α_s | τ_s | Gültig für | Quellen |
+|---|---|---|---|---|---|---|---|---|---|
+| `pvc-u` | PVC-U (hart) | 0,2 | 1450 | 1098 | 0,92 | – | – | 20-23 °C | [65] [56] [84] |
+| `pe-hd` | PE-HD | 0,4 | 950 | 1900 | 0,92 | – | – | room temperature (guideline values) | [63] [84] |
+| `pp` | PP (Homopolymer) | 0,2 | 900 | 1700 | 0,97 | – | – | room temperature (guideline values) | [64] [84] |
+| `pa6` | PA 6 | 0,37 | 1140 | 1600 | 0,935 | – | – | room temperature | [26] [84] |
+| `pom` | POM (Copolymer) | 0,39 | 1410 | 1400 | 0,87 | – | – | room temperature | [25] [86] |
+| `pmma` | PMMA (Acrylglas) | 0,19 | 1190 | 1470 | 0,94 | – | – | 23 °C, 50 % r.h. (typical values) | [66] [87] |
+| `pc` | PC (Polycarbonat) | 0,25 | 1190 | 1300 | 0,935 | – | – | room temperature | [27] [84] |
+| `ptfe` | PTFE | 0,25 | 2160 | 1400 | 0,92 | – | – | 20-23 °C | [22] [84] |
+| `peek` | PEEK | 0,27 | 1310 | 1100 | 0,935 | – | – | room temperature | [28] [84] |
+| `abs` | ABS | 0,17 | 1040 | 1170 | 0,935 | – | – | room temperature | [42] [29] [84] |
+| `epoxy-cast` | Epoxidharz (Guss, ungefüllt) | 0,17 | 1150 | 1110 | 0,935 | – | – | room temperature (cp at 0 °C) | [36] [34] [37] [84] |
+| `silicone-rubber` | Silikonkautschuk | 0,25 | 1150 | 1250 | 0,95 | – | – | room temperature (k stated at 100 °C) | [79] [85] |
 
 ## Fluide
 
@@ -209,3 +209,7 @@ Regeln: nur Einzelwerte mit Quellenangabe, keine Normtabellen kopieren (DIN EN I
 85. FLIR Systems, Inc. (PDF hosted by RS Components): Thermography Reference documentation, Publ. No. T810442 rel. AB (2019), section 10 'Emissivity tables', Table 10.1 (spectrum column: T = total, SW 2-5 um, LW 8-14 um, LLW 6.5-20 um). <https://docs.rs-online.com/8512/A700000009060822.pdf> (abgerufen 2026-12-02; ID `flir-t810442`)
 86. Design 1st: Emmissivity Values (compiled table, 6 pages, no temperatures given). <https://www.design1st.com/Design-Resource-Library/engineering_data/ThermalEmissivityValues.pdf> (abgerufen 2026-12-02; ID `design1st`)
 87. ThermoWorks: Emissivity Table (for infrared thermometers). <https://www.thermoworks.com/emissivity-table/> (abgerufen 2026-12-02; ID `thermoworks`)
+88. McGraw-Hill Education (Çengel & Ghajar): Heat and Mass Transfer, Appendix 1, Table A-19 'Solar radiative properties of materials' (data from Sharma & Sharma, Energy 14 (1989) 805-810). <https://highered.mheducation.com/sites/dl/free/0073398187/1016975/Appendix1.pdf> (abgerufen 2026-12-02; ID `cengel-a19`)
+89. The Engineering ToolBox: Solar Radiation Absorbed by Materials. <https://www.engineeringtoolbox.com/solar-radiation-absorbed-materials-d_1568.html> (abgerufen 2026-12-02; ID `etb-solar-absorbed`)
+90. IES Virtual Environment documentation: Table 14 Solar Absorptivity. <https://help.iesve.com/ve2021/table_14_solar_absorptivity.htm> (abgerufen 2026-12-02; ID `iesve-table14`)
+91. Lawrence Berkeley National Laboratory, Windows & Daylighting: New style tables and graphs v10.4 (IGDB peer review; clear float glass 4/6/10 mm, T_sol and R_sol). <https://windows.lbl.gov/sites/default/files/2025-03/new_style_tables_and_graphsv104.pdf> (abgerufen 2026-12-02; ID `lbnl-igdb-tables`)

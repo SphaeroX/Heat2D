@@ -67,6 +67,7 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 ## Offene Fragen / Annahmen
 
 - Offen: Auswahl der Beispielszenen – Vorschlag erstellen und vom Nutzer bestätigen lassen.
+- Hinweis Task_17: „Haus in der Sonne mit geregelter Heizung“ (`src/core/scene/examples/haus-sonne.json`) ist schon im Datei-Menü (`file-example-sun`) und gehört in die Galerie.
 
 ## Notizen zu diesem Task
 

@@ -2,7 +2,7 @@
 // Inspector (docs/design.md, „Inspector-Inhalte“): Tab Objekt (Name, Geometrie in mm/°, Material,
 // thermische Rolle) und Tab Szene (Feldgröße, Auflösung, Schritte je Bild). Jede Änderung ist ein
 // Kommando (onCommand); Scrubben/Slider zeigen Zwischenstände (onPreview) ohne Historie.
-import { materialEmissivity } from "../../core/materials/library";
+import { materialEmissivity, materialSolar } from "../../core/materials/library";
 import type { Command } from "../../core/scene/commands";
 import {
   type BoundarySpec,
@@ -13,7 +13,9 @@ import {
   type Sensor,
   type Shape,
   type Side,
+  type SunSettings,
   sceneDepth,
+  type Thermostat,
 } from "../../core/scene/types";
 import type { DisplayUnits } from "../display-units";
 import { ambientChanges, BOUNDARY_TYPES, type BoundaryType, boundaryWithType } from "../editor/boundary";
@@ -31,11 +33,13 @@ import {
   radiationBoundaryWithType,
 } from "../editor/radiation";
 import { localBox } from "../editor/shape-ops";
+import { defaultSun, temperatureSensors, thermostatWithMode } from "../editor/sun-thermostat";
 import type { MessageKey } from "../i18n/de";
 import { formatInteger, formatNumber, formatQuantity } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
 import type { IconName } from "../icons";
 import Icon from "./Icon.svelte";
+import NumberInput from "./NumberInput.svelte";
 import NumSlider from "./NumSlider.svelte";
 import Select from "./Select.svelte";
 import UnitInput from "./UnitInput.svelte";
@@ -252,7 +256,7 @@ function roleValue(v: number, preview = false) {
   const r = selected.role;
   const role: Shape["role"] =
     r.kind === "heater"
-      ? { kind: "heater", power: v }
+      ? { ...r, power: v }
       : r.kind === "fixed"
         ? { kind: "fixed", temperature: v }
         : r.kind === "fan"
@@ -261,6 +265,36 @@ function roleValue(v: number, preview = false) {
   const cmd: Command = { type: "updateShape", id: selected.id, changes: { role } };
   preview ? onPreview(cmd) : onCommand(cmd);
 }
+// Thermostat einer Wärmequelle (Task_17)
+const tempSensors = $derived(temperatureSensors(doc));
+const sensorOptions = $derived(tempSensors.map((s) => ({ value: s.id, label: `${s.id} · ${s.name}` })));
+function setThermostat(th: Thermostat | null) {
+  if (selected?.role.kind !== "heater") return;
+  const { thermostat: _old, ...rest } = selected.role;
+  const role: Shape["role"] = th ? { ...rest, thermostat: th } : rest;
+  onCommand({ type: "updateShape", id: selected.id, changes: { role } });
+}
+// Sonne (Task_17)
+const D = Math.PI / 180;
+function setSun(s: SunSettings | null) {
+  onCommand({ type: "updateScene", changes: { sun: s } });
+}
+let sunStartDraft = $state<string | null>(null);
+let sunStartError = $state(false);
+function commitSunStart() {
+  const s = doc.sun;
+  if (sunStartDraft === null || !s || s.kind !== "location") return;
+  const v = sunStartDraft.trim();
+  const iso = /Z$/.test(v) ? v : `${v}Z`;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/.test(iso) || Number.isNaN(Date.parse(iso))) {
+    sunStartError = true;
+    return;
+  }
+  sunStartError = false;
+  sunStartDraft = null;
+  setSun({ ...s, start: iso.length === 17 ? iso.replace("Z", ":00Z") : iso });
+}
+
 function commitName() {
   if (!selected || nameDraft === null) return;
   const n = nameDraft.trim();
@@ -414,6 +448,60 @@ function domain(axis: "width" | "height", v: number) {
             <p class="help">{t("inspector.flowHint")}</p>
           {:else}
             <p class="help">{t("inspector.flowOffHint")}</p>
+          {/if}
+        </div>
+      </div>
+      <div class="section" data-testid="sun-section">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("sun.label")}
+        </button>
+        <div class="section-body">
+          <div class="field-row">
+            <span class="label">{t("sun.label")}</span>
+            <div class="segmented" role="group" aria-label={t("sun.label")}>
+              <button type="button" aria-pressed={!doc.sun} data-testid="sun-off" onclick={() => doc.sun && setSun(null)}>{t("inspector.flowOff")}</button>
+              <button type="button" aria-pressed={doc.sun?.kind === "angle"} data-testid="sun-angle" onclick={() => doc.sun?.kind !== "angle" && setSun(defaultSun("angle"))}>{t("sun.angleMode")}</button>
+              <button type="button" aria-pressed={doc.sun?.kind === "location"} data-testid="sun-location" onclick={() => doc.sun?.kind !== "location" && setSun(defaultSun("location"))}>{t("sun.locationMode")}</button>
+            </div>
+          </div>
+          {#if doc.sun?.kind === "angle"}
+            {@const s = doc.sun}
+            <div class="field-row"><span class="label">{t("sun.beta")}</span>
+              <UnitInput value={s.angle} kind="angle" {locale} digits={1} min={0.1 * D} label={t("sun.beta")} testid="sun-beta" onCommit={(v) => setSun({ ...s, angle: Math.min(179.9 * D, Math.max(0.1 * D, v)) })} />
+            </div>
+            <div class="field-row"><span class="label">{t("sun.irradiance")}</span>
+              <UnitInput value={s.irradiance} kind="heatFlux" {locale} digits={0} min={0} label={t("sun.irradiance")} testid="sun-irradiance" onCommit={(v) => setSun({ ...s, irradiance: v })} />
+            </div>
+            <p class="help">{t("sun.angleHint")}</p>
+          {:else if doc.sun?.kind === "location"}
+            {@const s = doc.sun}
+            <div class="field-row"><span class="label">{t("sun.start")}</span>
+              <div class="input-wrap" class:is-error={sunStartError}>
+                <input class="input" aria-label={t("sun.start")} data-testid="sun-start" value={sunStartDraft ?? s.start.replace(/:00Z$|Z$/, "")} oninput={(e) => (sunStartDraft = (e.currentTarget as HTMLInputElement).value)} onblur={commitSunStart} onkeydown={(e) => e.key === "Enter" && commitSunStart()} />
+                <span class="unit">UTC</span>
+              </div>
+            </div>
+            <div class="field-row"><span class="label">{t("sun.latitude")}</span>
+              <UnitInput value={s.latitude} kind="angle" {locale} digits={2} label={t("sun.latitude")} testid="sun-lat" onCommit={(v) => setSun({ ...s, latitude: Math.max(-90 * D, Math.min(90 * D, v)) })} />
+            </div>
+            <div class="field-row"><span class="label">{t("sun.longitude")}</span>
+              <UnitInput value={s.longitude} kind="angle" {locale} digits={2} label={t("sun.longitude")} testid="sun-lon" onCommit={(v) => setSun({ ...s, longitude: v })} />
+            </div>
+            <div class="field-row"><span class="label">{t("sun.planeAzimuth")}</span>
+              <UnitInput value={s.planeAzimuth} kind="angle" {locale} digits={0} label={t("sun.planeAzimuth")} testid="sun-psi" onCommit={(v) => setSun({ ...s, planeAzimuth: v })} />
+            </div>
+            <div class="field-row"><span class="label">{t("sun.dni")}</span>
+              <UnitInput value={s.dni} kind="heatFlux" {locale} digits={0} min={0} label={t("sun.dni")} testid="sun-dni" onCommit={(v) => setSun({ ...s, dni: v })} />
+            </div>
+            <div class="field-row"><span class="label">{t("sun.dayCourse")}</span>
+              <div class="segmented" role="group" aria-label={t("sun.dayCourse")}>
+                <button type="button" aria-pressed={!s.dayCourse} data-testid="sun-daycourse-off" onclick={() => s.dayCourse && setSun({ ...s, dayCourse: false })}>{t("inspector.flowOff")}</button>
+                <button type="button" aria-pressed={s.dayCourse} data-testid="sun-daycourse-on" onclick={() => !s.dayCourse && setSun({ ...s, dayCourse: true })}>{t("inspector.flowOn")}</button>
+              </div>
+            </div>
+            <p class="help">{t("sun.locationHint")}</p>
+          {:else}
+            <p class="help">{t("sun.offHint")}</p>
           {/if}
         </div>
       </div>
@@ -612,6 +700,8 @@ function domain(axis: "width" | "height", v: number) {
               {@const eps = materialEmissivity(selected.material, material)}
               {@const dflt = material.emissivity === undefined && eps === DEFAULT_EMISSIVITY}
               <div class="ed-prop" data-testid="material-eps" title={dflt ? t("inspector.epsDefault") : undefined}><span>ε</span><b>{formatNumber(eps, locale, 2)}{dflt ? " *" : ""}</b></div>
+              {@const sol = materialSolar(selected.material, material)}
+              <div class="ed-prop" data-testid="material-solar" title={t("inspector.solarHint")}><span>α<sub>s</sub> / τ<sub>s</sub></span><b>{formatNumber(sol.absorptance, locale, 2)} / {formatNumber(sol.transmittance, locale, 2)}</b></div>
             {/if}
           {/if}
           <button class="btn btn--ghost btn--sm lib-link" type="button" data-testid="open-library" onclick={() => selected && onOpenLibrary({ kind: "shape", id: selected.id })}>
@@ -640,6 +730,38 @@ function domain(axis: "width" | "height", v: number) {
                 ? t("inspector.perDepthTotal", { d: formatQuantity(depth, "m", locale, 2) })
                 : t("inspector.perDepth")}
             </div>
+            {@const th = selected.role.thermostat}
+            <div class="field-row">
+              <span class="label">{t("thermostat.label")}</span>
+              <div class="segmented" role="group" aria-label={t("thermostat.label")} data-testid="thermostat">
+                <button type="button" aria-pressed={!th} data-testid="thermostat-off" onclick={() => th && setThermostat(null)}>{t("inspector.flowOff")}</button>
+                <button type="button" aria-pressed={th?.mode === "onOff"} data-testid="thermostat-onoff" disabled={tempSensors.length === 0} onclick={() => setThermostat(thermostatWithMode("onOff", th, tempSensors[0]?.id ?? ""))}>{t("thermostat.onOff")}</button>
+                <button type="button" aria-pressed={th?.mode === "pi"} data-testid="thermostat-pi" disabled={tempSensors.length === 0} onclick={() => setThermostat(thermostatWithMode("pi", th, tempSensors[0]?.id ?? ""))}>{t("thermostat.pi")}</button>
+              </div>
+            </div>
+            {#if tempSensors.length === 0 && !th}
+              <p class="help" data-testid="thermostat-no-sensor">{t("thermostat.noSensor")}</p>
+            {:else if th}
+                <div class="field-row"><span class="label">{t("thermostat.sensor")}</span>
+                  <Select value={th.sensor} options={sensorOptions} label={t("thermostat.sensor")} testid="thermostat-sensor" onchange={(v) => setThermostat({ ...th, sensor: v })} />
+                </div>
+                <div class="field-row"><span class="label">{t("thermostat.setpoint")}</span>
+                  <UnitInput value={th.setpoint} kind="temperature" unit={units.temperature} {locale} label={t("thermostat.setpoint")} testid="thermostat-setpoint" onCommit={(v) => setThermostat({ ...th, setpoint: v })} />
+                </div>
+                {#if th.mode === "onOff"}
+                  <div class="field-row"><span class="label" title={t("thermostat.hysteresisLong")}>{t("thermostat.hysteresis")}</span>
+                    <NumberInput value={th.hysteresis} unit="K" {locale} digits={1} min={1e-3} label={t("thermostat.hysteresis")} testid="thermostat-hysteresis" onCommit={(v) => setThermostat({ ...th, hysteresis: v })} />
+                  </div>
+                {:else}
+                  <div class="field-row"><span class="label">K<sub>p</sub></span>
+                    <NumberInput value={th.kp} unit="1/K" {locale} digits={2} min={1e-6} label={t("thermostat.kp")} testid="thermostat-kp" onCommit={(v) => setThermostat({ ...th, kp: v })} />
+                  </div>
+                  <div class="field-row"><span class="label">T<sub>i</sub></span>
+                    <NumberInput value={th.ti} unit="s" {locale} digits={0} min={1e-3} label={t("thermostat.ti")} testid="thermostat-ti" onCommit={(v) => setThermostat({ ...th, ti: v })} />
+                  </div>
+                {/if}
+              <p class="help">{t(th.mode === "onOff" ? "thermostat.onOffHint" : "thermostat.piHint")}</p>
+            {/if}
           {:else if selected.role.kind === "fixed"}
             <div class="field-row">
               <span class="label">{t("inspector.temperature")}</span>

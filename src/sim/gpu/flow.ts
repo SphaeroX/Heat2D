@@ -77,7 +77,7 @@ type Pipe =
 
 /** Benutzte Bindungen je Einstiegspunkt (auto-Layout, flow.wgsl) */
 const USES: Record<Pipe, number[]> = {
-  cfl_partial: [0, 1, 7],
+  cfl_partial: [0, 1, 5, 6, 7],
   cfl_final: [7],
   clock: [7],
   stage1: [0, 1, 2, 3, 4, 5, 6, 7],
@@ -362,16 +362,22 @@ export class GpuFlowSolver {
   }
 
   /**
-   * Ein Teilschritt in einen offenen Pass. `afterDt` läuft nach der Δt-Bestimmung und vor den Stufen
-   * (Task_14: Kraftfeld in die Knoten schreiben).
+   * Ein Teilschritt in einen offenen Pass. `beforeDt` läuft vor der Δt-Bestimmung (Task_17: Auftrieb in die
+   * Knoten, die CFL-Reduktion berücksichtigt die Beschleunigung), `afterDt` danach und vor den Stufen
+   * (Task_14: Ventilatoren).
    */
-  encodeSubstep(pass: GPUComputePassEncoder, afterDt?: (pass: GPUComputePassEncoder) => void): void {
+  encodeSubstep(
+    pass: GPUComputePassEncoder,
+    afterDt?: (pass: GPUComputePassEncoder) => void,
+    beforeDt?: (pass: GPUComputePassEncoder) => void,
+  ): void {
     const gx2 = Math.ceil((this.nx + 1) / WG2);
     const gy2 = Math.ceil((this.ny + 1) / WG2);
     const cx = Math.ceil(this.nx / WG2);
     const cy = Math.ceil(this.ny / WG2);
     const n1 = Math.ceil((this.nx * this.ny) / WG1);
     const singular = this._geo.singular;
+    beforeDt?.(pass);
     this.disp(pass, "cfl_partial", this.nGroups);
     this.disp(pass, "cfl_final", 1);
     afterDt?.(pass);

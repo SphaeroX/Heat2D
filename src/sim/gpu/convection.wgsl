@@ -76,10 +76,32 @@ fn n_u() -> u32 {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Kraftfeld (nach der Δt-Bestimmung des Teilschritts, vor den Strömungsstufen)
+// Kraftfeld: Auftrieb vor der Δt-Bestimmung (die CFL-Reduktion begrenzt Δt ≤ √(CFL·h/|a|), Befund Task_17),
+// Ventilatoren danach (weiche Vorgabe mit κ = ½/Δt)
+
+@compute @workgroup_size(WG2, WG2)
+fn force_buoy(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  let j = gid.y;
+  if (i <= prm.nx && j < prm.ny) {
+    GU[ui(i, j)].force = 0.0;
+  }
+  if (i < prm.nx && j <= prm.ny) {
+    let k = vi(i, j);
+    var f = 0.0;
+    if (GV[k].kind == KIND_FREE && j > 0u && j < prm.ny) {
+      let tv = 0.5 * (TH[(j - 1u) * prm.nx + i] + TH[j * prm.nx + i]);
+      f = prm.gbeta * (tv - prm.thb);
+    }
+    GV[k].force = f;
+  }
+}
 
 @compute @workgroup_size(WG2, WG2)
 fn force(@builtin(global_invocation_id) gid: vec3u) {
+  if (prm.fans == 0u) {
+    return;
+  }
   let i = gid.x;
   let j = gid.y;
   let dt = CLK[0];
@@ -89,31 +111,21 @@ fn force(@builtin(global_invocation_id) gid: vec3u) {
   }
   if (i <= prm.nx && j < prm.ny) {
     let k = ui(i, j);
-    var f = 0.0;
-    if (prm.fans != 0u && GU[k].kind == KIND_FREE) {
+    if (GU[k].kind == KIND_FREE) {
       let fw = FAN[k];
       if (fw.y != 0.0) {
-        f = fw.y * kappa * (fw.x - U[k]);
+        GU[k].force = GU[k].force + fw.y * kappa * (fw.x - U[k]);
       }
     }
-    GU[k].force = f;
   }
   if (i < prm.nx && j <= prm.ny) {
     let k = vi(i, j);
-    var f = 0.0;
     if (GV[k].kind == KIND_FREE) {
-      if (j > 0u && j < prm.ny) {
-        let tv = 0.5 * (TH[(j - 1u) * prm.nx + i] + TH[j * prm.nx + i]);
-        f = prm.gbeta * (tv - prm.thb);
-      }
-      if (prm.fans != 0u) {
-        let fw = FAN[n_u() + k];
-        if (fw.y != 0.0) {
-          f = f + fw.y * kappa * (fw.x - V[k]);
-        }
+      let fw = FAN[n_u() + k];
+      if (fw.y != 0.0) {
+        GV[k].force = GV[k].force + fw.y * kappa * (fw.x - V[k]);
       }
     }
-    GV[k].force = f;
   }
 }
 

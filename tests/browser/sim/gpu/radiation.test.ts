@@ -167,3 +167,40 @@ describe("GpuRadiation: Radiosität und Zellquellen je Bild", () => {
     heat.destroy();
   });
 });
+
+describe("GpuRadiation: Sonne und Regelkorrektur (Task_17)", () => {
+  it("combine = f64-Zusammensetzung (Strahlung + G·S + (u − 1)·q·V)", async () => {
+    const { combineSources } = await import("../../../../src/sim/dynamics");
+    const nx = 30;
+    const ny = 20;
+    const n = nx * ny;
+    const pr = createProblem({ nx, ny, dx: 0.01, dy: 0.01, k: 1, rhoCp: 1e6 });
+    const heat = GpuHeatSolver.create(device, pr, { tRef: 300 });
+    const T = Float64Array.from({ length: n }, (_, p) => 300 + (p % 13) * 0.5);
+    heat.setTemperature(T);
+    const rad = new GpuRadiation(device, heat);
+    const S = Float64Array.from({ length: n }, (_, p) => (p % 7 === 0 ? 0.004 : 0));
+    const cells = Int32Array.from({ length: n }, (_, p) => (p % 5 === 0 ? 0 : p % 5 === 1 ? 1 : -1));
+    const qV = Float64Array.from({ length: n }, (_, p) => (p % 5 < 2 ? 0.7 : 0));
+    const u = Float64Array.of(0.3, 1);
+    rad.setSun(S);
+    rad.setSunScale(650);
+    rad.setHeaters(cells, qV, 2);
+    rad.setControl(u);
+    const enc = device.createCommandEncoder();
+    rad.encode(enc);
+    device.queue.submit([enc.finish()]);
+    const g = await rad.readSourcesForTest();
+    const r = combineSources(n, { sun: { S, irradiance: 650 }, heaters: { cells, qV, u }, T });
+    for (let p = 0; p < n; p++) {
+      expect(Math.abs((g.B[p] as number) - (r.B[p] as number))).toBeLessThan(1e-5);
+      expect(g.A[p]).toBe(0);
+    }
+    expect(heat.radiationActive).toBe(true);
+    rad.setSun(null);
+    rad.setHeaters(null, null, 0);
+    expect(heat.radiationActive).toBe(false);
+    rad.destroy();
+    heat.destroy();
+  });
+});

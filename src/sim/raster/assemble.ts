@@ -33,6 +33,8 @@ export interface AssembledScene {
   /** Bezugstemperatur der Differenzform = Anfangstemperatur der Szene, K */
   tRef: number;
   heaters: HeaterReport[];
+  /** je Zelle der Index in `heaters`, dessen Quelle dort einspeist (−1 = keine; Thermostate, Task_17) */
+  heaterCells: Int32Array;
 }
 
 /**
@@ -96,6 +98,7 @@ export function assembleProblem(
     }
   }
   const injected = new Float64Array(heaterList.length);
+  const heaterCells = new Int32Array(n).fill(-1);
   for (let p = 0; p < n; p++) {
     if (fixed[p] === 1) continue;
     const o = p * FIELD_COUNT;
@@ -105,6 +108,7 @@ export function assembleProblem(
     if (!(A > 0)) continue;
     const qp = ((heaterList[h]?.power ?? 0) * (d[o + F.HEAT] as number)) / A;
     q[p] = qp;
+    heaterCells[p] = h;
     injected[h] = (injected[h] as number) + qp * V;
   }
   const bc = {} as Record<Side, BoundaryCondition>;
@@ -114,6 +118,7 @@ export function assembleProblem(
     problem,
     T0,
     tRef: doc.initialTemperature,
+    heaterCells,
     heaters: heaterList.map((h, idx) => ({
       id: h.id,
       power: h.power,
@@ -276,5 +281,11 @@ export function assembleRegion(
       injected,
     };
   });
+  // Zellzuordnung der Quellen (Thermostate) vollständig neu: Indizes verschieben sich mit der Formliste
+  const hc = target.heaterCells;
+  for (let p = 0; p < hc.length; p++) {
+    const h = fixed[p] === 1 ? undefined : bySlot.get(d[p * FIELD_COUNT + F.HEAT_ID] as number);
+    hc[p] = h !== undefined && (q[p] as number) !== 0 ? h : -1;
+  }
   return dirty;
 }

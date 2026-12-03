@@ -4,9 +4,19 @@
 // GPU-Löser: Szenenänderung bei gleichem Gitter behält das Feld, Zeit/Schritte laufen über
 // Problemwechsel weiter, „stationär lösen“ übernimmt das Ergebnis und führt die Zeit fort.
 
-import { physicsUnchanged } from "../../core/scene/sensors";
+import { physicsUnchanged, sceneSensors } from "../../core/scene/sensors";
 import type { SceneDocument } from "../../core/scene/types";
 import type { ArrowWindow } from "../../render/scale";
+import {
+  combineSources,
+  limitedStep,
+  needsRadiationModel,
+  radiationModelDoc,
+  SUN_RECOMPUTE,
+  sunFrameLimit,
+  sunNow,
+  ThermostatBank,
+} from "../dynamics";
 import { type AccuracyMode, MODES, type ModeConfig } from "../modes";
 import { radiationKey } from "../radiation/client";
 import {
@@ -22,6 +32,8 @@ import { CpuRasterBackend, SceneCompiler } from "../raster/compiler";
 import { RefHeatSolver } from "../ref-solver";
 import { compileSensors, evaluateSensorsCpu, fluxSampler, type SensorSpec } from "../sensors/program";
 import type { EnergyReport, SteadyResult, StepPlan } from "../solver";
+import { type SunDeposit, sunDeposit } from "../sun/beam";
+import { THERMOSTAT_FRAME_DT } from "../thermostat";
 
 export interface FrameRequest {
   /** so viele (Super-)Schritte vor der Auswertung rechnen */
@@ -58,6 +70,10 @@ export interface CpuFrame {
     frameDtLimit: number;
     error: string | null;
   } | null;
+  /** Sonne (Task_17): Profilwinkel, G₂D; null ohne Sonne */
+  sun: { beta: number; irradiance: number; ready: boolean } | null;
+  /** Stellgrößen der Thermostate (Task_17) */
+  thermostats: { shape: string; sensor: string; output: number }[];
 }
 
 export interface SceneInfo {
@@ -91,6 +107,14 @@ export class CpuEngine {
     dtLimit: number;
   } | null = null;
   private rhoCp: Float64Array | null = null;
+  /** Sonne (Task_17): Deposition je 1 W/m² */
+  private sun: SunDeposit | null = null;
+  /** Thermostate (Task_17) */
+  private readonly bank = new ThermostatBank();
+  private heaterCells: Int32Array | null = null;
+  private qV: Float64Array | null = null;
+  private ctlTime = Number.NaN;
+  private lastSensors: Float64Array | null = null;
 
   /** Übernimmt eine Szene; `reset` = Anfangsfeld und t = 0 (Laden), sonst bleibt das Feld bei gleichem Gitter. */
   async setScene(doc: SceneDocument, reset: boolean): Promise<SceneInfo> {
@@ -118,6 +142,10 @@ export class CpuEngine {
     }
     this.applyMode();
     this.rhoCp = r.problem.rhoCp;
+    this.bank.sync(doc);
+    this.heaterCells = r.heaterCells;
+    const V = r.problem.grid.dx * r.problem.grid.dy;
+    this.qV = Float64Array.from(r.problem.q, (v) => v * V);
     this.updateRadiation(doc);
     // der Compiler hält T₀ bei Teiländerungen an Ort und Stelle aktuell
     this.T0 = r.T0;
@@ -129,18 +157,21 @@ export class CpuEngine {
 
   /** Strahlungsmodell neu aufbauen, wenn sich Geometrie, Materialien, Ränder, Gitter oder Modus ändern. */
   private updateRadiation(doc: SceneDocument): void {
-    const key = radiationKey(doc, this.modeCfg.mode);
-    if (!key) {
+    const mdoc = needsRadiationModel(doc) ? radiationModelDoc(doc) : null;
+    const key = mdoc ? radiationKey(mdoc, this.modeCfg.mode) : "";
+    if (!key || !mdoc) {
       this.rad = null;
-      this.solver?.setRadiationSources(null);
+      this.sun = null;
+      if (!this.bank.active) this.solver?.setRadiationSources(null);
       return;
     }
     if (this.rad?.key === key) return;
+    this.sun = null;
     const t0 = performance.now();
     let model: RadiationModel | null = null;
     let error: string | null = null;
     try {
-      model = buildRadiationModel(doc, RADIATION_MODES[this.modeCfg.mode]);
+      model = buildRadiationModel(mdoc, RADIATION_MODES[this.modeCfg.mode]);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -183,6 +214,8 @@ export class CpuEngine {
     this.timeBase = 0;
     this.stepBase = 0;
     this.backup = null;
+    this.bank.reset();
+    this.ctlTime = Number.NaN;
   }
 
   private sensorValues(s: RefHeatSolver): Float64Array<ArrayBuffer> {
@@ -199,22 +232,62 @@ export class CpuEngine {
     const s = this.solver;
     if (!s) return null;
     const t0 = performance.now();
+    const doc = this.applied;
+    const time = this.timeBase + s.time;
+    const sunState = doc ? sunNow(doc, time) : null;
     if (req.steps > 0) {
       let steps = req.steps;
       const rad = this.rad;
       const m = rad?.model;
-      if (rad && m && m.nx === s.grid.nx && m.ny === s.grid.ny) {
-        // Strahlung (Task_16): Quellen am Bildanfang, simulierte Zeit je Bild begrenzt
-        const dt = s.plan?.dt ?? 0;
-        if (dt > 0 && Number.isFinite(rad.dtLimit))
-          steps = Math.max(1, Math.min(steps, Math.floor(rad.dtLimit / dt)));
-        const src = radiationSources(m, s.field, {
+      const n = s.grid.nx * s.grid.ny;
+      const modelOk = !!(rad && m && m.nx === s.grid.nx && m.ny === s.grid.ny);
+      const longwave = modelOk && !!doc?.radiation;
+      let lim = longwave && rad ? rad.dtLimit : Number.POSITIVE_INFINITY;
+      if (this.bank.active) lim = Math.min(lim, THERMOSTAT_FRAME_DT);
+      if (doc) lim = Math.min(lim, sunFrameLimit(doc, this.modeCfg.mode));
+      // Grenze kürzt auch den einzelnen Schritt (lange RKL2-Superschritte grober Gitter)
+      const want = limitedStep(s.dtPos * this.modeCfg.stepFactor, lim);
+      if (s.plan?.dt !== want) s.setTimeStep(want);
+      const dt = s.plan?.dt ?? 0;
+      if (dt > 0 && Number.isFinite(lim)) steps = Math.max(1, Math.min(steps, Math.floor(lim / dt + 1e-9)));
+      // Strahlung (Task_16): Quellen am Bildanfang
+      let radSrc: ReturnType<typeof radiationSources> | null = null;
+      if (longwave && rad && m) {
+        radSrc = radiationSources(m, s.field, {
           ...(rad.J ? { J0: rad.J } : {}),
           sweeps: RADIATION_MODES[this.modeCfg.mode].sweeps,
         });
-        rad.J = src.J;
-        s.setRadiationSources({ A: src.A, Tb: src.Tlin, B: src.B });
+        rad.J = radSrc.J;
       }
+      // Sonne (Task_17): Deposition bei Änderung des Profilwinkels neu
+      if (doc?.sun && modelOk && m && sunState) {
+        if (!this.sun || !(Math.abs(this.sun.beta - sunState.beta) < SUN_RECOMPUTE[this.modeCfg.mode]))
+          this.sun = sunDeposit(radiationModelDoc(doc), m, sunState.beta);
+      }
+      // Thermostate (Task_17): mit den Sensorwerten des letzten Bilds abtasten
+      if (this.bank.active && doc) {
+        const h = Number.isFinite(this.ctlTime) ? Math.max(0, time - this.ctlTime) : 0;
+        this.ctlTime = time;
+        const ids = sceneSensors(doc).map((x) => x.id);
+        const vals = this.lastSensors;
+        this.bank.update((id) => {
+          const k = ids.indexOf(id);
+          return vals && k >= 0 ? (vals[k] as number) : undefined;
+        }, h);
+      }
+      const dynamic = !!radSrc || !!(doc?.sun && this.sun) || this.bank.active;
+      if (dynamic) {
+        const c = combineSources(n, {
+          radiation: radSrc,
+          sun: doc?.sun && this.sun && sunState ? { S: this.sun.S, irradiance: sunState.irradiance } : null,
+          heaters:
+            this.bank.active && this.heaterCells && this.qV
+              ? { cells: this.heaterCells, qV: this.qV, u: this.bank.outputs }
+              : null,
+          T: s.field,
+        });
+        s.setRadiationSources(c);
+      } else s.setRadiationSources(null);
       s.step(steps);
       this.backup = null;
     }
@@ -247,6 +320,8 @@ export class CpuEngine {
         qMax = Math.max(qMax, Math.hypot(qx, qy));
       }
     }
+    const sensors = this.sensorValues(s);
+    this.lastSensors = sensors;
     return {
       nx,
       ny,
@@ -256,19 +331,26 @@ export class CpuEngine {
       stepCount: this.stepBase + s.stepCount,
       plan: s.plan,
       energy: await s.readEnergy(),
-      sensors: this.sensorValues(s),
+      sensors,
       field: { minK, maxK, qMax },
       arrows,
       computeMs,
-      radiation: this.rad
-        ? {
-            patches: this.rad.model?.patches.length ?? 0,
-            exterior: this.rad.model?.exterior.length ?? 0,
-            viewFactorMs: this.rad.ms,
-            frameDtLimit: this.rad.dtLimit,
-            error: this.rad.error,
-          }
-        : null,
+      radiation:
+        this.rad && doc?.radiation
+          ? {
+              patches: this.rad.model?.patches.length ?? 0,
+              exterior: this.rad.model?.exterior.length ?? 0,
+              viewFactorMs: this.rad.ms,
+              frameDtLimit: this.rad.dtLimit,
+              error: this.rad.error,
+            }
+          : null,
+      sun: sunState ? { ...sunState, ready: !!this.sun } : null,
+      thermostats: this.bank.controlled.map((c) => ({
+        shape: this.heaters[c.index]?.id ?? "",
+        sensor: c.sensor,
+        output: this.bank.outputs[c.index] as number,
+      })),
     };
   }
 

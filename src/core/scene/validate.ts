@@ -16,6 +16,8 @@ import {
   type Shape,
   SIDES,
   type Side,
+  type SunSettings,
+  type Thermostat,
 } from "./types";
 
 /** Höchstzahl Zellen je Richtung (Speichergrenzen der GPU, siehe docs/architecture.md). */
@@ -92,7 +94,12 @@ function intIn(o: Obj, key: string, path: string, lo: number, hi: number): numbe
 }
 
 function material(v: unknown, path: string): Material {
-  const o = obj(v, path, ["name", "k", "rho", "cp", "phase"], ["mu", "beta", "emissivity"]);
+  const o = obj(
+    v,
+    path,
+    ["name", "k", "rho", "cp", "phase"],
+    ["mu", "beta", "emissivity", "solarAbsorptance", "solarTransmittance"],
+  );
   const phase = field(o, "phase", path);
   if (phase !== "solid" && phase !== "fluid") fail(join(path, "phase"), 'muss "solid" oder "fluid" sein');
   const m: Material = {
@@ -109,7 +116,72 @@ function material(v: unknown, path: string): Material {
     if (e > 1) fail(join(path, "emissivity"), `muss zwischen 0 und 1 liegen (ist ${e})`);
     m.emissivity = e;
   }
+  const unit = (key: "solarAbsorptance" | "solarTransmittance") => {
+    const e = num(o, key, path, "nonneg");
+    if (e > 1) fail(join(path, key), `muss zwischen 0 und 1 liegen (ist ${e})`);
+    return e;
+  };
+  if (o.solarAbsorptance !== undefined) m.solarAbsorptance = unit("solarAbsorptance");
+  if (o.solarTransmittance !== undefined) m.solarTransmittance = unit("solarTransmittance");
+  if ((m.solarAbsorptance ?? 0) + (m.solarTransmittance ?? 0) > 1 + 1e-12)
+    fail(path, "α_s + τ_s muss ≤ 1 sein");
   return m;
+}
+
+function sun(v: unknown, path: string): SunSettings {
+  if (typeof v !== "object" || v === null) fail(path, "muss ein Objekt sein");
+  const kind = (v as Obj).kind;
+  if (kind === "angle") {
+    const o = obj(v, path, ["kind", "angle", "irradiance"]);
+    const a = num(o, "angle", path);
+    if (!(a > 0 && a < Math.PI)) fail(join(path, "angle"), `muss zwischen 0 und π liegen (ist ${a})`);
+    return { kind, angle: a, irradiance: num(o, "irradiance", path, "nonneg") };
+  }
+  if (kind === "location") {
+    const o = obj(v, path, ["kind", "start", "latitude", "longitude", "planeAzimuth", "dni", "dayCourse"]);
+    const start = str(o, "start", path);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/.test(start) || Number.isNaN(Date.parse(start)))
+      fail(join(path, "start"), "muss eine ISO-Zeit in UTC sein (z. B. 2026-06-21T10:00:00Z)");
+    const lat = num(o, "latitude", path);
+    if (Math.abs(lat) > Math.PI / 2) fail(join(path, "latitude"), "muss zwischen −π/2 und π/2 liegen");
+    const dc = field(o, "dayCourse", path);
+    if (typeof dc !== "boolean") fail(join(path, "dayCourse"), "muss true oder false sein");
+    return {
+      kind,
+      start,
+      latitude: lat,
+      longitude: num(o, "longitude", path),
+      planeAzimuth: num(o, "planeAzimuth", path),
+      dni: num(o, "dni", path, "nonneg"),
+      dayCourse: dc as boolean,
+    };
+  }
+  return fail(join(path, "kind"), 'muss "angle" oder "location" sein');
+}
+
+function thermostat(v: unknown, path: string): Thermostat {
+  if (typeof v !== "object" || v === null) fail(path, "muss ein Objekt sein");
+  const mode = (v as Obj).mode;
+  if (mode === "onOff") {
+    const o = obj(v, path, ["sensor", "mode", "setpoint", "hysteresis"]);
+    return {
+      sensor: str(o, "sensor", path, true),
+      mode,
+      setpoint: kelvin(o, "setpoint", path),
+      hysteresis: num(o, "hysteresis", path, "positive"),
+    };
+  }
+  if (mode === "pi") {
+    const o = obj(v, path, ["sensor", "mode", "setpoint", "kp", "ti"]);
+    return {
+      sensor: str(o, "sensor", path, true),
+      mode,
+      setpoint: kelvin(o, "setpoint", path),
+      kp: num(o, "kp", path, "positive"),
+      ti: num(o, "ti", path, "positive"),
+    };
+  }
+  return fail(join(path, "mode"), 'muss "onOff" oder "pi" sein');
 }
 
 function radiationBoundary(v: unknown, path: string): RadiationBoundary {
@@ -238,8 +310,10 @@ function role(v: unknown, path: string): Role {
       obj(v, path, ["kind"]);
       return { kind };
     case "heater": {
-      const o = obj(v, path, ["kind", "power"]);
-      return { kind, power: num(o, "power", path) };
+      const o = obj(v, path, ["kind", "power"], ["thermostat"]);
+      const r: Role = { kind, power: num(o, "power", path) };
+      if (o.thermostat !== undefined) r.thermostat = thermostat(o.thermostat, join(path, "thermostat"));
+      return r;
     }
     case "fixed": {
       const o = obj(v, path, ["kind", "temperature"]);
@@ -309,7 +383,7 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     v,
     path,
     ["name", "domain", "grid", "initialTemperature", "background", "boundary", "materials", "shapes"],
-    ["depth", "sensors", "flow", "radiation"],
+    ["depth", "sensors", "flow", "radiation", "sun"],
   );
   const dp = join(path, "domain");
   const d = obj(field(o, "domain", path), dp, ["width", "height"]);
@@ -355,5 +429,16 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
   }
   if (o.flow !== undefined) doc.flow = flowSettings(o.flow, join(path, "flow"));
   if (o.radiation !== undefined) doc.radiation = radiationSettings(o.radiation, join(path, "radiation"));
+  if (o.sun !== undefined) doc.sun = sun(o.sun, join(path, "sun"));
+  // Thermostate: Sensor muss existieren und Temperatur messen
+  doc.shapes.forEach((s, i) => {
+    if (s.role.kind !== "heater" || !s.role.thermostat) return;
+    const id = s.role.thermostat.sensor;
+    const p = `${sp}[${i}].role.thermostat.sensor`;
+    const sn = doc.sensors?.find((x) => x.id === id);
+    if (!sn) fail(p, `Sensor „${id}“ gibt es nicht`);
+    else if (sn.kind !== "thermometer" && sn.kind !== "areaMean")
+      fail(p, `Sensor „${id}“ misst keine Temperatur`);
+  });
   return doc;
 }
