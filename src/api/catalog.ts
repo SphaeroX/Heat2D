@@ -26,9 +26,21 @@ import {
 import { dissolveContainer } from "../core/scene/container";
 import { nextShapeId, pathFromWorldContours, polygonFromPoints } from "../core/scene/create";
 import { GRAVITY_PRESETS, sceneGravity } from "../core/scene/gravity";
+import {
+  type GroupOptions,
+  ImportError,
+  type ImportOptions,
+  type ImportOutline,
+  type ImportPlan,
+  type ImportSource,
+  importCommand,
+  type Placement as Placement2,
+  planImport,
+} from "../core/scene/import/outlines";
+import { readSvg, SvgError } from "../core/scene/import/svg";
 import { LOCK_KINDS, lockViolation, normalizeLock, shapeLock } from "../core/scene/lock";
 import { DEFAULT_PARTICLE, nextParticleId } from "../core/scene/particles";
-import { toPath, validatePath } from "../core/scene/path";
+import { segmentsOf, toPath, validatePath } from "../core/scene/path";
 import { flipShape, type Placement, rotateAbout } from "../core/scene/rotate";
 import { nextSensorId, sceneSensors, sensorQuantity } from "../core/scene/sensors";
 import { parseScene, serializeScene } from "../core/scene/serialize";
@@ -352,6 +364,184 @@ const CONTAINER_DESCRIPTION =
 const L = (description: string, optional = false) =>
   ({ type: "number", quantity: "length", description, ...(optional ? { optional } : {}) }) as const;
 
+// ------------------------------------------------------------------ Import (Task_44)
+/** gemeinsame Parameter von shape.importSvg und shape.importOutlines */
+const IMPORT_PARAMS = {
+  placement: {
+    type: "string",
+    enum: ["fit", "trueSize", "reference"],
+    optional: true,
+    description:
+      "Maßstab: fit = ins Gebiet einpassen (Standard, Rand margin), trueSize = wahre Größe aus der Datei, reference = ein Maß des Inhalts vorgeben",
+  },
+  margin: {
+    type: "number",
+    min: 0,
+    max: 0.45,
+    optional: true,
+    description: "Rand beim Einpassen je Seite (Anteil, Standard 0,1)",
+  },
+  referenceAxis: {
+    type: "string",
+    enum: ["width", "height"],
+    optional: true,
+    description: "Bezugsmaß: Breite oder Höhe des Inhalts (Standard width)",
+  },
+  referenceLength: L("Bezugsmaß: wahre Länge dieser Ausdehnung", true),
+  anchor: {
+    type: "string",
+    enum: ["center", "bottom"],
+    optional: true,
+    description: "Lage: Mitte des Gebiets (Standard) oder mittig auf dem Boden; x/y setzen die Mitte direkt",
+  },
+  x: L("Mitte des Inhalts x (statt anchor)", true),
+  y: L("Mitte des Inhalts y (statt anchor)", true),
+  simplify: L("Toleranz der Polygon-Vereinfachung (Standard ½ Zelle, 0 = aus); Kurven bleiben exakt", true),
+  merge: {
+    type: "boolean",
+    optional: true,
+    description: "Teile einer Gruppe zu einer Form vereinen (Standard true)",
+  },
+  strokeMode: {
+    type: "string",
+    enum: ["fill", "wall", "skip"],
+    optional: true,
+    description:
+      "geschlossene Striche: fill = Fläche (Standard), wall = Wand der Strichbreite, skip = weglassen",
+  },
+  openStrokes: {
+    type: "string",
+    enum: ["wall", "skip"],
+    optional: true,
+    description: "offene Striche als Wand der Strichbreite oder weglassen (Standard)",
+  },
+  minArea: {
+    type: "number",
+    min: 0,
+    optional: true,
+    description: "kleinere Teile weglassen (m², Standard ¼ Zellfläche)",
+  },
+  groups: {
+    type: "json",
+    optional: true,
+    description:
+      "je Gruppenschlüssel (Füllfarbe #rrggbb bzw. group) { material?, role?, initialTemperature? (K oder Text), include? (false = weglassen) }; ohne Material gilt das der zuletzt gezeichneten Form",
+  },
+  dryRun: {
+    type: "boolean",
+    optional: true,
+    description: "nur planen: Gruppen, Kennzahlen, Warnungen, Lage; nichts ändern",
+  },
+} as const satisfies ParamsSpec;
+
+const IMPORT_RETURNS =
+  "{ ids, groups: [{ key, label, outlines, material, include }], stats: { shapes, parts, holes, nodes, minWidth }, warnings: [{ code, count, detail? }], scale (m je Quelleinheit), bounds { x0, y0, x1, y1 } } (dryRun ohne ids)";
+
+function groupsParam(raw: unknown): Record<string, GroupOptions> {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    throw new ApiError("invalid_params", "groups: Objekt erwartet", "groups");
+  const out: Record<string, GroupOptions> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== "object" || v === null || Array.isArray(v))
+      throw new ApiError("invalid_params", `groups.${k}: Objekt erwartet`, `groups.${k}`);
+    const g = v as Record<string, unknown>;
+    out[k] = {
+      ...(typeof g.material === "string" ? { material: g.material } : {}),
+      ...(g.role !== undefined ? { role: g.role as Role } : {}),
+      ...(g.initialTemperature !== undefined
+        ? {
+            initialTemperature: quantityParam(
+              g.initialTemperature,
+              "temperature",
+              `groups.${k}.initialTemperature`,
+            ),
+          }
+        : {}),
+      ...(g.include === false ? { include: false } : {}),
+    };
+  }
+  return out;
+}
+
+/** Umriss aus shape.importOutlines: Knoten wie bei Pfadformen, in Quellkoordinaten */
+function outlineParam(raw: unknown, path: string): ImportOutline {
+  const bad = (msg: string) => new ApiError("invalid_params", `${path}: ${msg}`, path);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw bad("Objekt erwartet");
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.contours) || o.contours.length === 0)
+    throw bad("contours: Liste von Konturen erwartet");
+  const contours = o.contours.map((c, i) => {
+    if (!Array.isArray(c) || c.length < 2) throw bad(`contours.${i}: mindestens 2 Knoten erwartet`);
+    for (const n of c)
+      if (!Array.isArray(n) || (n.length !== 2 && n.length !== 6) || !n.every((v) => Number.isFinite(v)))
+        throw bad(`contours.${i}: Knoten [x, y] oder [x, y, ix, iy, ox, oy] erwartet`);
+    return { cubics: segmentsOf(c as PathNode[]), closed: true };
+  });
+  const fillRule = o.fillRule === "nonzero" ? "nonzero" : "evenodd";
+  return {
+    contours,
+    fillRule,
+    fill: true,
+    group: typeof o.group === "string" ? o.group : "a",
+    ...(typeof o.name === "string" ? { name: o.name } : {}),
+  };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: Parameter sind durch das Schema geprüft
+function runImport(ctx: ApiContext, src: ImportSource, p: any) {
+  const doc = ctx.host.doc();
+  const placementMode = (p.placement as string | undefined) ?? "fit";
+  let placement: Placement2;
+  if (placementMode === "trueSize") placement = { mode: "trueSize" };
+  else if (placementMode === "reference") {
+    if (p.referenceLength === undefined)
+      throw new ApiError(
+        "invalid_params",
+        "referenceLength: bei placement reference erforderlich",
+        "referenceLength",
+      );
+    placement = { mode: "reference", axis: p.referenceAxis ?? "width", length: p.referenceLength };
+  } else placement = { mode: "fit", margin: p.margin ?? 0.1 };
+  const anchor: ImportOptions["anchor"] =
+    p.x !== undefined || p.y !== undefined
+      ? { x: p.x ?? doc.domain.width / 2, y: p.y ?? doc.domain.height / 2 }
+      : ((p.anchor as "center" | "bottom" | undefined) ?? "center");
+  let plan: ImportPlan;
+  try {
+    plan = planImport(doc, src, {
+      placement,
+      anchor,
+      simplify: p.simplify ?? null,
+      merge: p.merge ?? true,
+      strokeMode: p.strokeMode ?? "fill",
+      openStrokes: p.openStrokes ?? "skip",
+      minArea: p.minArea ?? null,
+      groups: groupsParam(p.groups),
+    });
+  } catch (e) {
+    throw e instanceof ImportError ? reject(e.message) : e;
+  }
+  const summary = {
+    groups: plan.groups.map((g) => ({
+      key: g.key,
+      label: g.label,
+      outlines: g.outlines,
+      material: g.material,
+      include: g.include,
+    })),
+    stats: plan.stats,
+    warnings: plan.warnings,
+    scale: plan.scale,
+    bounds: plan.bounds,
+  };
+  if (p.dryRun === true) return summary;
+  if (plan.shapes.length === 0) throw reject("Nichts zu übernehmen: keine Flächen nach dem Import");
+  const { command, ids } = importCommand(doc, plan);
+  execChecked(ctx, command);
+  return { ids, ...summary };
+}
+
 /** Host mit Verlauf (Task_26), sonst `unavailable` */
 function historyHost(host: ApiHost): Required<Pick<ApiHost, "historyInfo" | "historySeek" | "historyStep">> {
   if (!host.historyInfo || !host.historySeek || !host.historyStep)
@@ -668,6 +858,84 @@ export const COMMANDS: readonly CommandDef[] = [
       };
       execChecked(ctx, { type: "addShape", shape });
       return { id };
+    },
+  },
+  {
+    name: "shape.importSvg",
+    group: "shape",
+    edit: true,
+    summary:
+      "Übernimmt die Flächen einer SVG-Datei als Pfadformen (Task_44): je Füllfarbe eine Gruppe mit eigenem Material, Löcher nach der Füllregel, Bögen und Kurven exakt, Polygone auf ½ Zelle vereinfacht. Text, Bilder, Verläufe und Masken werden ignoriert und gemeldet. dryRun liefert nur den Plan (Gruppen, Kennzahlen, Warnungen). Ein Schritt der Historie.",
+    params: {
+      svg: { type: "string", description: "SVG-Text (UTF-8, ≤ 8 Mio. Zeichen, keine DTD mit Entitäten)" },
+      ...IMPORT_PARAMS,
+    },
+    returns: IMPORT_RETURNS,
+    example: {
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="40" height="20" fill="#b87333"/></svg>',
+      placement: "trueSize",
+      groups: { "#b87333": { material: "copper" } },
+    },
+    run: (ctx, p) => {
+      let src: ImportSource;
+      try {
+        src = readSvg(p.svg as string);
+      } catch (e) {
+        throw e instanceof SvgError ? reject(e.message) : e;
+      }
+      return runImport(ctx, src, p);
+    },
+  },
+  {
+    name: "shape.importOutlines",
+    group: "shape",
+    edit: true,
+    summary:
+      "Übernimmt generische Umrisse als Pfadformen – derselbe Weg wie shape.importSvg, für Skripte und die Konturerkennung: Konturen aus Knoten [x, y] oder [x, y, ix, iy, ox, oy] in Quellkoordinaten (Einheit unit, y nach oben oder mit yDown nach unten), je Umriss Gruppe und Füllregel.",
+    params: {
+      outlines: {
+        type: "array",
+        items: {
+          type: "json",
+          description:
+            "Umriss { contours: [[Knoten …] …], group?: Text (Standard „a“), name?: Text, fillRule?: evenodd | nonzero (Standard evenodd) }; Knoten [x, y] oder [x, y, ix, iy, ox, oy] mit Griffen relativ zum Knoten",
+        },
+        description: "Umrisse in Quellkoordinaten",
+      },
+      unit: L("Länge einer Quelleinheit (für placement trueSize; Standard 1 m)", true),
+      yDown: { type: "boolean", optional: true, description: "y der Quelle zeigt nach unten (Bilder, SVG)" },
+      ...IMPORT_PARAMS,
+    },
+    returns: IMPORT_RETURNS,
+    example: {
+      outlines: [
+        {
+          contours: [
+            [
+              [0, 0],
+              [30, 0],
+              [30, 10],
+              [0, 10],
+            ],
+          ],
+          group: "a",
+        },
+      ],
+      unit: "1 mm",
+      placement: "trueSize",
+      groups: { a: { material: "copper" } },
+    },
+    run: (ctx, p) => {
+      const outlines: ImportOutline[] = (p.outlines as unknown[]).map((raw, i) =>
+        outlineParam(raw, `outlines.${i}`),
+      );
+      const src: ImportSource = {
+        outlines,
+        yDown: p.yDown === true,
+        unit: (p.unit as number | undefined) ?? 1,
+        ignored: [],
+      };
+      return runImport(ctx, src, p);
     },
   },
   {

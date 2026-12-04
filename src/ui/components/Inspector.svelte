@@ -86,6 +86,7 @@ let {
   hideTabs = false,
   onCommand,
   onPreview,
+  onConvertImage = undefined,
   onGridSize,
   onDelete,
   units,
@@ -120,6 +121,8 @@ let {
   hideTabs?: boolean;
   onCommand: (cmd: Command) => void;
   onPreview: (cmd: Command | null) => void;
+  /** SVG-Bild in Körper umwandeln (Task_44) */
+  onConvertImage?: ((a: Annotation & { kind: "image" }) => void) | undefined;
   onGridSize: (n: number) => void;
   onDelete: () => void;
   /** Anzeigeeinheiten (Einstellung) */
@@ -842,7 +845,7 @@ function domain(axis: "width" | "height", v: number) {
     {:else if brush}
       <BrushPanel {t} {locale} {units} {depth} {brush} {onBrush} />
     {:else if selectedAnnotation}
-      <AnnotationInspector {t} {locale} {doc} annotation={selectedAnnotation} {onCommand} {onPreview} />
+      <AnnotationInspector {t} {locale} {doc} annotation={selectedAnnotation} {onCommand} {onPreview} onConvert={onConvertImage} />
     {:else if selectedSensor}
       {@const sk = SENSOR_KIND[selectedSensor.kind]}
       {@const ss = selectedSensor}

@@ -14,6 +14,14 @@ import sunExampleScene from "../core/scene/examples/haus-sonne.json?raw";
 import flowExampleScene from "../core/scene/examples/kanal-hindernis.json?raw";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
+import {
+  type ImportOptions,
+  type ImportPlan,
+  type ImportSource,
+  imageMatrix,
+  importCommand,
+} from "../core/scene/import/outlines";
+import { readSvg, SvgError } from "../core/scene/import/svg";
 import { isLocked, shapeLock, toggleLock } from "../core/scene/lock";
 import { newFeeder, newParticle } from "../core/scene/particles";
 import { toPath } from "../core/scene/path";
@@ -83,6 +91,7 @@ import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import McpDialog from "./components/McpDialog.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
+import OutlineImportDialog from "./components/OutlineImportDialog.svelte";
 import ReportDialog from "./components/ReportDialog.svelte";
 import ScriptConsole from "./components/ScriptConsole.svelte";
 import Select from "./components/Select.svelte";
@@ -1896,6 +1905,7 @@ const fileEntries = $derived<MenuEntry[]>([
     action: () => (mcpOpen = true),
     testid: "file-mcp",
   },
+  { label: t("import.menu"), action: () => svgInput?.click(), testid: "file-import-svg" },
   { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
   { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
 ]);
@@ -2072,7 +2082,81 @@ function addAnnotationObject(a: Annotation) {
   setTool("select");
   host.selectAnnotation?.(a.id);
 }
-function insertObject(what: "image" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree") {
+// Umrisse als Körper importieren (Task_44): SVG-Datei, Ziehen-Ablegen mit Rückfrage, SVG-Bild umwandeln
+let svgInput = $state<HTMLInputElement | null>(null);
+let outlineImport = $state.raw<{
+  source: ImportSource;
+  name: string;
+  initial: Partial<ImportOptions>;
+} | null>(null);
+let svgDrop = $state.raw<File | null>(null);
+function openSvgText(
+  text: string,
+  name: string,
+  initial: (src: ImportSource) => Partial<ImportOptions> = () => ({}),
+) {
+  try {
+    const source = readSvg(text);
+    outlineImport = { source, name, initial: initial(source) };
+  } catch (e) {
+    if (!(e instanceof SvgError)) throw e;
+    fileError = { title: t("import.svgError"), text: e.message };
+  }
+}
+async function onSvgFile(e: Event) {
+  const input = e.currentTarget as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  if (f) openSvgText(await f.text(), f.name);
+}
+/** Text einer Daten-URL (base64 oder Prozent-kodiert) */
+function dataUrlText(src: string): string {
+  const i = src.indexOf(",");
+  const body = src.slice(i + 1);
+  if (src.slice(0, i).endsWith(";base64"))
+    return new TextDecoder().decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0)));
+  return decodeURIComponent(body);
+}
+function convertImage(a: Annotation & { kind: "image" }) {
+  openSvgText(dataUrlText(a.src), a.id, (src) =>
+    src.viewport ? { placement: { mode: "matrix", m: imageMatrix(src.viewport, a) } } : {},
+  );
+}
+function applyImport(plan: ImportPlan) {
+  const { command, ids } = importCommand(history.doc, plan);
+  outlineImport = null;
+  execute(command);
+  setTool("select");
+  host.select(ids[ids.length - 1] ?? null);
+}
+function isSvgFile(f: File | undefined): f is File {
+  return !!f && (f.type === "image/svg+xml" || f.name.toLowerCase().endsWith(".svg"));
+}
+function onStageDragOver(e: DragEvent) {
+  if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+}
+function onStageDrop(e: DragEvent) {
+  const f = e.dataTransfer?.files[0];
+  if (!isSvgFile(f)) return;
+  e.preventDefault();
+  svgDrop = f;
+}
+async function dropAs(kind: "image" | "bodies") {
+  const f = svgDrop;
+  svgDrop = null;
+  if (!f) return;
+  if (kind === "bodies") openSvgText(await f.text(), f.name);
+  else
+    try {
+      const { src, aspect } = await readImageFile(f);
+      addAnnotationObject(imageAnnotation(history.doc, src, aspect));
+    } catch (err) {
+      showShapeNotice((err as Error).message === "size" ? "imageTooBig" : "imageError");
+    }
+}
+function insertObject(
+  what: "image" | "svg" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree",
+) {
   // Verschatter (Task_41): Vorlage, bearbeitet im Szenen-Tab
   if (what === "cloud" || what === "tree") {
     execute({ type: "addShade", shade: newShade(history.doc, what) });
@@ -2093,6 +2177,7 @@ function insertObject(what: "image" | "clipart" | "graph" | "particle" | "feeder
     return;
   }
   if (what === "image") imageInput?.click();
+  else if (what === "svg") svgInput?.click();
   else if (what === "clipart") addAnnotationObject(clipartAnnotation(history.doc, "sun"));
   else addAnnotationObject(graphAnnotation(history.doc));
 }
@@ -2391,7 +2476,8 @@ function openProps(id: string | null) {
         </span>
       </div>
     {/if}
-    <div class="ed-stage">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="ed-stage" ondragover={onStageDragOver} ondrop={onStageDrop}>
       {#if fileError}
         <div class="toast toast--error file-toast" role="alert" data-testid="file-error">
           <span><Icon name="error" /></span>
@@ -2570,6 +2656,7 @@ function openProps(id: string | null) {
           simTime={stats.simTime}
         />
         <input bind:this={imageInput} type="file" accept="image/png,image/jpeg,image/svg+xml" hidden data-testid="insert-image-file" onchange={onImageFile} />
+        <input bind:this={svgInput} type="file" accept="image/svg+xml,.svg" hidden data-testid="insert-svg-file" onchange={onSvgFile} />
         <Legend
           {t}
           {locale}
@@ -2644,6 +2731,7 @@ function openProps(id: string | null) {
       disabled={!ready}
       onCommand={inspectorCommand}
       onPreview={inspectorPreview}
+      onConvertImage={convertImage}
       onGridSize={setGridSize}
       onDelete={deleteSelected}
       {units}
@@ -2822,6 +2910,7 @@ function openProps(id: string | null) {
               hideTabs
               onCommand={inspectorCommand}
               onPreview={inspectorPreview}
+              onConvertImage={convertImage}
               onGridSize={setGridSize}
               onDelete={deleteSelected}
               {units}
@@ -2883,6 +2972,31 @@ function openProps(id: string | null) {
       }}
       onClose={() => (galleryOpen = false)}
     />
+  {/if}
+  {#if outlineImport}
+    <OutlineImportDialog
+      {t}
+      {locale}
+      doc={history.doc}
+      source={outlineImport.source}
+      sourceName={outlineImport.name}
+      initial={outlineImport.initial}
+      onApply={applyImport}
+      onClose={() => (outlineImport = null)}
+    />
+  {/if}
+  {#if svgDrop}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="ed-scrim" onkeydown={(e) => e.key === "Escape" && (svgDrop = null)} onpointerdown={(e) => e.target === e.currentTarget && (svgDrop = null)}>
+      <div class="dialog" role="dialog" aria-modal="true" aria-label={t("import.dropTitle")} data-testid="svg-drop-dialog">
+        <div class="dialog-head">{t("import.dropTitle")}</div>
+        <div class="dialog-body"><p>{t("import.dropText", { name: svgDrop.name })}</p></div>
+        <div class="dialog-foot ed-import-choice">
+          <button class="btn" type="button" data-testid="svg-drop-image" onclick={() => dropAs("image")}>{t("import.asImage")}</button>
+          <button class="btn btn--primary" type="button" data-testid="svg-drop-bodies" onclick={() => dropAs("bodies")}>{t("import.asBodies")}</button>
+        </div>
+      </div>
+    </div>
   {/if}
   {#if xformOpen}
     <TransformAllDialog

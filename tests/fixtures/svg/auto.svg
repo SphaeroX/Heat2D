@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Vereinfachte Auto-Seitenansicht für die Import-Tests (Task_44), selbst gezeichnet.
+     Karosserie mit Fenstern als Löcher (evenodd), Räder als Bögen in einer verschobenen Gruppe,
+     Scheiben als eigene Gruppe, Antenne als offener Strich, Beschriftung als Text (wird ignoriert). -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="450mm" height="150mm" viewBox="0 0 450 150">
+  <title>Auto</title>
+  <style>
+    .glas { fill: #9ec9e8; }
+    .reifen { fill: #222222; }
+  </style>
+  <path id="karosserie" fill="#c0392b" fill-rule="evenodd"
+        d="M20 110 L20 80 C20 70 30 66 45 64 L120 58 L160 22 C165 17 172 15 180 15 L300 15 C312 15 320 19 328 26
+           L370 60 L420 66 C432 68 440 74 440 84 L440 110 Z
+           M170 30 L135 60 L235 60 L235 30 Z
+           M250 30 L250 60 L345 60 L313 33 C310 31 306 30 300 30 Z"/>
+  <path class="glas" inkscape:label="Scheiben" d="M170 30 L135 60 L235 60 L235 30 Z M250 30 L250 60 L345 60 L313 33 C310 31 306 30 300 30 Z"/>
+  <g transform="translate(0 110)">
+    <path class="reifen" id="rad-vorn" d="M70 0 a35 35 0 1 0 70 0 a35 35 0 1 0 -70 0 Z"/>
+    <path class="reifen" id="rad-hinten" d="M310 0 a35 35 0 1 0 70 0 a35 35 0 1 0 -70 0 Z"/>
+  </g>
+  <line x1="380" y1="60" x2="395" y2="5" stroke="#333" stroke-width="1.5"/>
+  <text x="200" y="140">Heat2D</text>
+</svg>

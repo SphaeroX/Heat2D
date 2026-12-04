@@ -115,7 +115,13 @@ function toPaths(g: PathGeometry, segs: Segments, delta: number, q: number): Pat
 /** Schnittpunkte: z = −3 − k, Eintrag k nennt die Marken der beiden geschnittenen Kanten. */
 type Crossings = [number, number, number, number][];
 
-function execute(op: ClipType, subject: Paths64, clip: Paths64, crossings?: Crossings): PolyTree64 {
+function execute(
+  op: ClipType,
+  subject: Paths64,
+  clip: Paths64,
+  crossings?: Crossings,
+  fillRule: FillRule = FillRule.EvenOdd,
+): PolyTree64 {
   const c = new Clipper64();
   c.preserveCollinear = false;
   c.zCallback = (b1: Point64, t1: Point64, b2: Point64, t2: Point64, ip: Point64) => {
@@ -129,7 +135,7 @@ function execute(op: ClipType, subject: Paths64, clip: Paths64, crossings?: Cros
   c.addSubject(subject);
   if (clip.length > 0) c.addClip(clip);
   const tree = new PolyTree64();
-  c.execute(op, FillRule.EvenOdd, tree);
+  c.execute(op, fillRule, tree);
   return tree;
 }
 
@@ -360,7 +366,7 @@ function recover(path: Path64, ctx: Ctx): Cubic[] {
 }
 
 /** Kubiken einer geschlossenen Folge → Knoten (Griffe relativ, Strecken ohne Griffe). */
-function nodesOf(cs: readonly Cubic[]): PathNode[] {
+export function nodesOf(cs: readonly Cubic[]): PathNode[] {
   return cs.map((c, i) => {
     const pr = cs[(i - 1 + cs.length) % cs.length] as Cubic;
     const ix = isLineSegment(pr) ? 0 : pr[4] - c[0];
@@ -594,5 +600,90 @@ export function offsetContours(
   const res = inflatePaths(norm, delta / q, JoinType.Round, EndType.Polygon, 2, arcTol / q);
   return treePaths(execute(ClipType.Union, res, [])).map((p) =>
     p.flatMap((pt) => [tx + pt.x * q, ty + pt.y * q]),
+  );
+}
+
+// ---------- Import (Task_44): Füllregeln normalisieren, Strich als Wand ----------
+
+/** Konturen eines Elements in Gebietskoordinaten (geschlossen) mit seiner Füllregel */
+export interface FillSet {
+  contours: (readonly PathNode[])[];
+  fillRule: "nonzero" | "evenodd";
+}
+
+/** Teil = Außenkontur mit ihren Löchern, Konturen in Gebietskoordinaten */
+export interface NormalizedPart {
+  contours: PathNode[][];
+  recovered: boolean;
+}
+
+/**
+ * Normalisiert die Flächen mehrerer Elemente (je mit eigener Füllregel, Task_44 Research Abschnitt 4) zu
+ * überschneidungsfreien Teilen (gerade-ungerade, Löcher); Elemente untereinander werden vereinigt. Kurven werden
+ * aus den Ursprungssegmenten zurückgewonnen (wie bei den Booleschen Operationen).
+ */
+export function normalizeFill(doc: SceneDocument, sets: readonly FillSet[]): NormalizedPart[] {
+  const live = sets.filter((s) => s.contours.length > 0);
+  if (live.length === 0) return [];
+  const paths = live.map((s): PathGeometry => ({ kind: "path", contours: s.contours }));
+  const pr = prepare(doc, paths);
+  const int = paths.map((p) => toPaths(p, pr.segs, pr.delta, pr.q));
+  finishPrev(pr);
+  let tree: PolyTree64;
+  if (live.length === 1) {
+    const rule = (live[0] as FillSet).fillRule === "evenodd" ? FillRule.EvenOdd : FillRule.NonZero;
+    tree = execute(ClipType.Union, int[0] as Paths64, [], pr.crossings, rule);
+  } else {
+    const all: Paths64 = [];
+    live.forEach((s, k) => {
+      const rule = s.fillRule === "evenodd" ? FillRule.EvenOdd : FillRule.NonZero;
+      all.push(...treePaths(execute(ClipType.Union, int[k] as Paths64, [], pr.crossings, rule)));
+    });
+    tree = execute(ClipType.Union, all, [], pr.crossings, FillRule.NonZero);
+  }
+  return groups(tree).map((g) => {
+    const placed = groupToPath(g, pr);
+    const { x, y } = placed.transform;
+    return {
+      contours: placed.geometry.contours.map((c) =>
+        c.map(
+          (n): PathNode =>
+            n.length === 6 ? [n[0] + x, n[1] + y, n[2], n[3], n[4], n[5]] : [n[0] + x, n[1] + y],
+        ),
+      ),
+      recovered: placed.recovered,
+    };
+  });
+}
+
+/**
+ * Strich als Wand (Task_44 Research Abschnitt 6): Mittellinie (x, y, x, y, …, Gebietskoordinaten) um ±width/2
+ * versetzt. Ergebnis gerade-ungerade, Strecken.
+ */
+export function strokeOutline(
+  line: readonly number[],
+  closed: boolean,
+  width: number,
+  join: "miter" | "round" | "bevel",
+  cap: "butt" | "round" | "square",
+): WorldContour[] {
+  if (line.length < 4 || !(width > 0)) return [];
+  let ext = width;
+  for (const v of line) ext = Math.max(ext, Math.abs(v));
+  const q = ext * 2 ** -30;
+  const path: Path64 = [];
+  for (let i = 0; i + 1 < line.length; i += 2)
+    path.push({ x: Math.round((line[i] as number) / q), y: Math.round((line[i + 1] as number) / q) });
+  const jt = join === "round" ? JoinType.Round : join === "bevel" ? JoinType.Bevel : JoinType.Miter;
+  const et = closed
+    ? EndType.Joined
+    : cap === "round"
+      ? EndType.Round
+      : cap === "square"
+        ? EndType.Square
+        : EndType.Butt;
+  const res = inflatePaths([path], width / 2 / q, jt, et, 4, width / 100 / q);
+  return treePaths(execute(ClipType.Union, res, [], undefined, FillRule.NonZero)).map((p) =>
+    p.flatMap((pt) => [pt.x * q, pt.y * q]),
   );
 }

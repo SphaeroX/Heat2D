@@ -287,3 +287,23 @@
 .time-hist .hist-preview { position: absolute; top: calc(100% + var(--space-2)); transform: translateX(-50%); display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-1); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-popover); pointer-events: none; }
 .time-hist .hist-preview canvas { width: 96px; height: auto; image-rendering: pixelated; border-radius: var(--radius-sm); }
 .time-hist .hist-preview span { color: var(--text-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* === Umrisse als Körper importieren (Task_44, per Delegation ergänzt; nur Tokens) === */
+.dialog--import { width: min(920px, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); display: flex; flex-direction: column; }
+.dialog--import .dialog-body { flex: 1; min-height: 0; overflow: auto; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+.ed-import-preview { position: relative; display: grid; gap: var(--space-2); }
+.ed-import-preview canvas { width: 100%; height: auto; aspect-ratio: 4 / 3; background: var(--bg-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.ed-import-preview .ed-import-source { color: var(--text-muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-import-settings { display: grid; gap: var(--space-3); min-width: 0; }
+.ed-import-settings .field-row { grid-template-columns: 88px minmax(0, 1fr); }
+.ed-import-settings .segmented button { white-space: nowrap; }
+.ed-import-groups { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.ed-import-group { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--space-1) var(--space-2); align-items: center; padding: var(--space-2); background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.ed-import-group .swatch { width: 16px; height: 16px; border-radius: var(--radius-xs); border: 1px solid var(--border-control); }
+.ed-import-group .name { color: var(--text-primary); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-import-group .controls { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
+.ed-import-group.is-off { opacity: 0.55; }
+.ed-import-stats { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--text-secondary); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ed-import-warn { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; color: var(--warn); font-size: var(--fs-sm); }
+.ed-import-choice { display: flex; gap: var(--space-2); justify-content: flex-end; }
+@media (max-width: 760px) { .dialog--import .dialog-body { grid-template-columns: minmax(0, 1fr); } }

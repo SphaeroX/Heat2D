@@ -23,6 +23,7 @@ const MARK40 = "/* === Sonne II: Heliostat und Photovoltaik (Task_40";
 const MARK41 = "/* === Verschatter (Task_41";
 const MARK42 = "/* === Lektionen und Alles verschieben (Task_42";
 const MARK43 = "/* === Verlauf Stufe 2: Zeitleiste mit Vorschau (Task_43";
+const MARK44 = "/* === Umrisse als Körper importieren (Task_44";
 
 function block(text: string, mark = MARK): string {
   const a = text.indexOf(mark);
@@ -156,6 +157,13 @@ describe("Design-Kopie", () => {
   it("Block „Verlauf Stufe 2“ (Task_43) in editor.css = Entwurf, nur Tokens", () => {
     const design = block(readFileSync(resolve(root, "docs/design/haupt-editor.html"), "utf8"), MARK43);
     const code = block(readFileSync(resolve(root, "src/ui/theme/editor.css"), "utf8"), MARK43);
+    expect(code).not.toBe("fehlt");
+    expect(code).toBe(design);
+    expect(code).not.toMatch(/#[0-9a-fA-F]{3,8}/);
+  });
+  it("Block „Umrisse als Körper importieren“ (Task_44) in editor.css = Entwurf, nur Tokens", () => {
+    const design = block(readFileSync(resolve(root, "docs/design/haupt-editor.html"), "utf8"), MARK44);
+    const code = block(readFileSync(resolve(root, "src/ui/theme/editor.css"), "utf8"), MARK44);
     expect(code).not.toBe("fehlt");
     expect(code).toBe(design);
     expect(code).not.toMatch(/#[0-9a-fA-F]{3,8}/);

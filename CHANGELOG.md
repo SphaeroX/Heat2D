@@ -4,6 +4,10 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+### Neu
+
+- **SVG als Körper:** Flächen einer SVG-Datei werden zu Pfadformen – je Füllfarbe eine Gruppe mit eigenem Material, Rolle und Temperatur, Löcher nach der Füllregel, Kurven und Bögen exakt; Maßstab einpassen, wahre Größe oder Bezugsmaß; Vorschau mit Kennzahlen und Warnungen, ein Undo. Einstiege: Einfügen → Formen aus SVG, Datei → SVG als Körper importieren, Ziehen einer `.svg` aufs Feld (Rückfrage Bild/Körper), Inspector eines SVG-Bilds → In Körper umwandeln. Eigener, abhängigkeitsfreier und abgesicherter SVG-Leser; Kommandos `shape.importSvg` (mit `dryRun`) und `shape.importOutlines`.
+
 ## [1.1.0] – 2026-12-04
 
 ### Neu

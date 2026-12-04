@@ -158,6 +158,8 @@ Modell und Grenzen: [`research/Task_16-flaechenstrahlung.md`](research/Task_16-f
 ] }
 ```
 
+Importierte Umrisse (SVG-Import und Konturerkennung, seit Task_44) erzeugen gewöhnliche Pfadformen nach diesen Regeln – es gibt kein eigenes Feld und keinen Verweis auf die Quelldatei.
+
 Gerastert wird eine Pfadform über eine **flächentreue** Zerlegung der Kurven in Strecken (Toleranz min(Δx, Δy)/32, die Fläche jeder Kurve bleibt bis auf Rundung exakt); Strahlung und Treffertest verwenden dieselbe Zerlegung. Herleitung: `docs/research/Task_23-freiform-splines.md`.
 
 **Behälter (`container`, optional, seit Task_31 ohne Versionssprung):** Eine Form mit `container` ist eine Wand (Material der Form) um einen Hohlraum, der teilweise mit einem zweiten Material gefüllt ist.

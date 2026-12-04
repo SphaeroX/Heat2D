@@ -128,22 +128,23 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
 - 2026-12-04: Angelegt auf Wunsch des Nutzers (SVG, z. B. Seitenansicht eines Autos, als rechnende Körper statt nur als Bild). Task_45 (Konturerkennung aus Pixelbildern) nutzt die Übernahme-Pipeline und den Dialog aus diesem Task.
+- 2026-12-04: Research abgeschlossen: [`docs/research/Task_44-svg-import.md`](../../docs/research/Task_44-svg-import.md). **Entscheidungen per Delegation** (Empfehlungen der Research übernommen): eigener SVG-Leser ohne neue Abhängigkeit; Zeichenreihenfolge statt Subtraktion; Gruppen nach Füllfarbe, Formreihenfolge nach erstem Auftreten; Vereinfachung ½ Zelle nur für reine Polygone (Kurven exakt); geschlossene Striche als Fläche, offene weglassen; Einpassen mit 10 % Rand als Standard; Inspector-Aktion „In Körper umwandeln“ aufgenommen. Design (Dialog, Einstiege, Rückfrage beim Ziehen) per Delegation, Sichtprüfung durch den Nutzer offen.
+- 2026-12-04: Umgesetzt und geprüft (Unit, Physik, API, Design-Kopie, E2E). Screenshot `docs/screens/task44-svg-import.png`.
 
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Modul `src/core/scene/import/` (`xml.ts` Parser mit Schranken, `svg-path.ts` Pfaddaten und Bögen, `svg.ts` Leser, `types.ts` Quellschnittstelle, `outlines.ts` Pipeline `planImport`/`importCommand`/`imageMatrix`); `boolean.ts` um `normalizeFill` und `strokeOutline` erweitert, `execute` mit Füllregel-Parameter. API `shape.importSvg` (mit `dryRun`, Bezugsmaß, Gruppen) und `shape.importOutlines` (Knoten wie Pfadformen, Quelleinheit `unit`, `yDown`). Dialog `OutlineImportDialog.svelte`, Einfügen-Flyout, Datei-Menü, Ziehen-Ablegen mit Rückfrage, Inspector „In Körper umwandeln“. Abweichungen: Rolle im Dialog nur Körper/feste Temperatur (Wärmequellen danach im Inspector); kein Worker – die Planung einer 1-MB-Datei bleibt unter der Testgrenze, die Vorschau ist entprellt (120 ms); `ImportSource.viewport` ergänzt, damit ein SVG-Bild exakt an seiner Stelle übernommen wird.
+- **Learnings & Stolpersteine:** Füllflächen werden vor der Normalisierung geschlossen (Lücke 10⁻⁹·Gebiet), sonst verliert Clipper offene Konturen. Strichbreite skaliert mit √|det| der Gesamtmatrix; bei stark ungleichen Singulärwerten Warnung `strokeApprox`. In den Feldzeilen (`.field-row`, Raster 96 px + 1fr) wächst die Spalte mit dem breitesten Segmentschalter – im Dialog deshalb `88px minmax(0, 1fr)` und Spalte 380 px. „Wahre Größe“ ohne absolute Breite/Höhe der Datei ist ein Fehler (`unit` null), der Knopf ist dann deaktiviert. Ein leerer Plan (alles weggelassen) ist kein Fehler, sondern hat Warnungen; erst `shape.importSvg` ohne `dryRun` lehnt ihn ab.
+- **Wichtige Entscheidungen und ihre Gründe:** Siehe Notizen (per Delegation). Kein neues Szenenfeld: Import erzeugt gewöhnliche Pfadformen, damit Teilen, Rasterung und Undo unverändert gelten. Gruppenschlüssel = normalisierte Füllfarbe (`#rrggbb`, `gradient`, `none`), Anzeigename aus `inkscape:label`/`id` des ersten Elements.
+- **Auswirkungen auf Folge-Tasks:** Task_45 liefert eine `ImportSource` (Pixelkonturen, `yDown: true`, `unit` = Meter je Pixel oder null) und öffnet denselben Dialog mit `initial` (z. B. `placement: { mode: "matrix", m: imageMatrix(viewport, bild) }` für die Lage des nachgezeichneten Bilds). `shape.importOutlines` ist der Weg für Skripte.
+- **Hinweise zu Tests und Befehlen:** `npx vitest run tests/unit/core/scene/import tests/unit/sim/svg-import-physics.test.ts tests/unit/api/import-api.test.ts`; E2E `npx playwright test tests/e2e/svg-import.spec.ts --project=app` (Screenshot mit `HEAT2D_E2E_SHOTS`). Fixture `tests/fixtures/svg/auto.svg` (selbst gezeichnet).

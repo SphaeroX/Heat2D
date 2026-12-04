@@ -254,6 +254,66 @@ Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mi
 await heat.call("shape.add", {"kind":"rect","x":"120 mm","y":"50 mm","width":"30 mm","height":"10 mm","material":"copper"});
 ```
 
+### `shape.importSvg`
+
+Übernimmt die Flächen einer SVG-Datei als Pfadformen (Task_44): je Füllfarbe eine Gruppe mit eigenem Material, Löcher nach der Füllregel, Bögen und Kurven exakt, Polygone auf ½ Zelle vereinfacht. Text, Bilder, Verläufe und Masken werden ignoriert und gemeldet. dryRun liefert nur den Plan (Gruppen, Kennzahlen, Warnungen). Ein Schritt der Historie.
+
+- Bearbeitung: ja
+- Rückgabe: { ids, groups: [{ key, label, outlines, material, include }], stats: { shapes, parts, holes, nodes, minWidth }, warnings: [{ code, count, detail? }], scale (m je Quelleinheit), bounds { x0, y0, x1, y1 } } (dryRun ohne ids)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `svg` | Text | ja | SVG-Text (UTF-8, ≤ 8 Mio. Zeichen, keine DTD mit Entitäten) |
+| `placement` | `fit` \\| `trueSize` \\| `reference` | nein | Maßstab: fit = ins Gebiet einpassen (Standard, Rand margin), trueSize = wahre Größe aus der Datei, reference = ein Maß des Inhalts vorgeben |
+| `margin` | Zahl | nein | Rand beim Einpassen je Seite (Anteil, Standard 0,1) |
+| `referenceAxis` | `width` \\| `height` | nein | Bezugsmaß: Breite oder Höhe des Inhalts (Standard width) |
+| `referenceLength` | Zahl \| Text mit Einheit | nein | Bezugsmaß: wahre Länge dieser Ausdehnung [m oder Text mit Einheit] |
+| `anchor` | `center` \\| `bottom` | nein | Lage: Mitte des Gebiets (Standard) oder mittig auf dem Boden; x/y setzen die Mitte direkt |
+| `x` | Zahl \| Text mit Einheit | nein | Mitte des Inhalts x (statt anchor) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mitte des Inhalts y (statt anchor) [m oder Text mit Einheit] |
+| `simplify` | Zahl \| Text mit Einheit | nein | Toleranz der Polygon-Vereinfachung (Standard ½ Zelle, 0 = aus); Kurven bleiben exakt [m oder Text mit Einheit] |
+| `merge` | true/false | nein | Teile einer Gruppe zu einer Form vereinen (Standard true) |
+| `strokeMode` | `fill` \\| `wall` \\| `skip` | nein | geschlossene Striche: fill = Fläche (Standard), wall = Wand der Strichbreite, skip = weglassen |
+| `openStrokes` | `wall` \\| `skip` | nein | offene Striche als Wand der Strichbreite oder weglassen (Standard) |
+| `minArea` | Zahl | nein | kleinere Teile weglassen (m², Standard ¼ Zellfläche) |
+| `groups` | JSON | nein | je Gruppenschlüssel (Füllfarbe #rrggbb bzw. group) { material?, role?, initialTemperature? (K oder Text), include? (false = weglassen) }; ohne Material gilt das der zuletzt gezeichneten Form |
+| `dryRun` | true/false | nein | nur planen: Gruppen, Kennzahlen, Warnungen, Lage; nichts ändern |
+
+```js
+await heat.call("shape.importSvg", {"svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40mm\" height=\"20mm\" viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\" fill=\"#b87333\"/></svg>","placement":"trueSize","groups":{"#b87333":{"material":"copper"}}});
+```
+
+### `shape.importOutlines`
+
+Übernimmt generische Umrisse als Pfadformen – derselbe Weg wie shape.importSvg, für Skripte und die Konturerkennung: Konturen aus Knoten [x, y] oder [x, y, ix, iy, ox, oy] in Quellkoordinaten (Einheit unit, y nach oben oder mit yDown nach unten), je Umriss Gruppe und Füllregel.
+
+- Bearbeitung: ja
+- Rückgabe: { ids, groups: [{ key, label, outlines, material, include }], stats: { shapes, parts, holes, nodes, minWidth }, warnings: [{ code, count, detail? }], scale (m je Quelleinheit), bounds { x0, y0, x1, y1 } } (dryRun ohne ids)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `outlines` | Liste von JSON | ja | Umrisse in Quellkoordinaten |
+| `unit` | Zahl \| Text mit Einheit | nein | Länge einer Quelleinheit (für placement trueSize; Standard 1 m) [m oder Text mit Einheit] |
+| `yDown` | true/false | nein | y der Quelle zeigt nach unten (Bilder, SVG) |
+| `placement` | `fit` \\| `trueSize` \\| `reference` | nein | Maßstab: fit = ins Gebiet einpassen (Standard, Rand margin), trueSize = wahre Größe aus der Datei, reference = ein Maß des Inhalts vorgeben |
+| `margin` | Zahl | nein | Rand beim Einpassen je Seite (Anteil, Standard 0,1) |
+| `referenceAxis` | `width` \\| `height` | nein | Bezugsmaß: Breite oder Höhe des Inhalts (Standard width) |
+| `referenceLength` | Zahl \| Text mit Einheit | nein | Bezugsmaß: wahre Länge dieser Ausdehnung [m oder Text mit Einheit] |
+| `anchor` | `center` \\| `bottom` | nein | Lage: Mitte des Gebiets (Standard) oder mittig auf dem Boden; x/y setzen die Mitte direkt |
+| `x` | Zahl \| Text mit Einheit | nein | Mitte des Inhalts x (statt anchor) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mitte des Inhalts y (statt anchor) [m oder Text mit Einheit] |
+| `simplify` | Zahl \| Text mit Einheit | nein | Toleranz der Polygon-Vereinfachung (Standard ½ Zelle, 0 = aus); Kurven bleiben exakt [m oder Text mit Einheit] |
+| `merge` | true/false | nein | Teile einer Gruppe zu einer Form vereinen (Standard true) |
+| `strokeMode` | `fill` \\| `wall` \\| `skip` | nein | geschlossene Striche: fill = Fläche (Standard), wall = Wand der Strichbreite, skip = weglassen |
+| `openStrokes` | `wall` \\| `skip` | nein | offene Striche als Wand der Strichbreite oder weglassen (Standard) |
+| `minArea` | Zahl | nein | kleinere Teile weglassen (m², Standard ¼ Zellfläche) |
+| `groups` | JSON | nein | je Gruppenschlüssel (Füllfarbe #rrggbb bzw. group) { material?, role?, initialTemperature? (K oder Text), include? (false = weglassen) }; ohne Material gilt das der zuletzt gezeichneten Form |
+| `dryRun` | true/false | nein | nur planen: Gruppen, Kennzahlen, Warnungen, Lage; nichts ändern |
+
+```js
+await heat.call("shape.importOutlines", {"outlines":[{"contours":[[[0,0],[30,0],[30,10],[0,10]]],"group":"a"}],"unit":"1 mm","placement":"trueSize","groups":{"a":{"material":"copper"}}});
+```
+
 ### `shape.update`
 
 Ändert Name, Material, Rolle oder Anfangstemperatur einer Form (nicht genannte Felder bleiben).

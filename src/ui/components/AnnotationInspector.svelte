@@ -21,6 +21,7 @@ let {
   annotation: a,
   onCommand,
   onPreview,
+  onConvert = undefined,
 }: {
   t: Translate;
   locale: Locale;
@@ -28,6 +29,8 @@ let {
   annotation: Annotation;
   onCommand: (cmd: Command) => void;
   onPreview: (cmd: Command | null) => void;
+  /** SVG-Bild in Körper umwandeln (Task_44): öffnet den Import-Dialog mit Lage und Größe des Bilds */
+  onConvert?: ((a: Annotation & { kind: "image" }) => void) | undefined;
 } = $props();
 
 const KIND: Record<Annotation["kind"], { icon: IconName; key: MessageKey }> = {
@@ -139,6 +142,11 @@ const sensors = $derived(sceneSensors(doc));
         <button class="btn btn--sm" type="button" data-testid="annot-background" onclick={() => change(backgroundChanges(doc))}>
           {t("annot.asBackground")}
         </button>
+        {#if onConvert && a.src.startsWith("data:image/svg+xml")}
+          <button class="btn btn--sm" type="button" data-testid="annot-convert" onclick={() => a.kind === "image" && onConvert?.(a)}>
+            {t("import.convert")}
+          </button>
+        {/if}
       </div>
       <input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/svg+xml" hidden data-testid="annot-file" onchange={loadImage} />
       {#if imageError}<p class="help annot-error" role="alert">{t(imageError)}</p>{/if}
