@@ -322,9 +322,7 @@ export const en: Record<MessageKey, string> = {
   "gpu.lost.body": "Recreating GPU resources …",
 
   "file.new": "New scene",
-  "file.example": "Open example",
-  "file.exampleFlow": "Example: channel with obstacle",
-  "file.exampleSun": "Example: sunlit house with controlled heating",
+  "empty.examples": "Examples …",
   "edit.copy": "Copy",
   "edit.cut": "Cut",
   "edit.paste": "Paste",
@@ -645,7 +643,11 @@ export const en: Record<MessageKey, string> = {
   "pwa.updateText": "Heat2D has been updated. Reload to use it (save your scene first).",
   "pwa.reload": "Reload",
   "gallery.title": "Gallery",
-  "gallery.menu": "Gallery and validation …",
+  "gallery.menu": "Examples and gallery …",
+  "gallery.flowHint": "Flow needs WebGPU – in CPU mode the example runs without flow (conduction only)",
+  "gallery.coarse": "coarse grid",
+  "gallery.coarseHint":
+    "Thin parts (window glass) span only a few cells – temperatures inside are coarse; the accuracy indicator may warn.",
   "gallery.examples": "Examples",
   "gallery.validation": "Validation",
   "gallery.gpuHint": "Flow or this case needs WebGPU (not available in CPU mode)",

@@ -24,7 +24,8 @@ test("Tracer und Stromlinien flüssig, Leitungs-Zeitraffer bedienbar", async ({ 
   await page.goto("/");
   await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId("file-menu").click();
-  await page.getByTestId("file-example-flow").click();
+  await page.getByTestId("file-gallery").click();
+  await page.getByTestId("gallery-open-kanal").click();
   await expect(page.getByTestId("flow-status")).toContainText("Strömung Δt", { timeout: 20_000 });
   await expect(page.getByTestId("switch-tracers")).not.toHaveAttribute("aria-disabled", "true", {
     timeout: 20_000,

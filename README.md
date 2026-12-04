@@ -27,7 +27,7 @@ Heat2D ist ein Sandkasten für Wärmeübertragung im Stil von Energy2D – neu g
 | ![Strahlungsschild](docs/screens/hero-strahlungsschild.png)         | ![Validierungsgalerie](docs/screens/task21-validierung.png) |
 | **Wärmestrahlung:** blankes Aluminium als Strahlungsschild          | **Validierung** auf dem eigenen Gerät: Soll, Ist, Ampel     |
 | ![Haus in der Sonne](docs/screens/task17-haus-sonne.png)            | ![Galerie](docs/screens/task21-galerie.png)                 |
-| **Sonne und Thermostat:** Haus mit Tagesgang und geregelter Heizung | **Galerie** mit zwölf Beispielen                            |
+| **Sonne und Thermostat:** Haus mit Tagesgang und geregelter Heizung | **Galerie** mit fünfzehn Beispielen                         |
 
 ## Funktionen
 

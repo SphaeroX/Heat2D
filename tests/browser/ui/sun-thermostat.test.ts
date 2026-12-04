@@ -62,8 +62,11 @@ async function loadExample(el: HTMLElement) {
   await waitFor(() => q(el, "file-menu") !== null);
   q(el, "file-menu")?.click();
   flushSync();
-  await waitFor(() => q(el, "file-example-sun") !== null);
-  q(el, "file-example-sun")?.click();
+  await waitFor(() => q(el, "file-gallery") !== null);
+  q(el, "file-gallery")?.click();
+  flushSync();
+  await waitFor(() => q(el, "gallery-open-haus") !== null);
+  q(el, "gallery-open-haus")?.click();
   flushSync();
 }
 

@@ -79,8 +79,11 @@ async function loadFlowExample(el: HTMLElement) {
   await waitFor(() => q(el, "file-menu") !== null);
   q(el, "file-menu")?.click();
   flushSync();
-  await waitFor(() => q(el, "file-example-flow") !== null);
-  q(el, "file-example-flow")?.click();
+  await waitFor(() => q(el, "file-gallery") !== null);
+  q(el, "file-gallery")?.click();
+  flushSync();
+  await waitFor(() => q(el, "gallery-open-kanal") !== null);
+  q(el, "gallery-open-kanal")?.click();
   flushSync();
 }
 

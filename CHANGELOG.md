@@ -2,6 +2,16 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [Unveröffentlicht]
+
+### Neu
+
+- **Beispiel „Auto im Windkanal“:** 30 cm langes Modellauto mit warmem Motor, Scheiben und Rädern in einem Windkanal (Anströmung 5 cm/s); Nachlauf mit Wirbeln trägt die Motorwärme fort.
+
+### Geändert
+
+- **Beispiele nur noch in der Galerie:** Die Einträge „Beispiel öffnen“, „Beispiel: Kanal mit Hindernis“ und „Beispiel: Haus in der Sonne …“ sind aus dem Datei-Menü entfallen; „Haus in der Sonne mit geregelter Heizung“ steht jetzt in der Galerie (Badge „grobes Gitter“). Der Menüeintrag heißt „Beispiele und Galerie …“, die leere Szene bietet „Beispiele …“.
+
 ## [1.2.0] – 2026-12-04
 
 ### Neu

@@ -72,7 +72,7 @@
 
 ## Galerie, Validierung, Teilen
 
-- **Datei → Galerie und Validierung …:** zwölf Beispiele in fünf Kategorien; die **Validierung** rechnet ISO 10211, de Vahl Davis, Rayleigh-Bénard, Hohlraum, DFG-Zylinder und Sichtfaktoren auf deinem Gerät nach und zeigt Soll, Ist, Abweichung und Ampel.
+- **Datei → Beispiele und Galerie …:** alle Beispiele (fünfzehn in fünf Kategorien, u. a. „Kanal mit Hindernis“, „Auto im Windkanal“, „Haus in der Sonne mit geregelter Heizung“), Lektionen und Validierung; in einer leeren Szene führt **Beispiele …** direkt dorthin; die **Validierung** rechnet ISO 10211, de Vahl Davis, Rayleigh-Bénard, Hohlraum, DFG-Zylinder und Sichtfaktoren auf deinem Gerät nach und zeigt Soll, Ist, Abweichung und Ampel.
 - **Lektionen** (Reiter in der Galerie): Folgen von Beispielszenen mit Erklärtext je Schritt; **Weiter**/**Zurück** in der Karte oben links lädt die Szene des Schritts (Zeit 0) und stellt die passende Ansicht ein, Einklappen lässt nur Titel und Knöpfe stehen. Direkt aufrufbar über die Adresse `?lesson=waermeleitung&step=2`, auch eingebettet (`?embed=1&lesson=…`). Grenzen: zwei mitgelieferte Lektionen, eigene Lektionen noch nicht.
 - **Datei → Teilen und exportieren …:** Link mit der ganzen Szene (nichts wird hochgeladen), iframe-Snippet zum Einbetten (z. B. in Moodle), Export als PNG mit Legende, Video (WebM), Sensor-CSV und Temperaturfeld (CSV, VTK).
 

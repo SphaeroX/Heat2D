@@ -11,7 +11,8 @@ test("Schwerkraft: Mond, 30°, Pfeil im Feld, radial, Undo", async ({ page }) =>
   await page.goto("/");
   await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId("file-menu").click();
-  await page.getByTestId("file-example-flow").click();
+  await page.getByTestId("file-gallery").click();
+  await page.getByTestId("gallery-open-kanal").click();
   await page.getByTestId("tab-scene").click();
   const mag = page.getByTestId("gravity-magnitude");
   await mag.fill("1,62");

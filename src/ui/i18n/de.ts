@@ -324,9 +324,7 @@ export const de = {
   "gpu.lost.body": "Die GPU-Ressourcen werden neu erzeugt …",
 
   "file.new": "Neue Szene",
-  "file.example": "Beispiel öffnen",
-  "file.exampleFlow": "Beispiel: Kanal mit Hindernis",
-  "file.exampleSun": "Beispiel: Haus in der Sonne mit geregelter Heizung",
+  "empty.examples": "Beispiele …",
   "edit.copy": "Kopieren",
   "edit.cut": "Ausschneiden",
   "edit.paste": "Einfügen",
@@ -649,7 +647,11 @@ export const de = {
     "Heat2D wurde aktualisiert. Neu laden, um sie zu verwenden (die Szene bitte vorher speichern).",
   "pwa.reload": "Neu laden",
   "gallery.title": "Galerie",
-  "gallery.menu": "Galerie und Validierung …",
+  "gallery.menu": "Beispiele und Galerie …",
+  "gallery.flowHint": "Strömung braucht WebGPU – im CPU-Modus läuft das Beispiel ohne Strömung (nur Wärmeleitung)",
+  "gallery.coarse": "grobes Gitter",
+  "gallery.coarseHint":
+    "Dünne Bauteile (Fensterglas) haben nur wenige Zellen – Temperaturen darin sind grob; die Genauigkeitsampel kann warnen.",
   "gallery.examples": "Beispiele",
   "gallery.validation": "Validierung",
   "gallery.gpuHint": "Strömung bzw. dieser Fall braucht WebGPU (im CPU-Modus nicht verfügbar)",

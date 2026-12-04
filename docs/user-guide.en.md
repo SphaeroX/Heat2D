@@ -72,7 +72,7 @@
 
 ## Gallery, validation, sharing
 
-- **File → Gallery and validation …:** twelve examples in five categories; **validation** recomputes ISO 10211, de Vahl Davis, Rayleigh–Bénard, the cavity, the DFG cylinder and view factors on your device and shows target, measured value, deviation and verdict.
+- **File → Examples and gallery …:** all examples (fifteen in five categories, e.g. “Channel with obstacle”, “Car in a wind tunnel”, “House in the sun with controlled heating”), lessons and validation; in an empty scene **Examples …** leads straight there; **validation** recomputes ISO 10211, de Vahl Davis, Rayleigh–Bénard, the cavity, the DFG cylinder and view factors on your device and shows target, measured value, deviation and verdict.
 - **Lessons** (tab in the gallery): sequences of example scenes with an explanation per step; **Next**/**Back** in the card at the top left loads the scene of the step (time 0) and sets the matching view, collapsing leaves only title and buttons. Open directly via `?lesson=waermeleitung&step=2`, also embedded (`?embed=1&lesson=…`). Limits: two built-in lessons, no custom lessons yet.
 - **File → Share and export …:** a link that contains the whole scene (nothing is uploaded), an iframe snippet for embedding (e.g. in Moodle), export as PNG with legend, video (WebM), sensor CSV and temperature field (CSV, VTK).
 

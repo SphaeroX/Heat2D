@@ -23,7 +23,8 @@ test("Haus in der Sonne: stabil mit Sonne, Strahlung, Konvektion und Thermostat"
   await page.goto("/");
   await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId("file-menu").click();
-  await page.getByTestId("file-example-sun").click();
+  await page.getByTestId("file-gallery").click();
+  await page.getByTestId("gallery-open-haus").click();
   await expect(page.getByTestId("sun-status")).toContainText(/W\/m²|Horizont/, { timeout: 60_000 });
   await expect(page.getByTestId("thermostats")).toBeVisible({ timeout: 30_000 });
   const room = page.getByTestId("sensor-value").first();

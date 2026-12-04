@@ -13,7 +13,8 @@ test("Teilen-Link und iframe-Einbettung", async ({ page, browser }) => {
   await page.goto("/");
   await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId("file-menu").click();
-  await page.getByTestId("file-example-sun").click();
+  await page.getByTestId("file-gallery").click();
+  await page.getByTestId("gallery-open-haus").click();
   await page.getByTestId("file-menu").click();
   await page.getByTestId("file-share").click();
   const linkBox = page.getByTestId("share-link");

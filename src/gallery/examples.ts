@@ -1,7 +1,9 @@
 // Beispielgalerie (Task_21): eigene Szenen (keine Energy2D-Dateien) in Kategorien, je mit Erklärung DE/EN.
 // Jede Szene nutzt nur Bibliotheksmaterialien, löst jeden Körper mit ≥ 10 Zellen auf und läuft ohne Warnung der
-// Genauigkeitsampel (tests/unit/gallery/, tests/browser/ui/gallery.test.ts).
+// Genauigkeitsampel (tests/unit/gallery/, tests/browser/ui/gallery.test.ts). Ausnahme: `coarse` (siehe dort).
 
+import auto from "../core/scene/examples/auto-windkanal.json?raw";
+import haus from "../core/scene/examples/haus-sonne.json?raw";
 import heizkoerper from "../core/scene/examples/heizkoerper-fenster.json?raw";
 import infrarot from "../core/scene/examples/infrarot-heizung.json?raw";
 import kanal from "../core/scene/examples/kanal-hindernis.json?raw";
@@ -35,6 +37,11 @@ export interface GalleryExample {
   text: { de: string; en: string };
   /** braucht WebGPU (Strömung) */
   gpu: boolean;
+  /**
+   * Ausnahme von der Regel „≥ 10 Zellen je Körper“ (mit Freigabe des Nutzers, 2026-12-04): dünne Bauteile, die
+   * realistisch nicht dicker sein können (Fensterglas). Mindestens 2 Zellen; die Karte zeigt „grobes Gitter“.
+   */
+  coarse?: true;
 }
 
 export const GALLERY: readonly GalleryExample[] = [
@@ -94,6 +101,19 @@ export const GALLERY: readonly GalleryExample[] = [
     gpu: false,
   },
   {
+    id: "haus",
+    category: "sun",
+    file: haus,
+    title: { de: "Haus in der Sonne mit geregelter Heizung", en: "House in the sun with controlled heating" },
+    text: {
+      de: "Die Sonne scheint durch das Fenster auf den Boden, ein Thermostat regelt die Heizung. Über den Tag ändern sich Sonnenstand und Schatten – die Heizung muss weniger leisten, wenn die Sonne den Raum wärmt.",
+      en: "The sun shines through the window onto the floor while a thermostat controls the heater. Over the day the sun position and shadows change – the heater has to deliver less while the sun warms the room.",
+    },
+    gpu: true,
+    // Fensterglas 8 cm bei 3,9 cm Zellweite = 2 Zellen; feineres Gitter (1024 × 512) rechnet ≈ 16× langsamer
+    coarse: true,
+  },
+  {
     id: "heizkoerper",
     category: "convection",
     file: heizkoerper,
@@ -134,6 +154,17 @@ export const GALLERY: readonly GalleryExample[] = [
     text: {
       de: "Luft strömt um einen Zylinder und ein Leitblech; hinter dem Zylinder lösen sich Wirbel ab. Feld „Wirbelstärke“ wählen.",
       en: "Air flows around a cylinder and a baffle; vortices shed behind the cylinder. Choose the “vorticity” field.",
+    },
+    gpu: true,
+  },
+  {
+    id: "auto",
+    category: "convection",
+    file: auto,
+    title: { de: "Auto im Windkanal", en: "Car in a wind tunnel" },
+    text: {
+      de: "Ein 30 cm langes Modellauto mit warmem Motor steht im Windkanal. Die Luft strömt über Haube und Dach, hinter dem Heck bildet sich ein Nachlauf mit Wirbeln, der die Motorwärme mitnimmt. Tracer, Stromlinien und das Feld „Wirbelstärke“ zeigen die Umströmung.",
+      en: "A 30 cm model car with a warm engine stands in a wind tunnel. Air flows over bonnet and roof; behind the tail a wake with vortices forms and carries the engine heat away. Tracers, streamlines and the “vorticity” field show the flow around the car.",
     },
     gpu: true,
   },

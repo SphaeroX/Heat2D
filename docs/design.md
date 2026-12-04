@@ -498,7 +498,7 @@ Im Entwurf nicht gezeichnete, für das Bearbeiten nötige Teile; ergänzt im Blo
 - **Dropdowns** sind die Design-Komponente `.select` + `.menu` (`role=listbox`), nicht mehr native Selects; Auflösung mit Δx als Trail.
 - **Eingabefelder mit Kürzel-Präfix** (X, Y, B/W, H) zeigen die Einheit wie im Entwurf im Abschnittskopf („mm“), Felder ohne Präfix im Feld; ab 100 Anzeigeeinheiten ohne Nachkommastelle. Präfix scrubbar.
 - **Statusleiste** zusätzlich „Schritte N“ (Schrittzahl, früher in der Kopfleiste); Zeiger x/y in mm (T unter dem Zeiger folgt mit Task_09/10).
-- **Menü „Bearbeiten“** (Rückgängig, Wiederholen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Löschen mit Kürzeln) und Datei-Menü mit „Neue Szene“, „Beispiel öffnen“.
+- **Menü „Bearbeiten“** (Rückgängig, Wiederholen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Löschen mit Kürzeln) und Datei-Menü mit „Neue Szene“ und „Beispiele und Galerie …“ (Beispiele liegen seit 1.2.x nur noch in der Galerie, Nutzerwunsch).
 - Nicht umgesetzt (offen): Abschnitt „Anzeige“ im Inspector (Inhalt nicht entworfen), Physik-Schalter im Szenen-Tab, Kontextmenü bei langem Drücken. (Zeitraffer-Auswahl: seit Task_15.) (Link „Materialbibliothek öffnen“ und Ränder: seit Task_08.)
 
 ### Pfadformen: Spline, Freihand, Knoten, Verbinden (Task_23, per Delegation)
@@ -622,7 +622,7 @@ Ergänzt als Ansicht „CPU-Modus“ in [`docs/design/haupt-editor.html`](design
 
 Neue Komponente `GalleryDialog.svelte` aus Design-System-Bausteinen (`.dialog` 880 × 720 px, `.tabs`/`.tab`, Karten auf `--bg-panel` mit `--radius-md`, `.badge--outline` „WebGPU“, `.badge--ok`/`--error`), nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus** (der Task sah eine Abnahme im Artefakt vor). Abgleich: `galerie.png`, `validierung.png` aus `tests/e2e/gallery.spec.ts` (Ablage `docs/screens/task21-*.png`).
 
-- **Datei → Galerie und Validierung …:** Tab *Beispiele*: Kategorien als Überschriften, Karten (Titel, Badge „WebGPU“ bei Strömung, Erklärung, „Öffnen“; ohne WebGPU deaktiviert mit Tooltip). Tab *Validierung*: Hinweistext mit Modus, „Schnelle Fälle ausführen“, „Alle ausführen“ bzw. „Abbrechen“; Tabelle Fall (Titel, Kenngröße · Quelle · Laufzeit, Details in Monospace, Fehler `help--error`) · Soll (± Toleranz bzw. „≤“, „<“, „>“) · Ist · Abweichung · Ampel-Badge „erfüllt“/„verfehlt“ bzw. Fortschritt in % · „Ausführen“.
+- **Datei → Beispiele und Galerie …** (bis 1.2.0 „Galerie und Validierung …“; die Menüeinträge „Beispiel öffnen“, „Beispiel: Kanal …“, „Beispiel: Haus …“ sind entfallen, die leere Szene bietet „Beispiele …“): Tab *Beispiele*: Kategorien als Überschriften, Karten (Titel, Badge „WebGPU“ bei Strömung, Badge „grobes Gitter“ mit Tooltip bei Ausnahmen von der Zellregel (`coarse`, nur „Haus in der Sonne“), Erklärung, „Öffnen“; ohne WebGPU öffnen Beispiele mit Strömung trotzdem und laufen ohne Strömung, Tooltip am Badge und Knopf erklärt es – wie früher über das Datei-Menü). Tab *Validierung*: Hinweistext mit Modus, „Schnelle Fälle ausführen“, „Alle ausführen“ bzw. „Abbrechen“; Tabelle Fall (Titel, Kenngröße · Quelle · Laufzeit, Details in Monospace, Fehler `help--error`) · Soll (± Toleranz bzw. „≤“, „<“, „>“) · Ist · Abweichung · Ampel-Badge „erfüllt“/„verfehlt“ bzw. Fortschritt in % · „Ausführen“.
 
 ### Teilen, Einbetten, Export (Task_20, per Delegation)
 
@@ -847,7 +847,7 @@ Ergänzt als Ansicht „Strömung“ in [`docs/design/haupt-editor.html`](design
 - **Feldwahl:** nur in Szenen mit Strömung steht vorn in der Ansicht-Leiste (Tablet: im Ansicht-Popover) „Feld“ als `.segmented` Temperatur | Geschwindigkeit; Browser-Einstellung (`heat2d.view`, Feld `field`), nicht Teil der Szene. Geschwindigkeit = |u| in den Zellmitten, Farbskala immer **Viridis** (Grundsatz „Geschwindigkeit: viridis“); Isothermen/Wärmestrom deaktiviert mit Tooltip.
 - **Legende Geschwindigkeit:** Titel „|u|“ mit Einheit m/s, Bereich automatisch 0 … schöne Obergrenze der CFL-Schranke max(|u|/Δx + |v|/Δy)·max(Δx, Δy) (kann |u|max um bis zu √2 überschätzen), Text „auto“ statt Schloss-Knopf.
 - **Statusleiste:** „Strömung Δt … · n Teilschritte/Bild“ (Tooltip mit Strömungszeit); Fehler als `badge--error` (NaN/Inf, ungültige Szene), CPU-Modus `badge--warn` „Strömung: nur mit WebGPU“ und Feldwahl „Geschwindigkeit“ deaktiviert mit Begründung.
-- **Datei-Menü:** „Beispiel: Kanal mit Hindernis“ (`src/core/scene/examples/kanal-hindernis.json`).
+- **Galerie:** „Kanal mit Hindernis“ (`src/core/scene/examples/kanal-hindernis.json`; bis 1.2.0 im Datei-Menü).
 
 ### Touch-Gesten (Tablet)
 

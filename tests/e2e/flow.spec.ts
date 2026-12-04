@@ -13,7 +13,8 @@ test("Kanal mit Hindernis läuft in der App", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId("file-menu").click();
-  await page.getByTestId("file-example-flow").click();
+  await page.getByTestId("file-gallery").click();
+  await page.getByTestId("gallery-open-kanal").click();
   const status = page.getByTestId("flow-status");
   await expect(status).toContainText("Strömung Δt", { timeout: 20_000 });
   await expect(page.getByTestId("field-speed")).toBeEnabled({ timeout: 20_000 });

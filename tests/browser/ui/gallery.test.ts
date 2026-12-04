@@ -90,7 +90,7 @@ describe("Galerie in der App", () => {
 
 describe("Smoke-Test der Galerie-Szenen auf der GPU", () => {
   for (const g of GALLERY) {
-    it(`${g.id}: ≥ 100 Schritte ohne Warnung der Genauigkeitsampel`, async () => {
+    it(`${g.id}: ≥ 100 Schritte ohne Warnung der Genauigkeitsampel (coarse: nur Auflösung)`, async () => {
       start();
       await waitFor(() => api !== null);
       const a = api as HeatApi;
@@ -114,7 +114,11 @@ describe("Smoke-Test der Galerie-Szenen auf der GPU", () => {
         30_000,
         `${g.id} Bilanz`,
       );
-      expect(level, `${g.id}: ${checks}`).toBe("ok");
+      if (g.coarse) {
+        // Ausnahme (Freigabe des Nutzers 2026-12-04): nur die Auflösung darf warnen, alles andere muss gut sein
+        for (const c of JSON.parse(checks) as { key: string; level: string }[])
+          expect(c.level, `${g.id}: ${checks}`).toBe(c.key === "resolution" ? "warn" : "ok");
+      } else expect(level, `${g.id}: ${checks}`).toBe("ok");
       const st = a.callSync("sim.status") as { value: { flow: { failed: boolean } | null } };
       expect(st.value.flow?.failed ?? false).toBe(false);
     }, 150_000);

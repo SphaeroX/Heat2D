@@ -10,8 +10,6 @@ import { workerConnector } from "../api/script/worker-connector";
 import { sceneAnnotations, shareableScene } from "../core/scene/annotations";
 import { BooleanError, booleanShapes, splitShape } from "../core/scene/boolean";
 import { applyCommand, type Command } from "../core/scene/commands";
-import sunExampleScene from "../core/scene/examples/haus-sonne.json?raw";
-import flowExampleScene from "../core/scene/examples/kanal-hindernis.json?raw";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
 import {
@@ -1884,17 +1882,6 @@ function onKeydown(e: KeyboardEvent) {
 
 const fileEntries = $derived<MenuEntry[]>([
   { label: t("file.new"), action: newScene, testid: "file-new" },
-  { label: t("file.example"), action: () => loadDoc(parseScene(exampleScene)), testid: "file-example" },
-  {
-    label: t("file.exampleFlow"),
-    action: () => loadDoc(parseScene(flowExampleScene)),
-    testid: "file-example-flow",
-  },
-  {
-    label: t("file.exampleSun"),
-    action: () => loadDoc(parseScene(sunExampleScene)),
-    testid: "file-example-sun",
-  },
   {
     label: t("gallery.menu"),
     action: () => (galleryOpen = true),
@@ -2743,7 +2730,7 @@ function openProps(id: string | null) {
               <button class="btn btn--primary" type="button" onclick={() => setTool("rect")}>
                 <Icon name="rect" />{t("empty.draw")}<span class="kbd kbd--on-accent">R</span>
               </button>
-              <button class="btn" type="button" onclick={() => loadDoc(parseScene(exampleScene))}>{t("file.example")}</button>
+              <button class="btn" type="button" data-testid="empty-examples" onclick={() => (galleryOpen = true)}>{t("empty.examples")}</button>
             </div>
           </div>
           <div class="ed-amb">

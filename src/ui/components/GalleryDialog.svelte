@@ -146,14 +146,14 @@ function onKey(e: KeyboardEvent) {
                 <article class="card" data-testid="gallery-card">
                   <div class="card-head">
                     <span class="card-title">{g.title[locale]}</span>
-                    {#if g.gpu}<span class="badge badge--outline" title={t("gallery.gpuHint")}>WebGPU</span>{/if}
+                    {#if g.gpu}<span class="badge badge--outline" title={t("gallery.flowHint")}>WebGPU</span>{/if}
+                    {#if g.coarse}<span class="badge badge--outline" title={t("gallery.coarseHint")}>{t("gallery.coarse")}</span>{/if}
                   </div>
                   <p class="card-text">{g.text[locale]}</p>
                   <button
                     class="btn btn--sm"
                     type="button"
-                    disabled={g.gpu && !device}
-                    title={g.gpu && !device ? t("gallery.gpuHint") : undefined}
+                    title={g.gpu && !device ? t("gallery.flowHint") : undefined}
                     data-testid={`gallery-open-${g.id}`}
                     onclick={() => onOpen(g)}
                   >

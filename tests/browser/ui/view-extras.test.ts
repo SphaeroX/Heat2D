@@ -61,8 +61,12 @@ async function loadExample(el: HTMLElement, id: string) {
   await waitFor(() => q(el, "file-menu") !== null);
   q(el, "file-menu")?.click();
   flushSync();
-  await waitFor(() => q(el, id) !== null);
-  q(el, id)?.click();
+  // Beispiele liegen in der Galerie (Datei → Beispiele und Galerie)
+  await waitFor(() => q(el, "file-gallery") !== null);
+  q(el, "file-gallery")?.click();
+  flushSync();
+  await waitFor(() => q(el, `gallery-open-${id}`) !== null);
+  q(el, `gallery-open-${id}`)?.click();
   flushSync();
 }
 
@@ -111,9 +115,9 @@ describe("Zusatzansichten in der App (Task_33)", () => {
   it("Strömung: Geschwindigkeitspfeile; Sonnenbeispiel: Sonnenstrahlen", async () => {
     const el = start({ velocityArrows: true, sunRays: true });
     await waitFor(() => runtime !== null);
-    await loadExample(el, "file-example-flow");
+    await loadExample(el, "kanal");
     await waitFor(() => kinds(el, "velocity") > 0, 40_000);
-    await loadExample(el, "file-example-sun");
+    await loadExample(el, "haus");
     // „Haus in der Sonne“ hat Strömung (Raumluft): Pfeile bleiben, dazu Strahlen
     await waitFor(() => kinds(el, "sun") + kinds(el, "shadow") > 0, 40_000);
   });
@@ -121,7 +125,7 @@ describe("Zusatzansichten in der App (Task_33)", () => {
   it("Ansicht-Leiste mit Strömung und Knopf „Energie“: nichts überlappt, nichts läuft über (1440 px)", async () => {
     const el = start({});
     await waitFor(() => runtime !== null);
-    await loadExample(el, "file-example-flow");
+    await loadExample(el, "kanal");
     await waitFor(() => q(el, "field-vorticity") !== null);
     const bar = el.querySelector(".ed-viewbar") as HTMLElement;
     expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);

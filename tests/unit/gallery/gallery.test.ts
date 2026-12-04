@@ -28,12 +28,16 @@ describe("Beispielgalerie", () => {
     }
   });
 
+  it("Ausnahmen von der Zellregel (`coarse`, Freigabe des Nutzers 2026-12-04): nur das Haus in der Sonne", () => {
+    expect(GALLERY.filter((g) => g.coarse).map((g) => g.id)).toEqual(["haus"]);
+  });
+
   for (const g of GALLERY) {
-    it(`${g.id}: lädt, nur Bibliotheksmaterialien, ≥ 10 Zellen je Körper`, () => {
+    it(`${g.id}: lädt, nur Bibliotheksmaterialien, ≥ 10 Zellen je Körper (coarse: ≥ 2)`, () => {
       const doc = parseScene(g.file);
       for (const [k, m] of Object.entries(doc.materials))
         expect(matchLibrary(k, m), `${g.id}: ${k}`).toBeDefined();
-      expect(minCellsAcrossBodies(doc) ?? 0).toBeGreaterThanOrEqual(10);
+      expect(minCellsAcrossBodies(doc) ?? 0).toBeGreaterThanOrEqual(g.coarse ? 2 : 10);
       expect(!!doc.flow).toBe(g.gpu);
     });
   }

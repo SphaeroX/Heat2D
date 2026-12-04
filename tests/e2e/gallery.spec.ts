@@ -13,7 +13,7 @@ test("Galerie: Beispiele und Validierung", async ({ page }) => {
   await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId("file-menu").click();
   await page.getByTestId("file-gallery").click();
-  await expect(page.getByTestId("gallery-card")).toHaveCount(12);
+  await expect(page.getByTestId("gallery-card")).toHaveCount(15);
   if (SHOTS) await page.getByTestId("gallery").screenshot({ path: `${SHOTS}/galerie.png` });
   await page.getByTestId("gallery-tab-validation").click();
   await page.getByTestId("validation-run-quick").click();

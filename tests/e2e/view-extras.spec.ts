@@ -12,7 +12,8 @@ test("Zusatzansichten: Lineale, Raster, Wärmestromlinien, Pfeile, Energie", asy
   await page.goto("/");
   await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId("file-menu").click();
-  await page.getByTestId("file-example-flow").click();
+  await page.getByTestId("file-gallery").click();
+  await page.getByTestId("gallery-open-kanal").click();
   await page.getByTestId("view-options").click();
   for (const k of ["rulers", "grid", "fluxLines", "velocityArrows"])
     await page.getByTestId(`switch-${k}`).click();
