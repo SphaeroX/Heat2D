@@ -427,8 +427,8 @@ describe("Kommando: ein Undo-Schritt", () => {
   });
 });
 
-describe("imageMatrix: SVG-Bild im Feld → dieselbe Lage als Körper", () => {
-  it("Viewport-Ecken landen auf den Bildecken (y gespiegelt), ungleiches Seitenverhältnis mittig wie meet", () => {
+describe("imageMatrix: Bild im Feld → dieselbe Lage als Körper", () => {
+  it("Viewport-Ecken landen auf den Bildecken (y gespiegelt); gestreckt wie im Feld (preserveAspectRatio none)", () => {
     const m = imageMatrix(
       { x: 10, y: 20, width: 100, height: 50 },
       { x: 0.5, y: 0.3, width: 0.2, height: 0.1 },
@@ -438,10 +438,11 @@ describe("imageMatrix: SVG-Bild im Feld → dieselbe Lage als Körper", () => {
     expect(at(10, 20)[1]).toBeCloseTo(0.35, 14);
     expect(at(110, 70)[0]).toBeCloseTo(0.6, 14); // rechts unten
     expect(at(110, 70)[1]).toBeCloseTo(0.25, 14);
-    // Bild doppelt so hoch wie die Datei es verlangt: Maßstab nach der Breite, vertikal mittig
+    // Bild doppelt so hoch wie die Datei: anisotrop gestreckt, Ecken bleiben auf den Bildecken
     const n = imageMatrix({ x: 0, y: 0, width: 100, height: 50 }, { x: 0, y: 0, width: 0.2, height: 0.2 });
     expect(n[0]).toBeCloseTo(0.002, 15);
-    expect(n[3]).toBeCloseTo(-0.002, 15);
-    expect(n[1] * 0 + n[3] * 25 + n[5]).toBeCloseTo(0, 14);
+    expect(n[3]).toBeCloseTo(-0.004, 15);
+    expect(n[3] * 50 + n[5]).toBeCloseTo(-0.1, 14);
+    expect(n[5]).toBeCloseTo(0.1, 14);
   });
 });

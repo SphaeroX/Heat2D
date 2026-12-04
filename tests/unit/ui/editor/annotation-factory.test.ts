@@ -7,6 +7,7 @@ import {
   imageAnnotation,
   imageMime,
   labelAnnotation,
+  traceTemplate,
 } from "../../../../src/ui/editor/annotations";
 import { sampleScene } from "../../core/scene/fixtures";
 
@@ -53,5 +54,23 @@ describe("neue Feldobjekte", () => {
     expect(imageMime("image/jpeg")).toBe(true);
     expect(imageMime("image/svg+xml")).toBe(true);
     expect(imageMime("image/gif")).toBe(false);
+  });
+});
+
+describe("Vorlage zum Nachzeichnen (Task_45)", () => {
+  const d = sampleScene();
+  it("breites Bild: 90 % der Gebietsbreite, Seitenverhältnis erhalten, mittig, hinten", () => {
+    const a = traceTemplate(d, "data:image/png;base64,AAAA", 4);
+    if (a.kind !== "image") throw new Error();
+    expect(a).toMatchObject({ x: 0.1, y: 0.05, layer: "back" });
+    expect(a.width).toBeCloseTo(0.18, 12);
+    expect(a.height).toBeCloseTo(0.045, 12);
+  });
+  it("hohes Bild: 90 % der Gebietshöhe", () => {
+    const a = traceTemplate(d, "data:image/png;base64,AAAA", 0.5);
+    if (a.kind !== "image") throw new Error();
+    expect(a.height).toBeCloseTo(0.09, 12);
+    expect(a.width).toBeCloseTo(0.045, 12);
+    expect(() => applyCommand(d, { type: "addAnnotation", annotation: a })).not.toThrow();
   });
 });

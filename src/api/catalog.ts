@@ -33,6 +33,7 @@ import {
   type ImportOutline,
   type ImportPlan,
   type ImportSource,
+  imageMatrix,
   importCommand,
   type Placement as Placement2,
   planImport,
@@ -67,6 +68,7 @@ import type {
 } from "../core/scene/types";
 import { COLOR_RE, TEXTURES } from "../core/scene/types";
 import { decodeScene } from "../core/scene/validate";
+import { traceImage } from "../core/trace/trace";
 import { TEMP_UNITS } from "../core/units/units";
 import { FIELD_COLORMAP_NAMES } from "../render/colormap";
 import { SECTION_IDS, type SectionId, TEMPLATES, type TemplateId } from "../report/model";
@@ -1880,6 +1882,131 @@ export const COMMANDS: readonly CommandDef[] = [
         throw reject(`Bild oder Feldgraph „${p.id}“ gibt es nicht`);
       exec(ctx, { type: "deleteAnnotation", id: a.id });
       return true;
+    },
+  },
+  {
+    name: "image.trace",
+    group: "image",
+    edit: true,
+    summary:
+      "Erkennt die Umrisse eines Bilds im Feld (Task_45: Schwelle fest oder nach Otsu, Marching Squares mit Teilpixeln, Löcher, Ecken und Kurvenanpassung) und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).",
+    params: {
+      id: { type: "string", description: "ID des Bild-Feldobjekts" },
+      channel: {
+        type: "string",
+        enum: ["luma", "alpha", "color"],
+        optional: true,
+        description:
+          "Kanal: luma = dunkel ist Vordergrund (Standard), alpha = deckend, color = weit weg von color",
+      },
+      color: {
+        type: "string",
+        optional: true,
+        description: "Hintergrundfarbe #rrggbb für channel color (Standard #ffffff)",
+      },
+      threshold: {
+        type: "number",
+        min: 0,
+        max: 1,
+        optional: true,
+        description: "Schwelle 0…1 auf dem Kanal (Standard: automatisch nach Otsu)",
+      },
+      invert: { type: "boolean", optional: true, description: "Vorder- und Hintergrund tauschen" },
+      blur: {
+        type: "number",
+        min: 0,
+        max: 4,
+        optional: true,
+        description: "Glättung σ in Arbeitspixeln (Standard 0,7)",
+      },
+      minArea: {
+        type: "number",
+        min: 0,
+        max: 0.2,
+        optional: true,
+        description: "Mindestfläche je Kontur als Anteil der Bildfläche (Standard 0,001)",
+      },
+      detail: {
+        type: "number",
+        min: 0.25,
+        max: 8,
+        optional: true,
+        description: "Toleranz der Kurvenanpassung in Arbeitspixeln (Standard 1; größer = weniger Knoten)",
+      },
+      maxSide: {
+        type: "number",
+        integer: true,
+        min: 64,
+        max: 4096,
+        optional: true,
+        description: "lange Seite der Arbeitsgröße in px (Standard 1024)",
+      },
+      material: {
+        type: "string",
+        optional: true,
+        description: "Material der neuen Formen (Standard: zuletzt gezeichnete Form)",
+      },
+      merge: {
+        type: "boolean",
+        optional: true,
+        description: "alle Teile zu einer Form (Standard false: je Teil eine Form)",
+      },
+      dryRun: {
+        type: "boolean",
+        optional: true,
+        description: "nur erkennen: Kennzahlen, Schwelle, Warnungen; nichts ändern",
+      },
+    },
+    returns:
+      "{ ids, threshold (verwendete Schwelle 0…1), trace: { parts, holes, nodes }, stats, warnings } (dryRun ohne ids)",
+    example: { id: "N2", detail: 1, dryRun: true },
+    run: async (ctx, p) => {
+      const d = ctx.host.doc();
+      const a = sceneAnnotations(d).find((x) => x.id === p.id);
+      if (a?.kind !== "image") throw reject(`Bild „${p.id}“ gibt es nicht`);
+      if (!ctx.host.decodeImage)
+        throw new ApiError("unavailable", "Bilder dekodieren wird von dieser Laufzeit nicht unterstützt");
+      const img = await ctx.host.decodeImage(a.src);
+      let color: [number, number, number] = [255, 255, 255];
+      if (p.color !== undefined) {
+        if (!/^#[0-9a-f]{6}$/i.test(p.color as string))
+          throw new ApiError("invalid_params", "color: #rrggbb erwartet", "color");
+        const h = p.color as string;
+        color = [1, 3, 5].map((k) => Number.parseInt(h.slice(k, k + 2), 16)) as [number, number, number];
+      }
+      const res = traceImage(img, {
+        channel: p.channel ?? "luma",
+        color,
+        threshold: p.threshold ?? "otsu",
+        invert: p.invert ?? false,
+        ...(p.blur !== undefined ? { blur: p.blur } : {}),
+        ...(p.minArea !== undefined ? { minArea: p.minArea } : {}),
+        ...(p.detail !== undefined ? { detail: p.detail } : {}),
+        ...(p.maxSide !== undefined ? { maxSide: p.maxSide } : {}),
+      });
+      const head = { threshold: res.threshold, trace: res.stats };
+      if (res.source.outlines.length === 0) {
+        if (p.dryRun === true) return { ...head, stats: null, warnings: [] };
+        throw reject("Keine Umrisse erkannt – Schwelle, Invertieren oder Mindestfläche ändern");
+      }
+      const box = { x: a.x, y: a.y, width: a.width, height: a.height };
+      let plan: ImportPlan;
+      try {
+        plan = planImport(d, res.source, {
+          placement: {
+            mode: "matrix",
+            m: imageMatrix(res.source.viewport as NonNullable<ImportSource["viewport"]>, box),
+          },
+          merge: p.merge ?? false,
+          groups: { trace: p.material !== undefined ? { material: p.material as string } : {} },
+        });
+      } catch (e) {
+        throw e instanceof ImportError ? reject(e.message) : e;
+      }
+      if (p.dryRun === true) return { ...head, stats: plan.stats, warnings: plan.warnings };
+      const { command, ids } = importCommand(d, plan);
+      execChecked(ctx, command);
+      return { ids, ...head, stats: plan.stats, warnings: plan.warnings };
     },
   },
   {

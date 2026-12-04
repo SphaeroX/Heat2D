@@ -4,6 +4,7 @@
 
 import type { Command } from "../core/scene/commands";
 import type { SceneDocument } from "../core/scene/types";
+import type { RgbaImage } from "../core/trace/trace";
 import type { TempUnit } from "../core/units/units";
 import type { ViewSettings } from "../render/view-settings";
 import type { HistoryEntryInfo, HistoryInfo } from "../sim/history/ring";
@@ -126,6 +127,8 @@ export interface ApiHost {
   setViewSettings?(patch: Partial<ViewSettings>): void;
   /** Temperatureinheit der Anzeige (Task_42); fehlt: nicht änderbar */
   setTemperatureUnit?(u: TempUnit): void;
+  /** Bildquelle eines Feldobjekts in Pixel dekodieren (Task_45, image.trace); fehlt: nicht unterstützt */
+  decodeImage?(src: string): Promise<RgbaImage>;
   /** Materialdarstellung auf dem Feld (Task_25, Browser-Einstellung); fehlt: nicht unterstützt */
   setMaterialsVisible?(on: boolean): void;
   materialsVisible?(): boolean;

@@ -125,17 +125,19 @@ export interface ImportPlan {
 }
 
 /**
- * Abbildung Quelle (y nach unten) → Welt, die den Viewport so in ein Bildrechteck (Mitte x, y; Breite × Höhe)
- * legt, wie der Browser ein Bild mit preserveAspectRatio „xMidYMid meet“ zeichnet – für „In Körper umwandeln“.
+ * Abbildung Quelle (y nach unten) → Welt, die den Viewport auf ein Bildrechteck (Mitte x, y; Breite × Höhe)
+ * streckt, so wie das Feld Bilder zeichnet (preserveAspectRatio „none“, ggf. anisotrop) – für „In Körper
+ * umwandeln“ (Task_44) und die Konturerkennung (Task_45, Pixel → Welt).
  */
 export function imageMatrix(
   vp: { x: number; y: number; width: number; height: number },
   box: { x: number; y: number; width: number; height: number },
 ): Affine {
-  const s = Math.min(box.width / vp.width, box.height / vp.height);
+  const sx = box.width / vp.width;
+  const sy = box.height / vp.height;
   const cx = vp.x + vp.width / 2;
   const cy = vp.y + vp.height / 2;
-  return [s, 0, 0, -s, box.x - s * cx, box.y + s * cy];
+  return [sx, 0, 0, -sy, box.x - sx * cx, box.y + sy * cy];
 }
 
 export class ImportError extends Error {

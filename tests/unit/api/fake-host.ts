@@ -237,6 +237,15 @@ export class FakeHost implements ApiHost {
     const j = Math.min(list.length - 1, Math.max(0, i + direction * (big ? 10 : 1)));
     return j === i ? null : this.histGo(list[j]);
   }
+  /** Task_45: synthetisches Bild (schwarze Scheibe auf Weiß) für image.trace */
+  async decodeImage(_src: string) {
+    const n = 64;
+    const data = new Uint8ClampedArray(n * n * 4).fill(255);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++)
+        if (Math.hypot(i + 0.5 - 32, j + 0.5 - 32) < 20) data.fill(0, 4 * (j * n + i), 4 * (j * n + i) + 3);
+    return { width: n, height: n, data };
+  }
   async image(maxSize: number) {
     // 1 × 1 px PNG (schwarz) als Platzhalter
     const data =

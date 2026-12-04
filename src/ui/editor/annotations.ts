@@ -18,6 +18,14 @@ export function imageAnnotation(d: SceneDocument, src: string, aspect: number): 
   return { id: nextAnnotationId(d), kind: "image", src, x, y, width: h * a, height: h };
 }
 
+/** Vorlage zum Nachzeichnen (Task_45): größtmöglich in 90 % des Gebiets, Seitenverhältnis erhalten, hinten. */
+export function traceTemplate(d: SceneDocument, src: string, aspect: number): Annotation {
+  const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  const height = Math.min(0.9 * d.domain.height, (0.9 * d.domain.width) / a);
+  const [x, y] = center(d);
+  return { id: nextAnnotationId(d), kind: "image", src, x, y, width: height * a, height, layer: "back" };
+}
+
 /** Clipart quadratisch oben rechts (Mitte bei 85 % der Breite und Höhe). */
 export function clipartAnnotation(d: SceneDocument, name: ClipartName): Annotation {
   const h = Math.min(d.domain.width, d.domain.height) * IMAGE_FRACTION;

@@ -60,7 +60,7 @@ let refLength = $state(1);
 let anchor = $state<ImportOptions["anchor"]>(init.anchor ?? "center");
 let strokeMode = $state<ImportOptions["strokeMode"]>("fill");
 let openWalls = $state(false);
-let merge = $state(true);
+let merge = $state(init.merge ?? true);
 let simplify = $state<number | null>(null);
 let groups = $state<Record<string, GroupOptions>>({});
 

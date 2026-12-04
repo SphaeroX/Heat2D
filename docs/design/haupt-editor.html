@@ -724,6 +724,15 @@
 .ed-import-choice { display: flex; gap: var(--space-2); justify-content: flex-end; }
 @media (max-width: 760px) { .dialog--import .dialog-body { grid-template-columns: minmax(0, 1fr); } }
 
+/* === Umrisse erkennen (Task_45, per Delegation ergänzt; nur Tokens, Vorschau-Konturen achromatisch) === */
+.ed-trace-slider { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: var(--space-2); align-items: center; }
+.ed-trace-range { width: 100%; height: var(--control-h); margin: 0; accent-color: var(--accent); cursor: pointer; }
+.ed-trace-range:disabled { cursor: default; opacity: 0.5; }
+.ed-trace-value { color: var(--text-secondary); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.ed-trace-color { width: 48px; height: var(--control-h); padding: 0; background: var(--bg-raised); border: 1px solid var(--border-control); border-radius: var(--radius-sm); cursor: pointer; }
+.ed-trace-color:focus-visible, .ed-trace-range:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+[data-density="touch"] .ed-trace-range { height: var(--touch-target); }
+
 /* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
 html, body { margin: 0; }
 body.h2d { font-size: var(--fs-md); line-height: var(--lh-md); }

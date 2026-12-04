@@ -42,6 +42,7 @@ import {
   type Shape,
   sceneDepth,
 } from "../core/scene/types";
+import type { RgbaImage, TraceResult } from "../core/trace/trace";
 import { toUnit } from "../core/units/units";
 import { GALLERY } from "../gallery/examples";
 import { type Lesson, lessonFromUrl, lessonStepIndex } from "../gallery/lessons";
@@ -103,13 +104,20 @@ import Switch from "./components/Switch.svelte";
 import TimeControls, { type Timing } from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
+import TraceDialog from "./components/TraceDialog.svelte";
 import TransformAllDialog from "./components/TransformAllDialog.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
 import { CpuRuntime } from "./cpu-runtime";
 import { desktopSmoke } from "./desktop";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
 import { downloadBlob, downloadText } from "./download";
-import { clipartAnnotation, graphAnnotation, imageAnnotation, readImageFile } from "./editor/annotations";
+import {
+  clipartAnnotation,
+  graphAnnotation,
+  imageAnnotation,
+  readImageFile,
+  traceTemplate,
+} from "./editor/annotations";
 import {
   EditorController,
   type EditorHost,
@@ -138,6 +146,7 @@ import { videoPositions } from "./history-thumb";
 import type { MessageKey } from "./i18n/de";
 import { formatInteger, formatNumber, formatQuantity, formatScientific, formatSimTime } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
+import { decodeImageSrc } from "./image-decode";
 import { labelsNeedTemperature, labelTexts, shapeMeanTemperatures } from "./label-values";
 import { formatPercent, formatPower, formatSensorValue, type MeasureUnits } from "./measure/format";
 import { seriesColor } from "./measure/graph";
@@ -837,6 +846,7 @@ const SENSOR_NAME: Record<
 let timeLimit = Number.POSITIVE_INFINITY;
 const apiHost: ApiHost = {
   doc: () => history.doc,
+  decodeImage: (src) => decodeImageSrc(src),
   execute: (cmd) => history.execute(cmd),
   undo: () => history.undo(),
   redo: () => history.redo(),
@@ -1906,6 +1916,7 @@ const fileEntries = $derived<MenuEntry[]>([
     testid: "file-mcp",
   },
   { label: t("import.menu"), action: () => svgInput?.click(), testid: "file-import-svg" },
+  { label: t("trace.menu"), action: () => traceInput?.click(), testid: "file-trace-image" },
   { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
   { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
 ]);
@@ -2125,9 +2136,56 @@ function convertImage(a: Annotation & { kind: "image" }) {
 function applyImport(plan: ImportPlan) {
   const { command, ids } = importCommand(history.doc, plan);
   outlineImport = null;
-  execute(command);
+  // Umrisse erkennen (Task_45): Bild auf Wunsch im selben Undo-Schritt ausblenden (Deckkraft 0, nicht löschen)
+  const hide = traceHide;
+  traceHide = null;
+  execute(
+    hide
+      ? {
+          type: "batch",
+          commands: [command, { type: "updateAnnotation", id: hide, changes: { opacity: 0 } }],
+        }
+      : command,
+  );
   setTool("select");
   host.select(ids[ids.length - 1] ?? null);
+}
+// Umrisse erkennen (Task_45): Bild-Feldobjekt dekodieren, Dialog, dann Übernahme an der Stelle des Bilds
+let traceInput = $state<HTMLInputElement | null>(null);
+let tracing = $state.raw<{ image: RgbaImage; annotation: Annotation & { kind: "image" } } | null>(null);
+let traceHide = $state<string | null>(null);
+async function traceAnnotation(a: Annotation & { kind: "image" }) {
+  try {
+    tracing = { image: await decodeImageSrc(a.src), annotation: a };
+  } catch (e) {
+    fileError = { title: t("trace.title"), text: t("trace.error", { msg: (e as Error).message }) };
+  }
+}
+function onTraceNext(r: TraceResult, hide: boolean) {
+  const a = tracing?.annotation;
+  tracing = null;
+  if (!a || !r.source.viewport) return;
+  traceHide = hide ? a.id : null;
+  outlineImport = {
+    source: r.source,
+    name: a.id,
+    initial: { placement: { mode: "matrix", m: imageMatrix(r.source.viewport, a) }, merge: false },
+  };
+}
+async function onTraceFile(e: Event) {
+  const input = e.currentTarget as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  if (!f) return;
+  try {
+    if (f.type === "image/svg+xml") throw new Error("type");
+    const { src, aspect } = await readImageFile(f);
+    const a = traceTemplate(history.doc, src, aspect);
+    addAnnotationObject(a);
+    if (a.kind === "image") await traceAnnotation(a);
+  } catch (err) {
+    showShapeNotice((err as Error).message === "size" ? "imageTooBig" : "imageError");
+  }
 }
 function isSvgFile(f: File | undefined): f is File {
   return !!f && (f.type === "image/svg+xml" || f.name.toLowerCase().endsWith(".svg"));
@@ -2155,7 +2213,7 @@ async function dropAs(kind: "image" | "bodies") {
     }
 }
 function insertObject(
-  what: "image" | "svg" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree",
+  what: "image" | "svg" | "trace" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree",
 ) {
   // Verschatter (Task_41): Vorlage, bearbeitet im Szenen-Tab
   if (what === "cloud" || what === "tree") {
@@ -2178,6 +2236,7 @@ function insertObject(
   }
   if (what === "image") imageInput?.click();
   else if (what === "svg") svgInput?.click();
+  else if (what === "trace") traceInput?.click();
   else if (what === "clipart") addAnnotationObject(clipartAnnotation(history.doc, "sun"));
   else addAnnotationObject(graphAnnotation(history.doc));
 }
@@ -2657,6 +2716,7 @@ function openProps(id: string | null) {
         />
         <input bind:this={imageInput} type="file" accept="image/png,image/jpeg,image/svg+xml" hidden data-testid="insert-image-file" onchange={onImageFile} />
         <input bind:this={svgInput} type="file" accept="image/svg+xml,.svg" hidden data-testid="insert-svg-file" onchange={onSvgFile} />
+        <input bind:this={traceInput} type="file" accept="image/png,image/jpeg" hidden data-testid="insert-trace-file" onchange={onTraceFile} />
         <Legend
           {t}
           {locale}
@@ -2732,6 +2792,7 @@ function openProps(id: string | null) {
       onCommand={inspectorCommand}
       onPreview={inspectorPreview}
       onConvertImage={convertImage}
+      onTraceImage={traceAnnotation}
       onGridSize={setGridSize}
       onDelete={deleteSelected}
       {units}
@@ -2911,6 +2972,7 @@ function openProps(id: string | null) {
               onCommand={inspectorCommand}
               onPreview={inspectorPreview}
               onConvertImage={convertImage}
+      onTraceImage={traceAnnotation}
               onGridSize={setGridSize}
               onDelete={deleteSelected}
               {units}
@@ -2982,7 +3044,20 @@ function openProps(id: string | null) {
       sourceName={outlineImport.name}
       initial={outlineImport.initial}
       onApply={applyImport}
-      onClose={() => (outlineImport = null)}
+      onClose={() => {
+        outlineImport = null;
+        traceHide = null;
+      }}
+    />
+  {/if}
+  {#if tracing}
+    <TraceDialog
+      {t}
+      {locale}
+      image={tracing.image}
+      name={tracing.annotation.id}
+      onNext={onTraceNext}
+      onClose={() => (tracing = null)}
     />
   {/if}
   {#if svgDrop}

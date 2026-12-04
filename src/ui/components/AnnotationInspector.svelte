@@ -22,6 +22,7 @@ let {
   onCommand,
   onPreview,
   onConvert = undefined,
+  onTrace = undefined,
 }: {
   t: Translate;
   locale: Locale;
@@ -31,6 +32,8 @@ let {
   onPreview: (cmd: Command | null) => void;
   /** SVG-Bild in Körper umwandeln (Task_44): öffnet den Import-Dialog mit Lage und Größe des Bilds */
   onConvert?: ((a: Annotation & { kind: "image" }) => void) | undefined;
+  /** Umrisse aus PNG/JPEG erkennen (Task_45): öffnet den Erkennungsdialog */
+  onTrace?: ((a: Annotation & { kind: "image" }) => void) | undefined;
 } = $props();
 
 const KIND: Record<Annotation["kind"], { icon: IconName; key: MessageKey }> = {
@@ -145,6 +148,11 @@ const sensors = $derived(sceneSensors(doc));
         {#if onConvert && a.src.startsWith("data:image/svg+xml")}
           <button class="btn btn--sm" type="button" data-testid="annot-convert" onclick={() => a.kind === "image" && onConvert?.(a)}>
             {t("import.convert")}
+          </button>
+        {/if}
+        {#if onTrace && /^data:image\/(png|jpeg)/.test(a.src)}
+          <button class="btn btn--sm" type="button" data-testid="annot-trace" onclick={() => a.kind === "image" && onTrace?.(a)}>
+            {t("trace.open")}
           </button>
         {/if}
       </div>

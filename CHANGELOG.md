@@ -2,11 +2,12 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
-## [Unveröffentlicht]
+## [1.2.0] – 2026-12-04
 
 ### Neu
 
 - **SVG als Körper:** Flächen einer SVG-Datei werden zu Pfadformen – je Füllfarbe eine Gruppe mit eigenem Material, Rolle und Temperatur, Löcher nach der Füllregel, Kurven und Bögen exakt; Maßstab einpassen, wahre Größe oder Bezugsmaß; Vorschau mit Kennzahlen und Warnungen, ein Undo. Einstiege: Einfügen → Formen aus SVG, Datei → SVG als Körper importieren, Ziehen einer `.svg` aufs Feld (Rückfrage Bild/Körper), Inspector eines SVG-Bilds → In Körper umwandeln. Eigener, abhängigkeitsfreier und abgesicherter SVG-Leser; Kommandos `shape.importSvg` (mit `dryRun`) und `shape.importOutlines`.
+- **Bild nachzeichnen (Konturerkennung):** Umrisse eines PNG/JPEG – etwa die Seitenansicht eines Autos – werden zu rechnenden Körpern mit Löchern und mehreren Teilen; Schwelle automatisch (Otsu) oder per Regler, Invertieren, Kanal Helligkeit/Transparenz/Farbabstand, Glättung, Detailgrad, Mindestfläche; Vorschau über dem Bild, Übernahme an der Stelle des Bilds über den Import-Dialog (ein Undo), Bild optional ausblenden. Einstiege: Einfügen/Datei → Bild nachzeichnen, Inspector eines Bilds → Umrisse erkennen. Eigene Umsetzung ohne neue Abhängigkeit; Kommando `image.trace` (mit `dryRun`).
 
 ## [1.1.0] – 2026-12-04
 

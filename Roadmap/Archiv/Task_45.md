@@ -117,25 +117,23 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
 - 2026-12-04: Angelegt auf Wunsch des Nutzers (Konturerkennung aus Pixelbildern, Beispiel Seitenansicht eines Autos); setzt Task_44 (SVG-Import, gemeinsame Übernahme-Pipeline) voraus.
+- 2026-12-04: Umgesetzt im Auftrag „die 2 neuen Tasks umsetzen, fertig machen, pushen und bauen“. **Entscheidungen per Delegation** (Empfehlungen übernommen): Marching Squares mit Interpolation und Hierarchie über Tiefenparität (keine Topologiefehler in den Tests, Suzuki–Abe nicht nötig); eigene Umsetzung ohne Abhängigkeit, `fitCubics` aus `fit.ts`; Standard eine Form je Teil (Import-Dialog mit `merge: false`), zusammenfassen umschaltbar; Bild bleibt erhalten, „Bild danach ausblenden“ = Deckkraft 0 im selben Undo-Schritt; Schwelle auf sRGB-Luma (BT.709, nicht linearisiert); Detailgrad Standard 1 px, Mindestfläche 0,1 %. Abweichungen: Arbeitsgröße 1024 statt 2048 (Vorschau flüssig, Genauigkeit für Feldgitter ≤ 1024 ausreichend; `maxSide` per API bis 4096); kein Worker (Messung Abschnitt 10 der Research); Ausschnitt-Rechteck und Ausschließen per Klick nicht umgesetzt (Ausblick, Teile lassen sich nach der Übernahme löschen); Kern-Standard der Schwelle 0,5, Oberfläche und API nutzen Otsu, wenn keine Schwelle angegeben ist.
+- 2026-12-04: `imageMatrix` (Task_44) korrigiert: Das Feld zeichnet Bilder gestreckt (`preserveAspectRatio="none"`), die Matrix setzte den Viewport aber unverzerrt („meet“) ein – Konturen eines gestreckten Bilds lagen dadurch versetzt. Jetzt anisotrop gestreckt; Test in `outlines.test.ts` angepasst (begründet: der alte Sollwert beschrieb das falsche Verhalten), Physik-Test mit anisotropem Bild.
 
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Kern `src/core/trace/trace.ts` (`channelValues`, `downscale`, `gaussBlur`, `otsu`, `isoContours`, `vectorizeContour`, `prepareTrace`/`tracePrepared`, `traceImage`) liefert eine `ImportSource` (Gruppe `trace`, `evenodd`, `yDown`, `viewport` = Bildgröße, `unit` null). Oberfläche `TraceDialog.svelte` (Vorschau über dem Bild, Regler, Kennzahlen) → `OutlineImportDialog` mit `placement: matrix imageMatrix(viewport, bild)` und `merge: false`; Ausblenden des Bilds als `batch` mit dem Import. Dekodieren `src/ui/image-decode.ts` (≤ 2048 px). Einstiege Einfügen/Datei „Bild nachzeichnen …“ (`traceTemplate`: Bild hinten, 90 % des Gebiets) und Inspector „Umrisse erkennen …“ (nur PNG/JPEG-Daten-URLs). API `image.trace` (Host-Dienst `decodeImage`, kopflos ohne Dekodierer `unavailable`). Abweichungen siehe Notizen (Arbeitsgröße 1024, kein Worker, kein Ausschnitt/Klick-Ausschluss).
+- **Learnings & Stolpersteine:** Bei Ecken über den Indexumbruch der geschlossenen Kontur entstehen Gleichstände – rückwärts immer verwerfen, sonst bekommt ein Rechteck eine fünfte Ecke. Schneider-Anpassung nähert einen Kreis mit wenigen Kubiken (≈ 0,7 px Fehler bei Toleranz 1 px) – Testschranken auf Toleranz statt exakt. Mindestfläche filtert relativ zur Bildfläche; im Laufzeittest mit kleinen Ringen deshalb 1e-5. `imageMatrix` muss strecken wie das Feld (siehe Notizen). Svelte-Effekte: Vorbereitung (Kanal/Glättung) und Konturen in getrennten `$effect`s, sonst rechnet jede Schwellenänderung die Glättung neu.
+- **Wichtige Entscheidungen und ihre Gründe:** Siehe Notizen (per Delegation). Kein neues Szenenfeld; erkannte Umrisse sind gewöhnliche Pfadformen. Kanal „hoch = Vordergrund“ (dunkel auf hell), damit Otsu und Invertieren symmetrisch sind.
+- **Auswirkungen auf Folge-Tasks:** Weitere Bildquellen (z. B. Ausschnitt, Pipette, mehrere Farbgruppen) erweitern nur `TraceOptions`/`tracePrepared`; die Übernahme bleibt die Task_44-Pipeline. Ein Worker wäre nur für sehr große Arbeitsgrößen (> 2048) nötig.
+- **Hinweise zu Tests und Befehlen:** `npx vitest run tests/unit/core/trace tests/unit/sim/trace-physics.test.ts tests/unit/api/trace-api.test.ts`; E2E `npx playwright test tests/e2e/trace.spec.ts --project=app` (Screenshot mit `HEAT2D_E2E_SHOTS`). Testbilder werden im Test gezeichnet (keine Bilddateien im Repo).

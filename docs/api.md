@@ -848,6 +848,32 @@ Löscht ein Bild oder einen Feldgraphen.
 await heat.call("image.delete", {"id":"N2"});
 ```
 
+### `image.trace`
+
+Erkennt die Umrisse eines Bilds im Feld (Task_45: Schwelle fest oder nach Otsu, Marching Squares mit Teilpixeln, Löcher, Ecken und Kurvenanpassung) und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).
+
+- Bearbeitung: ja
+- Rückgabe: { ids, threshold (verwendete Schwelle 0…1), trace: { parts, holes, nodes }, stats, warnings } (dryRun ohne ids)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Bild-Feldobjekts |
+| `channel` | `luma` \\| `alpha` \\| `color` | nein | Kanal: luma = dunkel ist Vordergrund (Standard), alpha = deckend, color = weit weg von color |
+| `color` | Text | nein | Hintergrundfarbe #rrggbb für channel color (Standard #ffffff) |
+| `threshold` | Zahl | nein | Schwelle 0…1 auf dem Kanal (Standard: automatisch nach Otsu) |
+| `invert` | true/false | nein | Vorder- und Hintergrund tauschen |
+| `blur` | Zahl | nein | Glättung σ in Arbeitspixeln (Standard 0,7) |
+| `minArea` | Zahl | nein | Mindestfläche je Kontur als Anteil der Bildfläche (Standard 0,001) |
+| `detail` | Zahl | nein | Toleranz der Kurvenanpassung in Arbeitspixeln (Standard 1; größer = weniger Knoten) |
+| `maxSide` | Ganzzahl | nein | lange Seite der Arbeitsgröße in px (Standard 1024) |
+| `material` | Text | nein | Material der neuen Formen (Standard: zuletzt gezeichnete Form) |
+| `merge` | true/false | nein | alle Teile zu einer Form (Standard false: je Teil eine Form) |
+| `dryRun` | true/false | nein | nur erkennen: Kennzahlen, Schwelle, Warnungen; nichts ändern |
+
+```js
+await heat.call("image.trace", {"id":"N2","detail":1,"dryRun":true});
+```
+
 ### `image.list`
 
 Listet Bilder und Feldgraphen; eigene Bilder mit gekürzter Quelle („data:image/png;base64,…“).
