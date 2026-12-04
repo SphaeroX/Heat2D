@@ -115,3 +115,23 @@ describe("CSV-Export", () => {
     expect(Number(row1[2])).toBeCloseTo(7.25 * 2.5, 9);
   });
 });
+
+describe("SensorLog.truncateAfter (Task_26)", () => {
+  it("lässt Zeilen ≤ t unverändert, entfernt spätere; Weiterrechnen ergibt den ununterbrochenen Verlauf", () => {
+    const run = (log: SensorLog, from: number, to: number) => {
+      for (let i = from; i <= to; i++) log.push(i * 0.5, [Math.sin(i), i]);
+    };
+    const ref = new SensorLog(64);
+    ref.setColumns(["a", "b"]);
+    run(ref, 0, 40);
+    const log = new SensorLog(64);
+    log.setColumns(["a", "b"]);
+    run(log, 0, 30);
+    const before = Array.from(log.times());
+    log.truncateAfter(10);
+    expect(Array.from(log.times())).toEqual(before.filter((t) => t <= 10));
+    run(log, 21, 40);
+    expect(Array.from(log.times())).toEqual(Array.from(ref.times()));
+    expect(Array.from(log.column("a") ?? [])).toEqual(Array.from(ref.column("a") ?? []));
+  });
+});

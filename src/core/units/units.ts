@@ -29,6 +29,15 @@ interface UnitDef {
 }
 
 const KELVIN_OFFSET = 273.15;
+/** Fahrenheit (Task_42): T_F = T_K · 9/5 − 459,67 (NIST SP 811, B.9) */
+const RANKINE_OFFSET = 459.67;
+
+/** Anzeigeeinheiten der Temperatur (Task_42: °F nur Anzeige, intern bleibt K). */
+export type TempUnit = "°C" | "K" | "°F";
+export const TEMP_UNITS: readonly TempUnit[] = ["°C", "K", "°F"];
+export function isTempUnit(v: unknown): v is TempUnit {
+  return v === "°C" || v === "K" || v === "°F";
+}
 const scale = (f: number): UnitDef => ({ toSI: (v) => v * f, fromSI: (si) => si / f });
 const div = (d: number): UnitDef => ({ toSI: (v) => v / d, fromSI: (si) => si * d });
 const depthOf = (ctx: UnitContext) => ctx.depth ?? 1;
@@ -40,6 +49,7 @@ export const UNITS: Record<QuantityKind, Record<string, UnitDef>> = {
   temperature: {
     "°C": { toSI: (v) => v + KELVIN_OFFSET, fromSI: (si) => si - KELVIN_OFFSET },
     K: scale(1),
+    "°F": { toSI: (v) => ((v + RANKINE_OFFSET) * 5) / 9, fromSI: (si) => (si * 9) / 5 - RANKINE_OFFSET },
   },
   power: {
     "W/m": scale(1),
@@ -67,8 +77,10 @@ function canonicalUnit(u: string): string {
     .replace(/³/g, "3")
     .replace(/²/g, "2")
     .replace(/℃/g, "°C")
+    .replace(/℉/g, "°F")
     .replace(/^deg$/, "°")
-    .replace(/^degC$/, "°C");
+    .replace(/^degC$/, "°C")
+    .replace(/^degF$/, "°F");
 }
 
 const ALIASES: Record<QuantityKind, Map<string, string>> = Object.fromEntries(

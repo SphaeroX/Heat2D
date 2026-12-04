@@ -1,5 +1,5 @@
 <script lang="ts" module>
-export type ExportKind = "png" | "video" | "sensors" | "fieldCsv" | "fieldVtk";
+export type ExportKind = "png" | "video" | "historyVideo" | "sensors" | "fieldCsv" | "fieldVtk";
 </script>
 
 <script lang="ts">
@@ -15,14 +15,20 @@ let {
   makeUrl,
   onExport,
   videoSupported,
+  historyFrames = 0,
   onClose,
+  droppedImages = 0,
 }: {
   t: Translate;
   /** Link erzeugen (wirft mit verständlicher Meldung, z. B. Szene zu groß) */
   makeUrl: (embed: { controls: boolean; sensors: boolean } | null) => Promise<string>;
   onExport: (kind: ExportKind, seconds: number) => Promise<void>;
   videoSupported: boolean;
+  /** Positionen im Verlaufspuffer (Task_43: Video aus dem Puffer; 0 = keins) */
+  historyFrames?: number;
   onClose: () => void;
+  /** eigene Bilder, die nur in der Datei stehen und im Link fehlen (Task_34) */
+  droppedImages?: number;
 } = $props();
 
 let url = $state("");
@@ -85,7 +91,12 @@ async function copy(text: string, what: "link" | "embed") {
 
 async function run(kind: ExportKind) {
   busy = kind;
-  status = kind === "video" ? t("share.recording", { s: seconds }) : "";
+  status =
+    kind === "video"
+      ? t("share.recording", { s: seconds })
+      : kind === "historyVideo"
+        ? t("share.historyRecording", { n: historyFrames })
+        : "";
   try {
     await onExport(kind, seconds);
     status = t("share.exported");
@@ -128,6 +139,7 @@ function onKey(e: KeyboardEvent) {
             </button>
           </div>
           <p class="help">{t("share.linkHelp", { n: url.length })}</p>
+          {#if droppedImages > 0}<p class="help" data-testid="share-images-dropped">{t("share.imagesDropped", { n: droppedImages })}</p>{/if}
         {/if}
       </section>
       <section>
@@ -161,6 +173,19 @@ function onKey(e: KeyboardEvent) {
           </button>
           <div class="input-wrap size"><input class="input input--num" type="number" min="1" max="120" bind:value={seconds} aria-label={t("share.videoSeconds")} data-testid="video-seconds" /><span class="unit">s</span></div>
           <span class="help">{t("share.videoHelp")}</span>
+        </div>
+        <div class="row">
+          <button
+            class="btn"
+            type="button"
+            disabled={busy !== null || !videoSupported || historyFrames < 2}
+            title={videoSupported ? undefined : t("share.videoUnsupported")}
+            data-testid="export-history-video"
+            onclick={() => run("historyVideo")}
+          >
+            {t("share.historyVideo")}
+          </button>
+          <span class="help">{historyFrames < 2 ? t("share.historyVideoEmpty") : t("share.historyVideoHelp", { n: historyFrames })}</span>
         </div>
         {#if status}<p class="help" data-testid="export-status" aria-live="polite">{status}</p>{/if}
       </section>

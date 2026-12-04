@@ -75,6 +75,11 @@ export class HeatApi {
     this.scheduler.advance(simTime);
   }
 
+  /** Weiterrechnen ab einem früheren Verlaufspunkt (Task_26): Planer zurückstellen. */
+  onTimeRewind(t: number): void {
+    this.scheduler.rewind(t);
+  }
+
   /** Zeitsprung (Reset auf t = 0, neue Szene). */
   onTimeReset(t: number): void {
     this.scheduler.reset(t);

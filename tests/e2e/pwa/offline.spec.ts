@@ -43,5 +43,16 @@ test("lädt offline nach einmaligem Besuch", async ({ page, context }) => {
   await page.getByTestId("file-gallery").click();
   await page.getByTestId("gallery-open-loeffel").click();
   await expect(page.getByText("Löffel im heißen Tee").first()).toBeVisible();
+  // Bericht offline (Task_29): pdfmake-Chunk und Schrift (ttf) kommen aus dem Vorab-Cache
+  await page.evaluate(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
+  });
+  await page.getByTestId("file-menu").click();
+  await page.getByTestId("file-report").click();
+  for (const f of ["pdf", "html"] as const) {
+    await page.getByTestId("report-format").selectOption(f);
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("report-save").click()]);
+    expect(dl.suggestedFilename().endsWith(`.${f}`)).toBe(true);
+  }
   await context.setOffline(false);
 });

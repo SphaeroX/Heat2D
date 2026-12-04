@@ -1,6 +1,8 @@
 // Szene → Leitungsproblem mit Änderungserkennung: hält die gerasterten Felder und rastert nach einer
 // Dokumentänderung nur den betroffenen Bereich neu (CPU-Referenz oder GPU-Kernel als Backend).
 
+import { expandScene } from "../../core/scene/container";
+import { depthLossHv } from "../../core/scene/depth-loss";
 import type { SceneDocument } from "../../core/scene/types";
 import type { Grid } from "../ref/problem";
 import { type AssembledScene, assembleProblem, assembleRegion } from "./assemble";
@@ -98,7 +100,9 @@ export class SceneCompiler {
       a &&
       prev &&
       prev.initialTemperature === doc.initialTemperature &&
-      JSON.stringify(prev.boundary) === JSON.stringify(doc.boundary)
+      JSON.stringify(prev.boundary) === JSON.stringify(doc.boundary) &&
+      depthLossHv(prev) === depthLossHv(doc) &&
+      prev.depthLoss?.Tinf === doc.depthLoss?.Tinf
     ) {
       const dirty = assembleRegion(doc, this._fields, this.heaterSlots, a, region);
       return { ...a, doc, region, update: { kind: "region", region: dirty } };
@@ -108,7 +112,11 @@ export class SceneCompiler {
   }
 
   private updateSlots(doc: SceneDocument): void {
-    const heaters = new Set(doc.shapes.filter((s) => s.role.kind === "heater").map((s) => s.id));
+    const heaters = new Set(
+      expandScene(doc)
+        .shapes.filter((s) => s.role.kind === "heater")
+        .map((s) => s.id),
+    );
     for (const id of [...this.heaterSlots.keys()]) if (!heaters.has(id)) this.heaterSlots.delete(id);
     for (const id of heaters) if (!this.heaterSlots.has(id)) this.heaterSlots.set(id, this.nextSlot++);
   }

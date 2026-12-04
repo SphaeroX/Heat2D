@@ -1,5 +1,6 @@
 // Kopplung Strömung ↔ Temperatur (Task_14), Aufarbeitung docs/research/Task_14-konvektion-kopplung.md.
-// - force:    Kraftfeld je Knoten (Auftrieb gβ(T_v − T_b) an v-Knoten, Ventilatoren w κ (U − u)) → Node.force
+// - force:    Kraftfeld je Knoten (Auftrieb an u-/v-Knoten je nach Schwerkraft, Task_32; Ventilatoren w κ (U − u);
+//             Partikel, Task_39) → Node.force
 // - faceflux: Volumenströme θ u Δy bzw. θ v Δx je MAC-Fläche
 // - advect:   advektive Netto-Zufuhr A_p (W/m, MUSCL in Flussform) und Bilanzbuchung (Rand, feste Zellen)
 // Indizes wie flow.wgsl (u: j·(nx+1)+i, v: j·nx+i) und heat.wgsl (Zellen j·nx+i, θ = T − T_ref).
@@ -33,8 +34,14 @@ struct Prm {
   cf: f32,
   /// Bilanzgewicht der Stufe je Sekunde (½)
   bt: f32,
-  _p0: f32,
-  _p1: f32,
+  /// Schwerkraft (Task_32): mode 0 = Standard (−y, nur v-Knoten), 1 = gleichförmig (gx, gy = −gβ·d),
+  /// 2 = radial (gx, gy = Zentrum in m, Ursprung linke untere Gebietsecke)
+  gx: f32,
+  gy: f32,
+  mode: u32,
+  _p0: u32,
+  _p1: u32,
+  _p2: u32,
 }
 
 struct TauScale {
@@ -50,8 +57,9 @@ struct TauScale {
 @group(0) @binding(3) var<storage, read_write> GV: array<Node>;
 @group(0) @binding(4) var<storage, read> CLK: array<f32>;
 @group(0) @binding(5) var<storage, read> TH: array<f32>;
-/// Ventilatoren je Knoten (Zielgeschwindigkeit, Gewicht): erst die u-, dann die v-Knoten
-@group(0) @binding(6) var<storage, read> FAN: array<vec2f>;
+/// Ventilatoren je Knoten (Zielgeschwindigkeit, Gewicht) und Partikelkraft je Masse (Task_39, m/s²):
+/// erst die u-, dann die v-Knoten
+@group(0) @binding(6) var<storage, read> FAN: array<vec4f>;
 /// Volumenströme: erst die u-, dann die v-Flächen
 @group(0) @binding(7) var<storage, read_write> FL: array<f32>;
 @group(0) @binding(8) var<storage, read> T0: array<f32>;
@@ -79,19 +87,40 @@ fn n_u() -> u32 {
 // Kraftfeld: Auftrieb vor der Δt-Bestimmung (die CFL-Reduktion begrenzt Δt ≤ √(CFL·h/|a|), Befund Task_17),
 // Ventilatoren danach (weiche Vorgabe mit κ = ½/Δt)
 
+/// Abstand der Zellmitte (i, j) vom Zentrum der radialen Schwerkraft, m
+fn rad(i: u32, j: u32) -> f32 {
+  return length(vec2f((f32(i) + 0.5) * prm.dx - prm.gx, (f32(j) + 0.5) * prm.dy - prm.gy));
+}
+
 @compute @workgroup_size(WG2, WG2)
 fn force_buoy(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   let j = gid.y;
   if (i <= prm.nx && j < prm.ny) {
-    GU[ui(i, j)].force = 0.0;
+    let k = ui(i, j);
+    var f = 0.0;
+    if (prm.mode != 0u && GU[k].kind == KIND_FREE && i > 0u && i < prm.nx) {
+      let tu = 0.5 * (TH[j * prm.nx + i - 1u] + TH[j * prm.nx + i]);
+      var b = prm.gx;
+      if (prm.mode == 2u) {
+        b = prm.gbeta * (rad(i, j) - rad(i - 1u, j)) / prm.dx;
+      }
+      f = b * (tu - prm.thb);
+    }
+    GU[k].force = f;
   }
   if (i < prm.nx && j <= prm.ny) {
     let k = vi(i, j);
     var f = 0.0;
     if (GV[k].kind == KIND_FREE && j > 0u && j < prm.ny) {
       let tv = 0.5 * (TH[(j - 1u) * prm.nx + i] + TH[j * prm.nx + i]);
-      f = prm.gbeta * (tv - prm.thb);
+      if (prm.mode == 0u) {
+        f = prm.gbeta * (tv - prm.thb);
+      } else if (prm.mode == 1u) {
+        f = prm.gy * (tv - prm.thb);
+      } else {
+        f = prm.gbeta * (rad(i, j) - rad(i, j - 1u)) / prm.dy * (tv - prm.thb);
+      }
     }
     GV[k].force = f;
   }
@@ -113,18 +142,22 @@ fn force(@builtin(global_invocation_id) gid: vec3u) {
     let k = ui(i, j);
     if (GU[k].kind == KIND_FREE) {
       let fw = FAN[k];
+      var f = GU[k].force + fw.z;
       if (fw.y != 0.0) {
-        GU[k].force = GU[k].force + fw.y * kappa * (fw.x - U[k]);
+        f = f + fw.y * kappa * (fw.x - U[k]);
       }
+      GU[k].force = f;
     }
   }
   if (i < prm.nx && j <= prm.ny) {
     let k = vi(i, j);
     if (GV[k].kind == KIND_FREE) {
       let fw = FAN[n_u() + k];
+      var f = GV[k].force + fw.z;
       if (fw.y != 0.0) {
-        GV[k].force = GV[k].force + fw.y * kappa * (fw.x - V[k]);
+        f = f + fw.y * kappa * (fw.x - V[k]);
       }
+      GV[k].force = f;
     }
   }
 }

@@ -52,6 +52,19 @@ export const COLORMAPS = {
     "#FDE98A",
     "#FFFFFF",
   ],
+  // Task_42: unbunt, Stützstellen gleichabständig in CIE L* (0 … 100) – Druck und Schwarz-Weiß-Kopien
+  graustufen: [
+    "#000000",
+    "#1E1E1E",
+    "#353535",
+    "#4E4E4E",
+    "#696969",
+    "#858585",
+    "#A2A2A2",
+    "#C0C0C0",
+    "#DFDFDF",
+    "#FFFFFF",
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ColormapName = keyof typeof COLORMAPS;
@@ -59,8 +72,14 @@ export type ColormapName = keyof typeof COLORMAPS;
 /** Reihenfolge im Farbskalen-Dropdown (Standard Temperatur: inferno). Turbo/Jet bewusst nicht. */
 export const COLORMAP_NAMES: readonly ColormapName[] = ["inferno", "viridis", "cividis", "waermebild"];
 
+/** Unbunte Skalen (Task_42): im Dropdown nach den Farbskalen, für Druck und Schwarz-Weiß. */
+export const MONO_COLORMAP_NAMES: readonly ColormapName[] = ["graustufen"];
+
+/** alle wählbaren Feldfarbskalen (Dropdown, Einstellung, API) */
+export const FIELD_COLORMAP_NAMES: readonly ColormapName[] = [...COLORMAP_NAMES, ...MONO_COLORMAP_NAMES];
+
 export function isColormapName(v: unknown): v is ColormapName {
-  return typeof v === "string" && (COLORMAP_NAMES as readonly string[]).includes(v);
+  return typeof v === "string" && (FIELD_COLORMAP_NAMES as readonly string[]).includes(v);
 }
 
 /** CSS-Verlauf einer Farbskala (Legende, Dropdown-Vorschau); Richtung z. B. "to top". */

@@ -212,6 +212,8 @@
 .time-readout { display: grid; padding: 0 var(--space-2); min-width: 112px; }
 .time-readout .t { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text-primary); }
 .time-select .select { width: auto; gap: var(--space-1); }
+/* Task_24: Leitungs-Zeitraffer mit Strömung – nur Warnsymbol neben der Betriebsart */
+.conv-flag { padding: 0 var(--space-1); color: var(--warn); flex: none; }
 .time-readout .sub { font-size: var(--fs-xs); line-height: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* Mini-Graph */

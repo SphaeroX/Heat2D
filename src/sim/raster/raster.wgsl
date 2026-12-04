@@ -142,6 +142,37 @@ fn polygon_sdf(p: vec2f, off: u32, cnt: u32) -> vec3f {
   return vec3f(0.0, 1.0, 0.0);
 }
 
+// Pfad (Task_23): Kantenliste aus Punktpaaren, sonst wie polygon_sdf (identische Formel in sdf.ts)
+fn path_sdf(p: vec2f, off: u32, cnt: u32) -> vec3f {
+  var best = 3.0e38;
+  var bv = vec2f(0.0);
+  var s = 1.0;
+  for (var e = 0u; e < cnt; e += 2u) {
+    let vi = verts[off + e];
+    let vj = verts[off + e + 1u];
+    let d = vj - vi;
+    let w = p - vi;
+    let t = clamp(dot(w, d) / dot(d, d), 0.0, 1.0);
+    let b = w - d * t;
+    let dd = dot(b, b);
+    if (dd < best) {
+      best = dd;
+      bv = b;
+    }
+    let c1 = p.y >= vi.y;
+    let c2 = p.y < vj.y;
+    let c3 = d.x * w.y > d.y * w.x;
+    if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) {
+      s = -s;
+    }
+  }
+  let L = sqrt(best);
+  if (L > 0.0) {
+    return vec3f(s * L, s * bv / L);
+  }
+  return vec3f(0.0, 1.0, 0.0);
+}
+
 fn shape_sdf(i: u32, x: vec2f) -> vec3f {
   let c = sh(i, COS);
   let s = sh(i, SIN);
@@ -153,8 +184,10 @@ fn shape_sdf(i: u32, x: vec2f) -> vec3f {
     o = box_sdf(p, vec2f(sh(i, P0), sh(i, P1)));
   } else if (kind == 1u) {
     o = ellipse_sdf(p, vec2f(sh(i, P0), sh(i, P1)));
-  } else {
+  } else if (kind == 2u) {
     o = polygon_sdf(p, u32(sh(i, V_OFF)), u32(sh(i, V_CNT)));
+  } else {
+    o = path_sdf(p, u32(sh(i, V_OFF)), u32(sh(i, V_CNT)));
   }
   return vec3f(o.x, c * o.y - s * o.z, s * o.y + c * o.z);
 }

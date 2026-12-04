@@ -1,6 +1,7 @@
 // Analytische Geometrie der Formen: Flächen, Transformation, Hüllrechteck, Polygonprüfung. Kein DOM.
 
-import type { Shape, Transform } from "./types";
+import { pathArea, pathLocalBox, pathWorldBounds } from "./path";
+import type { Geometry, Shape, Transform } from "./types";
 
 export type Point = readonly [number, number];
 
@@ -39,15 +40,34 @@ export function shapeArea(shape: Shape): number {
       return (Math.PI * g.width * g.height) / 4;
     case "polygon":
       return Math.abs(polygonSignedArea(g.points));
+    case "path":
+      return pathArea(g);
   }
 }
 
-/** Achsparalleles Hüllrechteck der Form im Gebiet (exakt für Rechteck, Ellipse und Polygon). */
+/** Achsparalleles Hüllrechteck in lokalen Koordinaten (vor der Drehung), exakt für alle Arten. */
+export function localBox(g: Geometry): Bounds {
+  switch (g.kind) {
+    case "rect":
+    case "ellipse":
+      return { x0: -g.width / 2, y0: -g.height / 2, x1: g.width / 2, y1: g.height / 2 };
+    case "polygon": {
+      const xs = g.points.map((p) => p[0]);
+      const ys = g.points.map((p) => p[1]);
+      return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    }
+    case "path":
+      return pathLocalBox(g);
+  }
+}
+
+/** Achsparalleles Hüllrechteck der Form im Gebiet (exakt für alle Arten). */
 export function shapeBounds(shape: Shape): Bounds {
   const g = shape.geometry;
   const t = shape.transform;
   const c = Math.cos(t.rotation);
   const s = Math.sin(t.rotation);
+  if (g.kind === "path") return pathWorldBounds(g, t);
   if (g.kind === "polygon") {
     let x0 = Number.POSITIVE_INFINITY;
     let y0 = Number.POSITIVE_INFINITY;

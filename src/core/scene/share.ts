@@ -2,6 +2,7 @@
 // `#s=…`. Das Fragment geht nicht an einen Server. Einbettung über Suchparameter `embed=1&controls=…&sensors=…`.
 // Läuft im Browser und in Node (CompressionStream), kein DOM.
 
+import { shareableScene } from "./annotations";
 import { parseScene, serializeScene } from "./serialize";
 import type { SceneDocument } from "./types";
 
@@ -43,7 +44,8 @@ function fromBase64Url(text: string): Uint8Array {
 
 /** Fragment ohne „#“: `s=<base64url>`; wirft ShareError, wenn die Szene zu groß ist. */
 export async function encodeShareFragment(doc: SceneDocument): Promise<string> {
-  const json = serializeScene(doc).trim();
+  // eingebettete Bilder nur in der Datei (Task_34, Entscheidung F8); die App meldet das beim Teilen
+  const json = serializeScene(shareableScene(doc).doc).trim();
   const packed = await pipe(
     new TextEncoder().encode(JSON.stringify(JSON.parse(json))),
     new CompressionStream("deflate-raw"),
@@ -99,6 +101,16 @@ export function embedOptionsFromUrl(url: string): EmbedOptions {
     controls: p.get("controls") !== "0",
     sensors: p.get("sensors") === "1",
   };
+}
+
+/** Einbettung (Task_25): `materials=0|1` schaltet die Materialdarstellung; null = keine Vorgabe. */
+export function materialsFromUrl(url: string): boolean | null {
+  try {
+    const v = new URL(url).searchParams.get("materials");
+    return v === "0" ? false : v === "1" ? true : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Vollständiger Link auf `base` (Suchparameter bleiben, altes Fragment entfällt). */

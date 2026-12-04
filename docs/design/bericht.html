@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Heat2D – Muster Bericht (Task_29)</title>
+<!--
+  Design-Muster für Berichte (Task_29, per Delegation entschieden; Abnahme mit der Durchsicht am Ende).
+  Links: Dialog „Bericht erstellen“ (dunkles Editor-Thema, nur Tokens). Rechts: eine Berichtsseite A4 (immer hell),
+  Werte in pt/mm wie in docs/design.md, Abschnitt „Berichte (Task_29)“, und src/report/theme.ts.
+  Die echte Ausgabe erzeugt src/report/format/html.ts bzw. pdf.ts; Abgleich docs/screens/task29-bericht.png.
+-->
+<style>
+  :root {
+    /* dunkle Editor-Tokens (Auszug aus src/ui/theme/tokens.css) */
+    --bg-app: #0E1116; --bg-panel-d: #161A21; --bg-sunken-d: #0B0D11; --border-d: #2A303A; --text-d: #E6E9EE; --text2-d: #A3ABB7;
+    --accent: #3B82F6;
+    /* helle Tokens = Druckfarben (src/report/theme.ts) */
+    --text-primary: #1A1E24; --text-secondary: #48505B; --text-muted: #59616D; --border-subtle: #D9DCE2;
+    --border-control: #848C98; --bg-panel: #F5F6F8; --accent-text: #1D56C0;
+    --ok: #17744A; --warn: #895808; --warn-subtle: #FBEFD6; --error: #B82A24;
+    --series-1: #1F6FD1; --series-2: #B0560D;
+  }
+  body { margin: 0; background: var(--bg-app); font: 13px/1.4 system-ui, sans-serif; color: var(--text-d); }
+  main { display: grid; grid-template-columns: 560px auto; gap: 32px; padding: 32px; align-items: start; }
+  h1.note { grid-column: 1 / -1; font-size: 15px; margin: 0; color: var(--text2-d); font-weight: 500; }
+  /* Dialog */
+  .dlg { background: var(--bg-panel-d); border: 1px solid var(--border-d); border-radius: 8px; }
+  .dlg-head { padding: 12px 16px; font-weight: 600; border-bottom: 1px solid var(--border-d); display: flex; justify-content: space-between; }
+  .dlg-body { padding: 16px; display: grid; gap: 10px; }
+  .lab { color: var(--text2-d); font-size: 12px; display: grid; gap: 4px; }
+  .in { background: var(--bg-sunken-d); border: 1px solid var(--border-d); border-radius: 4px; padding: 6px 8px; color: var(--text-d); }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .chk { display: grid; gap: 2px; font-size: 12px; }
+  .chk span::before { content: "☑ "; color: var(--accent); }
+  .dlg-foot { padding: 12px 16px; border-top: 1px solid var(--border-d); display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .dlg-foot .grow { flex: 1; color: var(--text2-d); font-size: 12px; }
+  .btn { border: 1px solid var(--border-d); border-radius: 4px; padding: 6px 12px; background: transparent; color: var(--text-d); }
+  .btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  /* Berichtsseite A4: 1 mm = 2 px, 1 pt = 0,7056 mm ≈ 1,41 px */
+  .page { width: 420px; min-height: 594px; background: #fff; color: var(--text-primary); padding: 40px; box-sizing: border-box;
+    font: 13.4px/1.2 Roboto, system-ui, sans-serif; position: relative; box-shadow: 0 8px 32px #0008; }
+  .page h2 { font-size: 18.3px; margin: 14px 0 6px; }
+  .head { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid var(--border-control); padding-bottom: 6px; }
+  .head .t { flex: 1; } .head .t b { font-size: 25.4px; display: block; } .head .t span { color: var(--text-secondary); }
+  .logo { width: 80px; height: 30px; border: 1px dashed var(--border-subtle); color: var(--text-muted); font-size: 10px; display: grid; place-items: center; }
+  .qr { width: 60px; height: 60px; background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0/10px 10px; }
+  .warnbox { background: var(--warn-subtle); border: 1px solid var(--warn); padding: 6px 8px; margin: 10px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border-bottom: 0.7px solid var(--border-subtle); padding: 3px 5px; text-align: left; }
+  th { background: var(--bg-panel); } td.n, th.n { text-align: right; }
+  .lv-ok { color: var(--ok); } .lv-warn { color: var(--warn); } .lv-error { color: var(--error); }
+  .foot { position: absolute; left: 40px; right: 40px; bottom: 16px; display: flex; justify-content: space-between; font-size: 10.6px; color: var(--text-muted); }
+  svg text { font: 10px Roboto, sans-serif; fill: var(--text-secondary); }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="note">Muster „Berichte“ (Task_29) – links Dialog im Editor, rechts Berichtsseite A4 (Maßstab 1 mm = 2 px)</h1>
+
+  <section class="dlg" aria-label="Dialog Bericht erstellen">
+    <div class="dlg-head">Bericht erstellen <span>✕</span></div>
+    <div class="dlg-body">
+      <label class="lab">Titel<span class="in">Kupferstab in PVC</span></label>
+      <label class="lab">Autor<span class="in">&nbsp;</span></label>
+      <label class="lab">Notizen und Fazit<span class="in" style="min-height:48px">Reiner Text …</span></label>
+      <div class="g2">
+        <label class="lab">Sprache<span class="in">Deutsch ▾</span></label>
+        <label class="lab">Papier<span class="in">A4 ▾</span></label>
+        <label class="lab">Vorlage<span class="in">Vollständig ▾</span></label>
+        <label class="lab">Format<span class="in">PDF ▾</span></label>
+      </div>
+      <div class="lab">Abschnitte
+        <div class="chk"><span>Übersicht</span><span>Szene und Einstellungen</span><span>Körper</span><span>Materialien mit Quellen</span><span>Ergebnisbilder</span><span>Sensoren</span><span>Energiebilanz und Genauigkeit</span><span>Annahmen und Grenzen</span><span>Notizen und Fazit</span><span>Anhang (Szene, CSV)</span></div>
+        Pflichthinweise (2D-Schnitt, Genauigkeit) stehen immer im Bericht.
+      </div>
+      <div class="lab" style="grid-auto-flow:column;justify-content:start;align-items:center">Logo (PNG) <span class="btn">Logo wählen …</span></div>
+      <p class="lab" style="margin:0">Rechts daneben (im Muster weggelassen): Vorschau als <code>iframe</code>, immer hell, Kopf „Momentaufnahme bei t = …“.</p>
+    </div>
+    <div class="dlg-foot"><span class="grow">Gespeichert: Kupferstab-in-PVC.pdf · 43 kB</span><button class="btn">Abbrechen</button><button class="btn btn--primary">Speichern</button></div>
+  </section>
+
+  <article class="page" aria-label="Berichtsseite A4">
+    <div class="head">
+      <div class="logo">Logo ≤ 110 × 40 pt</div>
+      <div class="t"><b>Kupferstab in PVC</b><span>3. Dezember 2026</span></div>
+      <div class="qr" title="QR nur im PDF, Link ≤ 1 200 Zeichen"></div>
+    </div>
+    <div class="warnbox"><b>Wichtige Hinweise</b><br>• 2D-Schnitt: Alle Leistungen und Energien gelten je Meter Tiefe (W/m, J/m).</div>
+    <h2>Energiebilanz und Genauigkeit</h2>
+    <p class="lv-ok" style="margin:0 0 4px"><b>● Genauigkeit gut</b></p>
+    <table>
+      <tr><th>Kriterium</th><th class="n">Wert</th><th>Schwelle</th><th>Bewertung</th></tr>
+      <tr><td>Bilanzfehler</td><td class="n">0,02&#8239;%</td><td>≤ 1 %</td><td class="lv-ok">● gut</td></tr>
+      <tr><td>Zellen je Körper</td><td class="n">12</td><td>≥ 10</td><td class="lv-ok">● gut</td></tr>
+      <tr><td>Grenzschicht</td><td class="n">3</td><td>≥ 4</td><td class="lv-warn">▲ Warnung</td></tr>
+    </table>
+    <h2>Sensoren</h2>
+    <svg viewBox="0 0 340 140" width="340" height="140" role="img" aria-label="Sensorgraph">
+      <line x1="30" y1="120" x2="330" y2="120" stroke="#848C98" stroke-width="0.7"/>
+      <line x1="30" y1="10" x2="30" y2="120" stroke="#848C98" stroke-width="0.7"/>
+      <polyline points="30,115 80,90 130,70 180,58 230,52 280,49 330,48" fill="none" stroke="#1F6FD1" stroke-width="1.4"/>
+      <polyline points="30,118 80,110 130,98 180,88 230,82 280,79 330,77" fill="none" stroke="#B0560D" stroke-width="1.4" stroke-dasharray="6 3"/>
+      <text x="34" y="20">°C</text><text x="290" y="134">t in s</text>
+      <text x="200" y="40" style="fill:#1F6FD1">— T1</text><text x="240" y="40" style="fill:#B0560D">- - T2</text>
+    </svg>
+    <div class="foot"><span>Heat2D 1.0.0 · Kupferstab in PVC</span><span>Seite 1 von 3</span></div>
+  </article>
+</main>
+</body>
+</html>

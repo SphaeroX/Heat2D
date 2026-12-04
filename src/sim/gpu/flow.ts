@@ -6,6 +6,7 @@
 import type { FieldSource } from "../../render/field-renderer";
 import { buildFlowGeometry, type FlowGeometry, type FlowProblem, VISCOUS_DT_FACTOR } from "../ref/flow";
 import shaderCode from "./flow.wgsl?raw";
+import type { StateRegion } from "./history";
 import { GpuMultigrid, type MgStats } from "./multigrid";
 
 const WG2 = 16;
@@ -441,6 +442,23 @@ export class GpuFlowSolver {
     const enc = this.device.createCommandEncoder({ label: "flow-step" });
     this.encodeSteps(enc, n);
     this.device.queue.submit([enc.finish()]);
+  }
+
+  /** Verlauf (Task_26): Zustandspuffer – u, v, Druck samt Randdruck, Uhr (Plätze 0–7) */
+  stateRegions(): StateRegion[] {
+    const { nx, ny } = this;
+    const n = nx * ny;
+    const m = 2 * nx + 2 * ny;
+    return [
+      { buffer: this.u, offset: 0, size: (nx + 1) * ny * 4 },
+      { buffer: this.v, offset: 0, size: nx * (ny + 1) * 4 },
+      { buffer: this.p, offset: 0, size: (n + 3 * m) * 4 },
+      { buffer: this.clk, offset: 0, size: CLOCK_FLOATS * 4 },
+    ];
+  }
+
+  stateBytes(): number {
+    return this.stateRegions().reduce((s, r) => s + r.size, 0);
   }
 
   /** Kopiert die Uhr (8 Floats) nach `dst` ab `offset` (Bildschleife, Readback-Ring). */

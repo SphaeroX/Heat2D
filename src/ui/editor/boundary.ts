@@ -36,8 +36,34 @@ export function ambientChanges(doc: SceneDocument, T: number): SceneChanges {
   const boundary: Partial<Record<Side, BoundarySpec>> = {};
   for (const side of SIDES) {
     const b = doc.boundary[side];
-    if (b.type === "dirichlet" && b.T === old) boundary[side] = { type: "dirichlet", T };
+    if (b.type === "dirichlet" && b.T === old) boundary[side] = { ...b, T };
     if (b.type === "robin" && b.Tinf === old) boundary[side] = { ...b, Tinf: T };
   }
   return Object.keys(boundary).length ? { initialTemperature: T, boundary } : { initialTemperature: T };
+}
+
+/** Feste Randtemperatur mit (oder ohne, `null`) Profil (Task_36); T bleibt als Anzeigewert. */
+export function boundaryWithProfile(
+  b: Extract<BoundarySpec, { type: "dirichlet" }>,
+  profile: [number, number][] | null,
+): BoundarySpec {
+  const { profile: _old, ...rest } = b;
+  return profile ? { ...rest, profile } : rest;
+}
+
+/** Vorgabe des Wärmeübergangs in die Tiefe, W/(m²·K) (freie Konvektion an Luft, beidseitig). */
+export const DEFAULT_DEPTH_H = 10;
+
+/**
+ * Änderung des Tiefenverlusts (Task_36): true = einschalten (Vorgaben h = DEFAULT_DEPTH_H, T∞ = Umgebung),
+ * false = ausschalten, Objekt = einzelne Werte ändern (eingeschaltet).
+ */
+export function depthLossChanges(
+  doc: SceneDocument,
+  change: boolean | Partial<NonNullable<SceneDocument["depthLoss"]>>,
+): SceneChanges {
+  if (change === false) return { depthLoss: null };
+  const cur = doc.depthLoss ?? { h: DEFAULT_DEPTH_H, Tinf: doc.initialTemperature };
+  if (change === true) return { depthLoss: cur };
+  return { depthLoss: { ...cur, ...change } };
 }

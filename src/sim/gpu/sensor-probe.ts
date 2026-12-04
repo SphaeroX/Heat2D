@@ -4,6 +4,7 @@
 
 import { SENSOR_KIND, SENSOR_PARAMS, type SensorProgram, type SensorValues } from "../sensors/program";
 import faceFlux from "./face-flux.wgsl?raw";
+import partsCode from "./sensor-parts.wgsl?raw";
 import sensorsCode from "./sensors.wgsl?raw";
 
 const shaderCode = `${faceFlux}\n${sensorsCode}`;
@@ -23,6 +24,13 @@ export interface SensorSource {
   /** MAC-Geschwindigkeiten der Strömung (Anemometer, Task_15); fehlen sie, ruht das Fluid */
   u?: GPUBuffer;
   v?: GPUBuffer;
+  /**
+   * Enthalpiestrom der Wärmestromsensoren (Task_37): Volumenströme der Kopplung (erst u-, dann v-Flächen),
+   * ρc_p des Fluids und Temperatur einströmenden Fluids (K). Fehlt: kein Enthalpiestrom.
+   */
+  advection?: { fl: GPUBuffer; cf: number; tin: number };
+  /** Radiosität je Flächenstück (Reihenfolge des Modells, mit dem das Programm übersetzt wurde) */
+  radiosity?: GPUBuffer;
 }
 
 /** Verschiebung der Anemometer-Richtung im Gewichtskanal (sensors.wgsl DIR_SHIFT) */
@@ -46,6 +54,8 @@ export interface SensorTicket {
   readonly count: number;
   readonly kinds: Uint32Array;
   readonly tRef: number;
+  /** Anteile gerechnet (Bit 0 Enthalpiestrom, Bit 1 Strahlung) */
+  readonly flags: number;
 }
 
 export class GpuSensorProbe {
@@ -61,6 +71,12 @@ export class GpuSensorProbe {
   private gen = 0;
   private ring: Slot[] = [];
   private group: { key: readonly GPUBuffer[]; bg: GPUBindGroup } | null = null;
+  private readonly partsPipeline: GPUComputePipeline;
+  private readonly partsLayout: GPUBindGroupLayout;
+  private readonly partsUniform: GPUBuffer;
+  private parts: GPUBuffer | null = null;
+  private radW: GPUBuffer | null = null;
+  private partsGroup: { key: readonly GPUBuffer[]; bg: GPUBindGroup } | null = null;
   private destroyed = false;
 
   constructor(device: GPUDevice) {
@@ -102,6 +118,27 @@ export class GpuSensorProbe {
       size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    this.partsLayout = device.createBindGroupLayout({
+      label: "sensor-parts",
+      entries: [
+        entry(0, "uniform"),
+        ...[1, 2, 3, 4, 5, 6].map((b) => entry(b, "read-only-storage")),
+        entry(7, "storage"),
+      ],
+    });
+    this.partsPipeline = device.createComputePipeline({
+      label: "sensor-parts",
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.partsLayout] }),
+      compute: {
+        module: device.createShaderModule({ label: "sensor-parts.wgsl", code: partsCode }),
+        entryPoint: "parts",
+      },
+    });
+    this.partsUniform = device.createBuffer({
+      label: "sensor-parts-params",
+      size: 32,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
   }
 
   get count(): number {
@@ -123,6 +160,7 @@ export class GpuSensorProbe {
       // gleiche Struktur (z. B. Sensor verschoben, Zeiger bewegt): nur die Parameter neu schreiben
       this.prog = prog;
       this.device.queue.writeBuffer(this.desc, 0, this.descriptors(prog, n));
+      this.writeRadWeights(prog);
       return;
     }
     this.prog = prog;
@@ -139,7 +177,14 @@ export class GpuSensorProbe {
       size: n * 8,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
     });
+    this.parts?.destroy();
+    this.parts = this.device.createBuffer({
+      label: "sensor-parts-out",
+      size: n * 8,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
     this.device.queue.writeBuffer(this.desc, 0, this.descriptors(prog, n));
+    this.writeRadWeights(prog);
     // Staging-Buffer passender Größe; belegte werden nach dem Lesen verworfen (gen veraltet)
     for (const s of this.ring) if (!s.busy) s.buf.destroy();
     this.ring = [];
@@ -147,14 +192,40 @@ export class GpuSensorProbe {
     this.group = null;
   }
 
+  /** Strahlungsgewichte (Paare Stück/Gewicht) in einen eigenen Buffer; ohne Gewichte ein Platzhalter. */
+  private writeRadWeights(prog: SensorProgram): void {
+    const r = prog.rad;
+    const m = Math.max(1, r?.patch.length ?? 0);
+    const data = new ArrayBuffer(m * 8);
+    if (r) {
+      const u = new Uint32Array(data);
+      const f = new Float32Array(data);
+      for (let e = 0; e < r.patch.length; e++) {
+        u[2 * e] = r.patch[e] as number;
+        f[2 * e + 1] = r.weight[e] as number;
+      }
+    }
+    if (!this.radW || this.radW.size < data.byteLength) {
+      this.radW?.destroy();
+      this.radW = this.device.createBuffer({
+        label: "sensor-parts-radw",
+        size: data.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      this.partsGroup = null;
+    }
+    this.device.queue.writeBuffer(this.radW, 0, data);
+  }
+
   private descriptors(prog: SensorProgram, n: number): ArrayBuffer {
     const data = new ArrayBuffer(n * DESC_BYTES);
     for (let k = 0; k < prog.count; k++) {
+      // _pad0/_pad1 von sensors.wgsl tragen hier den Bereich der Strahlungsgewichte (sensor-parts.wgsl)
       new Uint32Array(data, k * DESC_BYTES, 4).set([
         prog.kinds[k] as number,
         prog.samples[k] as number,
-        0,
-        0,
+        prog.rad?.start[k] ?? 0,
+        prog.rad?.start[k + 1] ?? 0,
       ]);
       const f = new Float32Array(data, k * DESC_BYTES + 16, SENSOR_PARAMS);
       for (let d = 0; d < SENSOR_PARAMS; d++) f[d] = prog.params[k * SENSOR_PARAMS + d] as number;
@@ -166,7 +237,7 @@ export class GpuSensorProbe {
     return {
       buf: this.device.createBuffer({
         label: "sensors-staging",
-        size: n * 8,
+        size: n * 16,
         usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
       }),
       busy: false,
@@ -198,6 +269,29 @@ export class GpuSensorProbe {
     return bg;
   }
 
+  private partsBindGroup(src: SensorSource): GPUBindGroup {
+    const key = [
+      this.desc as GPUBuffer,
+      src.theta,
+      src.lo,
+      src.advection?.fl ?? this.zero,
+      this.radW as GPUBuffer,
+      src.radiosity ?? this.zero,
+      this.parts as GPUBuffer,
+    ];
+    const g = this.partsGroup;
+    if (g?.key.every((b, i) => b === key[i])) return g.bg;
+    const bg = this.device.createBindGroup({
+      layout: this.partsLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.partsUniform } },
+        ...key.map((buffer, i) => ({ binding: i + 1, resource: { buffer } })),
+      ],
+    });
+    this.partsGroup = { key, bg };
+    return bg;
+  }
+
   /**
    * Kodiert die Auswertung des aktuellen Zustands und die Kopie in einen freien Staging-Buffer.
    * @returns Auftrag zum späteren `collect` (nach dem Übermitteln), null ohne Sensoren oder bei vollem Ring
@@ -220,7 +314,26 @@ export class GpuSensorProbe {
     pass.dispatchWorkgroups(prog.count);
     pass.end();
     encoder.copyBufferToBuffer(this.out as GPUBuffer, 0, s.buf, 0, prog.count * 8);
-    return { slot, gen: this.gen, count: prog.count, kinds: prog.kinds, tRef: src.tRef };
+    // Anteile der Wärmestromsensoren (Task_37)
+    const flags = (src.advection ? 1 : 0) | (src.radiosity && prog.rad ? 2 : 0);
+    if (flags !== 0) {
+      const pu = new ArrayBuffer(32);
+      new Uint32Array(pu, 0, 4).set([src.nx, src.ny, prog.count, flags]);
+      new Float32Array(pu, 16, 4).set([
+        src.dx,
+        src.dy,
+        src.advection?.cf ?? 0,
+        (src.advection?.tin ?? src.tRef) - src.tRef,
+      ]);
+      this.device.queue.writeBuffer(this.partsUniform, 0, pu);
+      const pp = encoder.beginComputePass({ label: "sensor-parts" });
+      pp.setPipeline(this.partsPipeline);
+      pp.setBindGroup(0, this.partsBindGroup(src));
+      pp.dispatchWorkgroups(prog.count);
+      pp.end();
+      encoder.copyBufferToBuffer(this.parts as GPUBuffer, 0, s.buf, prog.count * 8, prog.count * 8);
+    }
+    return { slot, gen: this.gen, count: prog.count, kinds: prog.kinds, tRef: src.tRef, flags };
   }
 
   /**
@@ -237,7 +350,7 @@ export class GpuSensorProbe {
       s.busy = false;
       return null;
     }
-    const raw = new Float32Array(s.buf.getMappedRange(0, t.count * 8).slice(0));
+    const raw = new Float32Array(s.buf.getMappedRange(0, t.count * 16).slice(0));
     s.buf.unmap();
     s.busy = false;
     if (t.gen !== this.gen || this.destroyed) {
@@ -247,12 +360,21 @@ export class GpuSensorProbe {
     const out: SensorValues = new Float64Array(t.count);
     const aux = new Float64Array(t.count).fill(Number.NaN);
     out.aux = aux;
+    const parts = new Float64Array(3 * t.count).fill(Number.NaN);
+    out.parts = parts;
     for (let k = 0; k < t.count; k++) {
       const v = raw[2 * k] as number;
       const w = raw[2 * k + 1] as number;
       if (t.kinds[k] === SENSOR_KIND.anemometer) {
         out[k] = v;
         aux[k] = w - DIR_SHIFT;
+        continue;
+      }
+      if (t.kinds[k] === SENSOR_KIND.heatFlux && w > 0) {
+        const adv = t.flags & 1 ? (raw[2 * t.count + 2 * k] as number) : 0;
+        const rad = t.flags & 2 ? (raw[2 * t.count + 2 * k + 1] as number) : 0;
+        parts.set([v, adv, rad], 3 * k);
+        out[k] = t.flags !== 0 ? v + adv + rad : v;
         continue;
       }
       out[k] = !(w > 0) ? Number.NaN : t.kinds[k] === 1 ? v : v + t.tRef;
@@ -264,6 +386,9 @@ export class GpuSensorProbe {
     if (this.destroyed) return;
     this.destroyed = true;
     this.uniform.destroy();
+    this.partsUniform.destroy();
+    this.parts?.destroy();
+    this.radW?.destroy();
     this.zero.destroy();
     this.desc?.destroy();
     this.out?.destroy();

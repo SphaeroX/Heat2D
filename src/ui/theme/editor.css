@@ -82,10 +82,18 @@
 .ed-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); overflow: visible; }
 .ed-overlay .ol-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 3; stroke-linejoin: round; }
 .ed-overlay .ol-ink { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.ed-overlay .ol-inner { fill: none; stroke: var(--overlay-ink); stroke-width: 1; stroke-dasharray: 4 3; stroke-linejoin: round; opacity: 0.8; } /* Task_31: Füllung im Behälter */
 .ed-overlay .ol-fixed { stroke-dasharray: 4 3; }
 .ed-overlay .ol-draft { stroke-dasharray: 3 3; }
 .ed-overlay .ol-vertex { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; }
 .ed-overlay .ol-vertex.is-first { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }
+/* Pfadformen (Task_23, per Delegation): Tangenten dünn, Griffe rund, aktiver Knoten hohl, Mehrfachauswahl doppelt so dick */
+.ed-overlay .ol-multi { stroke-width: 3; }
+.ed-overlay .ol-tangent { stroke: var(--overlay-ink); stroke-width: 1; }
+.ed-overlay .ol-handle { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-overlay .ol-node.is-active { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 2; }
+.ed-overlay .ol-node.is-seg { stroke-width: 2; }
+.ed-overlay .ol-stroke { stroke-width: 2; stroke-linecap: round; }
 .ed-dim { position: absolute; transform: translate(var(--space-3), var(--space-3)); z-index: var(--z-overlay); display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-1-5); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
 .ed-sheet--right { left: auto; right: 0; top: 0; bottom: 0; width: 320px; height: auto; border-top: 0; border-left: 1px solid var(--border-subtle); border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
 .ed-sheet-body { flex: 1; overflow: auto; min-height: 0; }
@@ -137,8 +145,11 @@
 .ed-balance .ed-bar { margin: var(--space-0-5) 0; }
 .ed-strip .meta .badge { height: 20px; }
 /* === Visualisierung Wärme (Task_10, per Delegation ergänzt; nur Tokens) === */
+/* Task_25: Materialebene (Canvas 2D in Bildschirmauflösung) zwischen Feld und Isothermen/Pfeilen */
+.ed-material { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); }
 .ed-overlay-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); }
 .ed-viewbar .switch { flex: none; }
+.ed-viewbar > .select, .ed-viewbar .segmented { flex: none; }
 .ramp-swatch { display: inline-block; width: var(--space-6); height: var(--space-2); border-radius: 1px; margin-right: var(--space-1-5); vertical-align: 1px; flex: none; }
 .ed-viewbar .select { width: 170px; }
 .ed-viewopts-anchor { position: relative; display: inline-flex; }
@@ -173,3 +184,106 @@
 .btn.steady-run .steady-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); pointer-events: none; transition: width var(--dur-fast) linear; }
 .toast .t-action { margin-top: var(--space-1); }
 .toast .t-text .num { font-variant-numeric: tabular-nums; }
+
+/* === Verlauf (Task_26, per Delegation ergänzt; nur Tokens) === */
+.time-hist { display: inline-flex; align-items: center; gap: var(--space-1); padding-left: var(--space-2); margin-left: var(--space-1); border-left: 1px solid var(--border-subtle); }
+.time-hist .hist-range { width: 96px; height: var(--control-h); margin: 0; accent-color: var(--accent); cursor: pointer; }
+.time-hist .hist-range:disabled { cursor: default; opacity: 0.5; }
+.time-hist .hist-readout { min-width: 64px; font-size: var(--fs-xs); line-height: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time-hist.is-rewound .hist-readout { color: var(--accent); font-weight: var(--fw-medium); }
+.time-hist-off { gap: var(--space-1); margin-left: var(--space-1); color: var(--text-muted); }
+.graph-cursor { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 2; pointer-events: none; }
+[data-density="touch"] .time-hist .hist-range { width: 200px; height: var(--touch-target); }
+
+/* === Drehen und Sperren (Task_27, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.sel-box .rot-stem { position: absolute; left: calc(50% - 0.75px); top: -19px; width: 1.5px; height: 14px; background: var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo); }
+.sel-box .h.rot { left: calc(50% - 5px); top: -29px; width: 10px; height: 10px; border-radius: 50%; }
+.ed-pivot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 1.5px solid var(--overlay-ink); border-radius: 50%; box-shadow: 0 0 0 1px var(--overlay-halo), inset 0 0 0 1px var(--overlay-halo); z-index: var(--z-overlay); pointer-events: none; }
+.ed-pivot::before, .ed-pivot::after { content: ""; position: absolute; background: var(--overlay-ink); }
+.ed-pivot::before { left: 3.75px; top: -5px; width: 1.5px; height: 19px; }
+.ed-pivot::after { top: 3.75px; left: -5px; height: 1.5px; width: 19px; }
+.ed-lockmark { position: absolute; transform: translate(-50%, -50%); z-index: var(--z-overlay); display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); pointer-events: none; }
+.ed-lockmark svg { width: 12px; height: 12px; }
+.ed-lock button { min-width: 0; padding: 0 var(--space-1-5); }
+/* === Ausströmrichtung (Task_30, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-overlay .ol-fan { stroke-linecap: round; }
+.ed-overlay .ol-fan-head { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; stroke-linejoin: round; }
+.ed-overlay .ol-outlet-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 6; stroke-linecap: round; }
+.ed-overlay .ol-outlet { fill: none; stroke: var(--overlay-ink); stroke-width: 3; stroke-linecap: round; }
+.ed-outlet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.ed-outlet .select { flex: 1 1 120px; min-width: 0; }
+.ed-outlet .btn.is-active { background: var(--bg-selected); border-color: var(--accent); color: var(--accent-text); }
+/* === Zusatzansichten (Task_33, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-overlay .ol-x { stroke-linecap: round; }
+.ed-overlay .ol-x-text { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 3; paint-order: stroke; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.vo-extras-row { align-items: flex-start; }
+.vo-extras { display: flex; flex-direction: column; gap: var(--space-1); }
+.ed-viewbar > .sel-anchor { flex: none; }
+/* === Beschriftungen und Bilder (Task_34, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-annot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); overflow: visible; }
+.ed-annot--back { z-index: auto; }
+.ed-viewport .ed-field.is-under { opacity: 0.6; }
+.ed-annot .ol-annot-text { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 3; stroke-linejoin: round; paint-order: stroke; font-family: var(--font-ui); }
+.ed-annot .ol-clip { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ed-annot .ol-clip-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ed-annot .ol-annot-sel { fill: none; stroke: var(--overlay-ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.ed-fgraph { position: absolute; pointer-events: none; z-index: var(--z-overlay); background: color-mix(in srgb, var(--bg-panel) 85%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; }
+.ed-fgraph.is-selected { box-shadow: 0 0 0 1px var(--overlay-ink); }
+.ed-fgraph-empty { display: grid; place-items: center; height: 100%; color: var(--text-muted); font-size: var(--fs-xs); }
+.annot-title { flex: 1; font-weight: var(--fw-semibold); }
+.annot-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.annot-sensors { display: flex; flex-direction: column; gap: var(--space-1); }
+.annot-check { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-sm); }
+.annot-error { color: var(--error); }
+/* === Wärmetropfer und veränderliche Quellen (Task_35, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-overlay .ol-brush { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-overlay .ol-brush-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 3.5; }
+.ed-overlay .ol-brush.is-cool { stroke-dasharray: 4 3; }
+.ed-overlay .ol-brush-sign { stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linecap: round; }
+.brush-panel { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.sched-row .input-wrap { flex: 1 1 160px; min-width: 0; }
+.sched-check { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-sm); }
+.ed-balance .row--sub .label { padding-left: var(--space-3); color: var(--text-muted); }
+/* === Tiefenverlust und Randprofile (Task_36, per Delegation ergänzt; nur Tokens) === */
+.depth-biot.is-warn { color: var(--warn); }
+.depth-biot.is-warn::before { content: "▲ "; font-size: var(--fs-xs); }
+/* === Wärmestromanteile (Task_37, per Delegation ergänzt; nur Tokens) === */
+.ed-sensorlist .list-item.has-parts { flex-wrap: wrap; padding-bottom: var(--space-1); }
+.ed-sensorlist .sensor-parts { flex-basis: 100%; padding-left: calc(var(--space-2) * 3); color: var(--text-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* === Partikel (Task_38, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-particle { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; }
+.ed-overlay .ol-particle.is-driven { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-overlay .ol-feeder { stroke-dasharray: 4 3; stroke-linecap: round; }
+.ed-pcard { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
+.ed-pcard-head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; }
+.ed-pcard-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+/* === Partikel II (Task_39, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-particle.is-thermal { stroke-width: 2.5; }
+.ed-pheat { align-items: center; min-height: 28px; }
+/* === Sonne II: Heliostat und Photovoltaik (Task_40, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-helio { stroke-width: 3; stroke-linecap: round; }
+.ed-overlay .ol-helio-ray { fill: none; stroke: var(--overlay-ink); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.7; }
+.ed-overlay .ol-helio-target { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-solar-target { gap: var(--space-1); }
+/* === Verschatter (Task_41, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-shade-body { fill: var(--overlay-ink); fill-opacity: var(--shade-o); stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ed-overlay .ol-shade-trunk { stroke: var(--overlay-ink); stroke-width: 3; stroke-linecap: round; opacity: 0.6; }
+
+/* === Lektionen und Alles verschieben (Task_42, per Delegation ergänzt; nur Tokens) === */
+.ed-lesson { position: absolute; left: var(--space-3); top: var(--space-3); width: min(360px, calc(100% - 2 * var(--space-3))); display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-toast); }
+.ed-lesson-head { display: flex; align-items: center; gap: var(--space-1); }
+.ed-lesson-kicker { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-xs); }
+.ed-lesson-title { margin: 0; color: var(--text-primary); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.ed-lesson-text { margin: 0; max-height: 40vh; overflow: auto; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; }
+.ed-lesson-foot { display: flex; align-items: center; gap: var(--space-2); }
+.ed-lesson-count { flex: 1; text-align: center; color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ed-lesson-steps { margin: 0; padding-left: var(--space-4); color: var(--text-secondary); font-size: var(--fs-sm); }
+.ed-xform { width: min(420px, calc(100vw - 2 * var(--space-4))); }
+
+/* === Verlauf Stufe 2: Zeitleiste mit Vorschau (Task_43, per Delegation ergänzt; nur Tokens) === */
+.time-hist { position: relative; }
+.time-hist .hist-track { position: relative; display: inline-flex; align-items: center; }
+.time-hist .hist-scene { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--text-muted); border-radius: var(--radius-xs); pointer-events: none; }
+.time-hist .hist-preview { position: absolute; top: calc(100% + var(--space-2)); transform: translateX(-50%); display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-1); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-popover); pointer-events: none; }
+.time-hist .hist-preview canvas { width: 96px; height: auto; image-rendering: pixelated; border-radius: var(--radius-sm); }
+.time-hist .hist-preview span { color: var(--text-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }

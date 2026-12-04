@@ -3,6 +3,7 @@
 // Validierungsgalerie (Benchmarks mit Soll, Ist, Abweichung, Ampel; Läufe auf dem GPU-Gerät der App).
 // Gestaltung: Dialog, Tabs, Listen, Badges aus dem Design-System, nur Tokens.
 import { CATEGORY_TITLE, GALLERY, type GalleryCategory, type GalleryExample } from "../../gallery/examples";
+import { LESSONS, type Lesson } from "../../gallery/lessons";
 import type { AccuracyMode } from "../../sim/modes";
 import { judge, tolFor, VALIDATION_CASES, type ValidationCase } from "../../validation/cases";
 import { SOURCES } from "../../validation/references";
@@ -16,6 +17,7 @@ let {
   device,
   mode,
   onOpen,
+  onLesson,
   onClose,
 }: {
   t: Translate;
@@ -24,10 +26,12 @@ let {
   device: GPUDevice | null;
   mode: AccuracyMode;
   onOpen: (ex: GalleryExample) => void;
+  /** Lektion starten (Task_42) */
+  onLesson: (l: Lesson) => void;
   onClose: () => void;
 } = $props();
 
-let tab = $state<"examples" | "validation">("examples");
+let tab = $state<"examples" | "lessons" | "validation">("examples");
 const categories = Object.keys(CATEGORY_TITLE) as GalleryCategory[];
 
 type Row = {
@@ -129,6 +133,7 @@ function onKey(e: KeyboardEvent) {
     </div>
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" type="button" aria-selected={tab === "examples"} data-testid="gallery-tab-examples" onclick={() => (tab = "examples")}>{t("gallery.examples")}</button>
+      <button class="tab" role="tab" type="button" aria-selected={tab === "lessons"} data-testid="gallery-tab-lessons" onclick={() => (tab = "lessons")}>{t("gallery.lessons")}</button>
       <button class="tab" role="tab" type="button" aria-selected={tab === "validation"} data-testid="gallery-tab-validation" onclick={() => (tab = "validation")}>{t("gallery.validation")}</button>
     </div>
     <div class="dialog-body body">
@@ -159,6 +164,24 @@ function onKey(e: KeyboardEvent) {
             </div>
           </section>
         {/each}
+      {:else if tab === "lessons"}
+        <div class="cards">
+          {#each LESSONS as l (l.id)}
+            <article class="card" data-testid="lesson-card">
+              <div class="card-head">
+                <span class="card-title">{l.title[locale]}</span>
+                <span class="badge badge--outline">{t("gallery.lessonSteps", { n: l.steps.length })}</span>
+              </div>
+              <p class="card-text">{l.text[locale]}</p>
+              <ol class="ed-lesson-steps">
+                {#each l.steps as s, i (i)}<li>{s.title[locale]}</li>{/each}
+              </ol>
+              <button class="btn btn--sm btn--primary" type="button" data-testid={`lesson-start-${l.id}`} onclick={() => onLesson(l)}>
+                {t("gallery.lessonStart")}
+              </button>
+            </article>
+          {/each}
+        </div>
       {:else}
         <div class="row">
           <p class="help grow">{t("gallery.validationHelp", { mode: t(mode === "accurate" ? "mode.accurate" : "mode.interactive") })}</p>

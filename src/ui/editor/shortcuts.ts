@@ -10,6 +10,14 @@ export type Shortcut =
   | { kind: "steady" }
   /** S: Sensor-Werkzeug (erneut drücken wechselt Thermometer → Wärmestrom → Bereichsmittel) */
   | { kind: "sensor" }
+  /** M: Materialdarstellung ein/aus (Task_25) */
+  | { kind: "materials" }
+  /** Komma: Verlauf einen Eintrag zurück, Umschalt: zehn (Task_26; ←/→ ohne Auswahl entscheidet die App) */
+  | { kind: "history"; direction: -1 | 1; big: boolean }
+  /** [ / ]: Auswahl um ±15° drehen, mit Umschalt bzw. { / } um ±1° (Task_27; positiv = gegen den Uhrzeigersinn) */
+  | { kind: "rotate"; deg: number }
+  /** Strg+L: Sperre der Auswahl umschalten (Task_27) */
+  | { kind: "lock" }
   | { kind: "nudge"; dx: number; dy: number }
   | { kind: "zoom"; factor: number };
 
@@ -26,6 +34,10 @@ const TOOL_KEYS: Record<string, Tool> = {
   r: "rect",
   e: "ellipse",
   p: "polygon",
+  b: "spline",
+  f: "freehand",
+  t: "text",
+  w: "heat",
   h: "hand",
   z: "zoom",
 };
@@ -44,8 +56,10 @@ const MOD_KEYS: Record<string, Shortcut> = {
   "0": { kind: "fit" },
   s: { kind: "save" },
   o: { kind: "open" },
+  l: { kind: "lock" },
   Enter: { kind: "steady" },
 };
+const ROTATE_KEYS: Record<string, number> = { "[": 15, "]": -15, "{": 1, "}": -1 };
 const PLAIN_KEYS: Record<string, Shortcut> = {
   Delete: { kind: "delete" },
   Backspace: { kind: "backspace" },
@@ -60,6 +74,12 @@ const PLAIN_KEYS: Record<string, Shortcut> = {
 
 /** Aktion zur Taste oder null. Strg und Cmd (macOS) sind gleichwertig; Alt-Kombinationen bleiben frei. */
 export function shortcutFor(e: KeyLike): Shortcut | null {
+  // Klammern vor der Alt-Regel: auf deutschen Tastaturen kommen sie über AltGr (= Strg+Alt)
+  const rot = ROTATE_KEYS[e.key];
+  if (rot !== undefined && !e.metaKey) {
+    const fine = e.shiftKey || e.key === "{" || e.key === "}";
+    return { kind: "rotate", deg: fine ? Math.sign(rot) : rot };
+  }
   if (e.altKey) return null;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.ctrlKey || e.metaKey) {
@@ -69,6 +89,10 @@ export function shortcutFor(e: KeyLike): Shortcut | null {
   const tool = TOOL_KEYS[key];
   if (tool && !e.shiftKey) return { kind: "tool", tool };
   if (key === "s" && !e.shiftKey) return { kind: "sensor" };
+  if (key === "m") return e.shiftKey ? null : { kind: "materials" };
+  // Komma; mit Umschalt je nach Tastatur „;“ (DE) bzw. „<“ (US)
+  if (key === "," || (e.shiftKey && (key === ";" || key === "<")))
+    return { kind: "history", direction: -1, big: e.shiftKey };
   const arrow = ARROWS[key];
   if (arrow) {
     const f = e.shiftKey ? 10 : 1;

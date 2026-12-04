@@ -3,30 +3,79 @@
 // MCP-Werkzeuge (Task_19). Bearbeitungen laufen als Kommandos der Historie (Undo/Redo), Laufzeit-Aktionen und
 // Abfragen nicht.
 
-import { assignLibraryMaterial, assignMaterialKey, type MaterialTarget } from "../core/materials/assign";
+import { CATEGORY_TEXTURE, materialAppearance } from "../core/materials/appearance";
+import {
+  assignLibraryMaterial,
+  assignMaterialKey,
+  type MaterialTarget,
+  setAppearanceCommand,
+} from "../core/materials/assign";
 import { LIBRARY, libraryMaterial, searchMaterials } from "../core/materials/library";
-import type { Command, SceneChanges, SensorChanges, ShapeChanges } from "../core/scene/commands";
-import { nextShapeId, polygonFromPoints } from "../core/scene/create";
+import { nextAnnotationId, sceneAnnotations, validImageSource } from "../core/scene/annotations";
+import { BooleanError, type BooleanOp, booleanShapes, splitShape } from "../core/scene/boolean";
+import {
+  type AnnotationChanges,
+  applyCommand,
+  type Command,
+  type FeederChanges,
+  type ParticleChanges,
+  type SceneChanges,
+  type SensorChanges,
+  type ShapeChanges,
+} from "../core/scene/commands";
+import { dissolveContainer } from "../core/scene/container";
+import { nextShapeId, pathFromWorldContours, polygonFromPoints } from "../core/scene/create";
+import { GRAVITY_PRESETS, sceneGravity } from "../core/scene/gravity";
+import { LOCK_KINDS, lockViolation, normalizeLock, shapeLock } from "../core/scene/lock";
+import { DEFAULT_PARTICLE, nextParticleId } from "../core/scene/particles";
+import { toPath, validatePath } from "../core/scene/path";
+import { flipShape, type Placement, rotateAbout } from "../core/scene/rotate";
 import { nextSensorId, sceneSensors, sensorQuantity } from "../core/scene/sensors";
 import { parseScene, serializeScene } from "../core/scene/serialize";
+import { newShade } from "../core/scene/shades";
+import { transformAllCommand } from "../core/scene/transform-all";
 import type {
+  Annotation,
   BoundarySpec,
+  Container,
   Geometry,
+  Gravity,
   Material,
+  Particle,
+  ParticleFeeder,
+  PathNode,
   Role,
   SceneDocument,
   Sensor,
   SensorKind,
   Shape,
   Side,
+  SunShade,
+  TextureId,
 } from "../core/scene/types";
+import { COLOR_RE, TEXTURES } from "../core/scene/types";
+import { decodeScene } from "../core/scene/validate";
+import { TEMP_UNITS } from "../core/units/units";
+import { FIELD_COLORMAP_NAMES } from "../render/colormap";
+import { SECTION_IDS, type SectionId, TEMPLATES, type TemplateId } from "../report/model";
+import {
+  defaultReportOptions,
+  orderSections,
+  REPORT_FORMATS,
+  type ReportFormat,
+  type ReportOptions,
+} from "../report/options";
 import { summarizeBalance } from "../sim/balance";
 import { accuracyOf, flowNumbers } from "../sim/metrics";
+import { runtimeWarnings } from "../sim/modes";
+import { PARTICLE_STRIDE } from "../sim/particles/runner";
 import { sensorCsv } from "../sim/sensors/csv";
 import { ApiError } from "./errors";
 import type { ApiHost, ApiSpeed } from "./host";
+import { createReport } from "./report";
 import type { SimScheduler } from "./scheduler";
-import type { ParamsSpec } from "./schema";
+import { type ParamsSpec, quantityParam } from "./schema";
+import { apiView, VIEW_FIELDS, viewPatch } from "./view";
 
 export interface ApiContext {
   host: ApiHost;
@@ -35,7 +84,17 @@ export interface ApiContext {
   timeReset(t: number): void;
 }
 
-export type CommandGroup = "scene" | "shape" | "material" | "sensor" | "edit" | "sim" | "query";
+export type CommandGroup =
+  | "scene"
+  | "shape"
+  | "material"
+  | "sensor"
+  | "label"
+  | "image"
+  | "particle"
+  | "edit"
+  | "sim"
+  | "query";
 
 export interface CommandDef {
   name: string;
@@ -57,6 +116,9 @@ export const GROUP_TITLE: Record<CommandGroup, string> = {
   shape: "Formen",
   material: "Materialien",
   sensor: "Sensoren",
+  label: "Beschriftungen",
+  image: "Bilder und Feldgraphen",
+  particle: "Partikel",
   edit: "Bearbeiten",
   sim: "Simulation",
   query: "Abfragen",
@@ -76,6 +138,38 @@ function defaultShapeMaterial(d: SceneDocument): string {
 
 function exec(ctx: ApiContext, cmd: Command): void {
   ctx.host.execute(cmd);
+}
+
+/** Kommando nur ausführen, wenn das Ergebnis die Formatprüfung besteht (Fehler mit Pfad → „rejected“). */
+function execChecked(ctx: ApiContext, cmd: Command): void {
+  decodeScene(JSON.parse(JSON.stringify(applyCommand(ctx.host.doc(), cmd).doc)));
+  exec(ctx, cmd);
+}
+
+/** Behälter aus einem json-Parameter: Längen und Temperatur auch als Text mit Einheit (Task_31). */
+function containerParam(raw: unknown, ctx: ApiContext, path: string): Container {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    throw new ApiError("invalid_params", `${path}: Objekt erwartet`, path);
+  const c = { ...(raw as Record<string, unknown>) };
+  const depth = ctx.host.doc().depth ?? 1;
+  const w = c.wallThickness;
+  if (typeof w === "object" && w !== null && !Array.isArray(w)) {
+    const sides: Record<string, number> = {};
+    for (const [k, v] of Object.entries(w))
+      sides[k] = quantityParam(v, "length", `${path}.wallThickness.${k}`, { depth });
+    c.wallThickness = sides;
+  } else c.wallThickness = quantityParam(w, "length", `${path}.wallThickness`, { depth });
+  if (typeof c.fill === "object" && c.fill !== null) {
+    const f = { ...(c.fill as Record<string, unknown>) };
+    if (f.initialTemperature !== undefined)
+      f.initialTemperature = quantityParam(
+        f.initialTemperature,
+        "temperature",
+        `${path}.fill.initialTemperature`,
+      );
+    c.fill = f;
+  }
+  return c as unknown as Container;
 }
 
 function target(d: SceneDocument, t: string): MaterialTarget {
@@ -98,8 +192,16 @@ function readings(host: ApiHost) {
       value: r && k >= 0 ? (r.values[k] as number) : null,
       unit: q === "temperature" ? "K" : q === "power" ? "W/m" : "m/s",
       time: r?.time ?? null,
+      ...(s.kind === "heatFlux" ? { parts: fluxParts(r?.parts, k) } : {}),
     };
   });
+}
+
+/** Anteile eines Wärmestromsensors (Task_37), W/m; null ohne Auswertung. */
+function fluxParts(parts: ArrayLike<number> | undefined, k: number) {
+  const c = parts && k >= 0 ? (parts[3 * k] as number) : Number.NaN;
+  if (!parts || !Number.isFinite(c)) return null;
+  return { conduction: c, advection: parts[3 * k + 1] as number, radiation: parts[3 * k + 2] as number };
 }
 
 function status(host: ApiHost) {
@@ -122,6 +224,11 @@ function status(host: ApiHost) {
     radiation: s?.radiation ?? null,
     sun: s?.sun ?? null,
     thermostats: s?.thermostats ?? [],
+    warnings: runtimeWarnings({
+      flow: !!host.doc().flow,
+      unsupported: !!s?.flow?.unsupported,
+      timeMode: host.timeMode(),
+    }),
   };
 }
 
@@ -129,7 +236,31 @@ const geometryOf = (
   p: Record<string, unknown>,
   d: SceneDocument,
 ): { geometry: Geometry; x: number; y: number } => {
-  const kind = p.kind as "rect" | "ellipse" | "polygon";
+  const kind = p.kind as "rect" | "ellipse" | "polygon" | "path";
+  if (kind === "path") {
+    const cs = p.contours as PathNode[][] | undefined;
+    if (!cs || cs.length === 0)
+      throw new ApiError("invalid_params", "contours: mindestens eine Kontur", "contours");
+    for (const [ci, c] of cs.entries())
+      for (const [ni, n] of c.entries())
+        if (n.length !== 2 && n.length !== 6)
+          throw new ApiError(
+            "invalid_params",
+            `contours[${ci}][${ni}]: [x, y] oder [x, y, ix, iy, ox, oy] erwartet`,
+            `contours[${ci}][${ni}]`,
+          );
+    const pl = pathFromWorldContours(cs);
+    const err = validatePath(pl.geometry);
+    if (err) {
+      const [rel = "", msg = err] = err.split(": ");
+      throw new ApiError(
+        "invalid_params",
+        `contours${rel.replace(/^contours/, "")}: ${msg}`,
+        `contours${rel.replace(/^contours/, "").split(", ")[0]}`,
+      );
+    }
+    return { geometry: pl.geometry, x: pl.transform.x, y: pl.transform.y };
+  }
   if (kind === "polygon") {
     const pts = p.points as [number, number][] | undefined;
     if (!pts || pts.length < 3) throw new ApiError("invalid_params", "points: mindestens 3 Punkte", "points");
@@ -151,8 +282,82 @@ const geometryOf = (
   };
 };
 
+const LOCK_TEXT = { size: "Größe", position: "Lage", rotation: "Drehung" } as const;
+
+/** Ablehnung einer gesperrten Änderung (Task_27): API-Kommandos umgehen Sperren nie stillschweigend. */
+const lockedError = (s: Shape, kind: keyof typeof LOCK_TEXT) =>
+  reject(`Form „${s.id}“ ist gesperrt (${LOCK_TEXT[kind]}); mit force: true trotzdem ändern`);
+
+function findShape(d: SceneDocument, id: string): Shape {
+  const s = d.shapes.find((x) => x.id === id);
+  if (!s) throw reject(`Form „${id}“ gibt es nicht`);
+  return s;
+}
+
+/** Neue Lage (und ggf. Geometrie) als ein Schritt; Sperren prüfen, außer mit `force`. */
+function place(ctx: ApiContext, s: Shape, pl: Placement, force: boolean): void {
+  if (!force) {
+    const v = lockViolation(s, pl);
+    if (v) throw lockedError(s, v);
+  }
+  const cmds: Command[] = [];
+  if (pl.geometry !== s.geometry || pl.role)
+    cmds.push({
+      type: "updateShape",
+      id: s.id,
+      changes: {
+        ...(pl.geometry !== s.geometry ? { geometry: pl.geometry } : {}),
+        ...(pl.role ? { role: pl.role } : {}),
+      },
+    });
+  cmds.push({ type: "transformShape", id: s.id, transform: { ...pl.transform } });
+  exec(ctx, cmds.length === 1 ? (cmds[0] as Command) : { type: "batch", commands: cmds });
+}
+
+const FORCE = {
+  type: "boolean",
+  optional: true,
+  description: "true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt",
+} as const;
+
+/** Boolesche Operation (Task_23); eine ID: Umwandlung in eine Pfadform. */
+function combine(ctx: ApiContext, ids: string[], op: BooleanOp, force = false): { id: string } {
+  const d = ctx.host.doc();
+  for (const id of ids) if (!d.shapes.some((s) => s.id === id)) throw reject(`Form „${id}“ gibt es nicht`);
+  if (!force)
+    for (const id of ids) {
+      const s = d.shapes.find((x) => x.id === id) as Shape;
+      if (shapeLock(s).size) throw lockedError(s, "size");
+    }
+  if (ids.length === 1) {
+    const s = d.shapes.find((x) => x.id === ids[0]) as Shape;
+    if (s.geometry.kind !== "path")
+      exec(ctx, { type: "updateShape", id: s.id, changes: { geometry: toPath(s.geometry) } });
+    return { id: s.id };
+  }
+  let cmd: Command;
+  try {
+    cmd = booleanShapes(d, ids, op);
+  } catch (e) {
+    throw e instanceof BooleanError ? reject(e.message) : e;
+  }
+  exec(ctx, cmd);
+  const add = cmd.type === "batch" ? cmd.commands.find((c) => c.type === "addShape") : undefined;
+  return { id: add?.type === "addShape" ? add.shape.id : "" };
+}
+
+const CONTAINER_DESCRIPTION =
+  "Behälter: { wallThickness (m oder Text, Rechteck auch { left, right, bottom, top }), open? (nur Rechteck, Oberseite offen), fill?: { material, level? (0…1, Standard 1, im Formkoordinatensystem), role? (none|heater|fixed), initialTemperature? }, emptyMaterial? (Leerraum, Standard Hintergrund; nicht bei open) }";
+
 const L = (description: string, optional = false) =>
   ({ type: "number", quantity: "length", description, ...(optional ? { optional } : {}) }) as const;
+
+/** Host mit Verlauf (Task_26), sonst `unavailable` */
+function historyHost(host: ApiHost): Required<Pick<ApiHost, "historyInfo" | "historySeek" | "historyStep">> {
+  if (!host.historyInfo || !host.historySeek || !host.historyStep)
+    throw new ApiError("unavailable", "Verlauf wird von dieser Laufzeit nicht unterstützt");
+  return host as Required<Pick<ApiHost, "historyInfo" | "historySeek" | "historyStep">>;
+}
 
 export const COMMANDS: readonly CommandDef[] = [
   // ------------------------------------------------------------------ Szene
@@ -215,7 +420,7 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "scene",
     edit: true,
     summary:
-      "Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow, radiation, sun (null schaltet aus). Werte in SI wie im Szenenformat.",
+      "Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow, radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.",
     params: { changes: { type: "json", description: "Änderungen (Felder wie im Szenenformat)" } },
     returns: "true",
     example: { changes: { grid: { nx: 128, ny: 64 } } },
@@ -227,11 +432,57 @@ export const COMMANDS: readonly CommandDef[] = [
     },
   },
   {
+    name: "scene.setGravity",
+    group: "scene",
+    edit: true,
+    summary:
+      "Setzt die Schwerkraft für den Auftrieb (Task_32): gleichförmig mit Winkel (0 = nach −y, gegen den Uhrzeigersinn) oder radial zum Zentrum (x, y) mit konstantem Betrag. Betrag aus magnitude, sonst aus preset (earth 9,80665, moon 1,62, mars 3,71, zero 0 m/s²), sonst bleibt der bisherige. Gibt die neue Schwerkraft zurück.",
+    params: {
+      kind: {
+        type: "string",
+        enum: ["uniform", "radial"],
+        optional: true,
+        description: "Art (Standard uniform)",
+      },
+      preset: {
+        type: "string",
+        enum: GRAVITY_PRESETS.map((g) => g.id),
+        optional: true,
+        description: "Voreinstellung des Betrags",
+      },
+      magnitude: { type: "number", min: 0, optional: true, description: "Betrag |g| in m/s² (0 = aus)" },
+      angle: {
+        type: "number",
+        quantity: "angle",
+        optional: true,
+        description: "Richtung (uniform), Standard 0",
+      },
+      x: { type: "number", quantity: "length", optional: true, description: "Zentrum x (radial, nötig)" },
+      y: { type: "number", quantity: "length", optional: true, description: "Zentrum y (radial, nötig)" },
+    },
+    returns: "Gravity",
+    example: { preset: "moon", angle: "30 deg" },
+    run: (ctx, p) => {
+      const magnitude =
+        (p.magnitude as number | undefined) ??
+        GRAVITY_PRESETS.find((g) => g.id === p.preset)?.magnitude ??
+        sceneGravity(ctx.host.doc()).magnitude;
+      let gravity: Gravity;
+      if (p.kind === "radial") {
+        for (const k of ["x", "y"])
+          if (p[k] === undefined) throw new ApiError("invalid_params", `${k}: Zentrum fehlt (radial)`, k);
+        gravity = { kind: "radial", magnitude, x: p.x as number, y: p.y as number };
+      } else gravity = { kind: "uniform", magnitude, angle: (p.angle as number | undefined) ?? 0 };
+      execChecked(ctx, { type: "updateScene", changes: { gravity } });
+      return gravity;
+    },
+  },
+  {
     name: "scene.setBoundary",
     group: "scene",
     edit: true,
     summary:
-      "Setzt die Randbedingung einer Seite: adiabatic, dirichlet (T), neumann (qIn, positiv = Heizen) oder robin (h, Tinf).",
+      "Setzt die Randbedingung einer Seite: adiabatic, dirichlet (T, optional profile), neumann (qIn, positiv = Heizen) oder robin (h, Tinf).",
     params: {
       side: { type: "string", enum: SIDES, description: "Seite" },
       type: { type: "string", enum: ["adiabatic", "dirichlet", "neumann", "robin"], description: "Randtyp" },
@@ -240,6 +491,12 @@ export const COMMANDS: readonly CommandDef[] = [
         quantity: "temperature",
         optional: true,
         description: "Wandtemperatur (dirichlet)",
+      },
+      profile: {
+        type: "json",
+        optional: true,
+        description:
+          "Randprofil (dirichlet, Task_36): Liste [s, T] in SI (s in m entlang der Seite – West/Ost ab unten, Süd/Nord ab links –, T in K), s streng steigend; linear dazwischen, ersetzt T",
       },
       qIn: {
         type: "number",
@@ -269,14 +526,50 @@ export const COMMANDS: readonly CommandDef[] = [
       };
       const spec: BoundarySpec =
         p.type === "dirichlet"
-          ? { type: "dirichlet", T: need("T") }
+          ? {
+              type: "dirichlet",
+              T: need("T"),
+              ...(p.profile !== undefined ? { profile: p.profile as [number, number][] } : {}),
+            }
           : p.type === "neumann"
             ? { type: "neumann", qIn: need("qIn") }
             : p.type === "robin"
               ? { type: "robin", h: need("h"), Tinf: need("Tinf") }
               : { type: "adiabatic" };
-      exec(ctx, { type: "updateScene", changes: { boundary: { [p.side as Side]: spec } } });
+      execChecked(ctx, { type: "updateScene", changes: { boundary: { [p.side as Side]: spec } } });
       return true;
+    },
+  },
+  {
+    name: "scene.setDepthLoss",
+    group: "scene",
+    edit: true,
+    summary:
+      "Wärmeverlust in die Tiefe (Task_36): Vorder- und Rückseite des Schnitts geben mit h je Seite an Tinf ab (Quelle −2h(T − Tinf)/Tiefe in jeder freien Zelle). h = 0 schaltet aus; fehlt Tinf, bleibt der bisherige Wert bzw. die Umgebungstemperatur. Gilt für Bi = h·Tiefe/(2k) ≪ 1. Gibt die Einstellung oder null zurück.",
+    params: {
+      h: {
+        type: "number",
+        quantity: "heatTransferCoefficient",
+        min: 0,
+        description: "Wärmeübergang je Seite",
+      },
+      Tinf: { type: "number", quantity: "temperature", optional: true, description: "Umgebungstemperatur" },
+    },
+    returns: "DepthLoss | null",
+    example: { h: 10, Tinf: "20 °C" },
+    run: (ctx, p) => {
+      const doc = ctx.host.doc();
+      const h = p.h as number;
+      if (h === 0) {
+        exec(ctx, { type: "updateScene", changes: { depthLoss: null } });
+        return null;
+      }
+      const depthLoss = {
+        h,
+        Tinf: (p.Tinf as number | undefined) ?? doc.depthLoss?.Tinf ?? doc.initialTemperature,
+      };
+      execChecked(ctx, { type: "updateScene", changes: { depthLoss } });
+      return depthLoss;
     },
   },
   {
@@ -302,9 +595,9 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "shape",
     edit: true,
     summary:
-      "Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, oder Polygon aus Weltpunkten (Lage in der Mitte der Hülle). Ohne Material gilt das der zuletzt gezeichneten Form.",
+      "Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen; Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.",
     params: {
-      kind: { type: "string", enum: ["rect", "ellipse", "polygon"], description: "Formtyp" },
+      kind: { type: "string", enum: ["rect", "ellipse", "polygon", "path"], description: "Formtyp" },
       x: L("Mittelpunkt x (Rechteck, Ellipse; Standard Gebietsmitte)", true),
       y: L("Mittelpunkt y", true),
       width: L("Breite (Rechteck, Ellipse)", true),
@@ -314,6 +607,21 @@ export const COMMANDS: readonly CommandDef[] = [
         optional: true,
         items: { type: "array", items: L("Koordinate"), description: "Punkt [x, y]" },
         description: "Eckpunkte des Polygons in Weltkoordinaten (≥ 3, ohne Selbstüberschneidung)",
+      },
+      contours: {
+        type: "array",
+        optional: true,
+        items: {
+          type: "array",
+          items: {
+            type: "array",
+            items: L("Koordinate"),
+            description: "Knoten [x, y] oder [x, y, ix, iy, ox, oy]",
+          },
+          description: "Kontur (geschlossen)",
+        },
+        description:
+          "Pfadform: Konturen aus Knoten in Weltkoordinaten; Griffe (ix, iy, ox, oy) relativ zum Knoten, Kante i → i+1 ist die kubische Bézierkurve p_i, p_i + out_i, p_i+1 + in_i+1, p_i+1. Füllregel gerade-ungerade (innere Konturen = Löcher), keine Überschneidungen",
       },
       rotation: {
         type: "number",
@@ -327,13 +635,18 @@ export const COMMANDS: readonly CommandDef[] = [
         type: "json",
         optional: true,
         description:
-          "Rolle: { kind: none } | { kind: heater, power (W/m), thermostat? } | { kind: fixed, temperature (K) } | { kind: fan, speed (m/s) }",
+          "Rolle: { kind: none } | { kind: heater, power (W/m), thermostat?, thermistor?: { alpha (1/K), reference (K) }, schedule?: { points: [[t (s), Faktor auf power]], periodic? } } | { kind: fixed, temperature (K), schedule?: { points: [[t (s), T (K)]], periodic? } } | { kind: fan, speed (m/s), outlet? }; Thermistor: P = power·max(0, 1 + alpha·(T − reference)) je Zelle; Zeitprofil linear, periodisch mit Periode = letzter Zeitpunkt; outlet = { edge: Kantenindex } (Rechteck 0 rechts, 1 oben, 2 links, 3 unten; Polygon/Pfad gerade Kanten) oder { angle: Blasrichtung relativ zur Form (rad) }; ohne outlet bläst der Ventilator entlang lokal +x",
       },
       initialTemperature: {
         type: "number",
         quantity: "temperature",
         optional: true,
         description: "eigene Anfangstemperatur",
+      },
+      container: {
+        type: "json",
+        optional: true,
+        description: CONTAINER_DESCRIPTION,
       },
       id: { type: "string", optional: true, description: "eigene ID (Standard: Typ-N)" },
     },
@@ -351,8 +664,9 @@ export const COMMANDS: readonly CommandDef[] = [
         material: (p.material as string | undefined) ?? defaultShapeMaterial(d),
         role: (p.role as Role | undefined) ?? { kind: "none" },
         ...(p.initialTemperature !== undefined ? { initialTemperature: p.initialTemperature as number } : {}),
+        ...(p.container !== undefined ? { container: containerParam(p.container, ctx, "container") } : {}),
       };
-      exec(ctx, { type: "addShape", shape });
+      execChecked(ctx, { type: "addShape", shape });
       return { id };
     },
   },
@@ -366,7 +680,11 @@ export const COMMANDS: readonly CommandDef[] = [
       id: { type: "string", description: "ID der Form" },
       name: { type: "string", optional: true, description: "Anzeigename" },
       material: { type: "string", optional: true, description: "Schlüssel eines Szenenmaterials" },
-      role: { type: "json", optional: true, description: "Rolle (siehe shape.add)" },
+      role: {
+        type: "json",
+        optional: true,
+        description: "Rolle (siehe shape.add; Ventilator mit outlet = Austrittsfläche)",
+      },
       initialTemperature: {
         type: "number",
         quantity: "temperature",
@@ -402,14 +720,320 @@ export const COMMANDS: readonly CommandDef[] = [
       x: L("Mittelpunkt x", true),
       y: L("Mittelpunkt y", true),
       rotation: { type: "number", quantity: "angle", optional: true, description: "Drehung" },
+      force: FORCE,
     },
     returns: "true",
     example: { id: "rect-1", x: "60 mm", rotation: "30°" },
     run: (ctx, p) => {
-      const t: { x?: number; y?: number; rotation?: number } = {};
+      const s = findShape(ctx.host.doc(), p.id as string);
+      const t = { ...s.transform };
       for (const k of ["x", "y", "rotation"] as const) if (p[k] !== undefined) t[k] = p[k] as number;
-      exec(ctx, { type: "transformShape", id: p.id as string, transform: t });
+      place(ctx, s, { geometry: s.geometry, transform: t }, p.force === true);
       return true;
+    },
+  },
+  {
+    name: "shape.rotate",
+    group: "shape",
+    edit: true,
+    summary:
+      "Dreht eine Form um einen Punkt (Task_27; ohne Punkt um ihre eigene Lage). Positive Winkel drehen gegen den Uhrzeigersinn.",
+    params: {
+      id: { type: "string", description: "ID der Form" },
+      angle: { type: "number", quantity: "angle", description: "Drehwinkel" },
+      x: L("Drehpunkt x (Standard: Lage der Form)", true),
+      y: L("Drehpunkt y (Standard: Lage der Form)", true),
+      force: FORCE,
+    },
+    returns: "true",
+    example: { id: "rect-1", angle: "90°" },
+    run: (ctx, p) => {
+      const s = findShape(ctx.host.doc(), p.id as string);
+      const pivot: [number, number] = [
+        (p.x as number | undefined) ?? s.transform.x,
+        (p.y as number | undefined) ?? s.transform.y,
+      ];
+      place(ctx, s, rotateAbout(s, pivot, p.angle as number), p.force === true);
+      return true;
+    },
+  },
+  {
+    name: "shape.flip",
+    group: "shape",
+    edit: true,
+    summary:
+      "Spiegelt eine Form an einer Achse durch ihre Lage (Task_27): „h“ links ↔ rechts, „v“ oben ↔ unten.",
+    params: {
+      id: { type: "string", description: "ID der Form" },
+      axis: { type: "string", enum: ["h", "v"], description: "Spiegelachse" },
+      force: FORCE,
+    },
+    returns: "true",
+    example: { id: "rect-1", axis: "h" },
+    run: (ctx, p) => {
+      const s = findShape(ctx.host.doc(), p.id as string);
+      if (!p.force && shapeLock(s).size) throw lockedError(s, "size");
+      place(ctx, s, flipShape(s, p.axis as "h" | "v", [s.transform.x, s.transform.y]), p.force === true);
+      return true;
+    },
+  },
+  {
+    name: "shape.lock",
+    group: "shape",
+    edit: true,
+    summary:
+      "Sperrt oder entsperrt Größe, Lage und Drehung einer Form (Task_27; nicht genannte Sperren bleiben). Gesperrte Formen weisen Änderungen ab, außer mit force.",
+    params: {
+      id: { type: "string", description: "ID der Form" },
+      size: {
+        type: "boolean",
+        optional: true,
+        description: "Größe (Skalieren, Knoten, Spiegeln, boolesche Kommandos)",
+      },
+      position: {
+        type: "boolean",
+        optional: true,
+        description: "Lage (Verschieben, Drehen um fremden Punkt)",
+      },
+      rotation: { type: "boolean", optional: true, description: "Drehung" },
+    },
+    returns: "{ locked }",
+    example: { id: "rect-1", size: true },
+    run: (ctx, p) => {
+      const s = findShape(ctx.host.doc(), p.id as string);
+      const next = { ...shapeLock(s) };
+      for (const k of LOCK_KINDS) if (p[k] !== undefined) next[k] = p[k] as boolean;
+      const locked = normalizeLock(next);
+      exec(ctx, { type: "updateShape", id: s.id, changes: { locked } });
+      return { locked: locked ?? {} };
+    },
+  },
+  {
+    name: "shape.setContainer",
+    group: "shape",
+    edit: true,
+    summary:
+      "Macht eine Form zum Behälter (Wand, Hohlraum, Füllung mit Füllstand) oder ändert bzw. entfernt ihn (remove: true). Ventilatoren können keine Behälter sein. Füllungen ruhen bei Strömung, außer ihr Material ist flow.fluid (scene.update).",
+    params: {
+      id: { type: "string", description: "ID der Form" },
+      container: { type: "json", optional: true, description: CONTAINER_DESCRIPTION },
+      remove: { type: "boolean", optional: true, description: "true: Behälter entfernen (Vollkörper)" },
+    },
+    returns: "true",
+    example: { id: "rect-1", container: { wallThickness: "2 mm", fill: { material: "air", level: 0.6 } } },
+    run: (ctx, p) => {
+      findShape(ctx.host.doc(), p.id as string);
+      if (p.remove === true) {
+        exec(ctx, { type: "updateShape", id: p.id as string, changes: { container: null } });
+        return true;
+      }
+      if (p.container === undefined) throw new ApiError("invalid_params", "container: fehlt", "container");
+      execChecked(ctx, {
+        type: "updateShape",
+        id: p.id as string,
+        changes: { container: containerParam(p.container, ctx, "container") },
+      });
+      return true;
+    },
+  },
+  {
+    name: "shade.add",
+    group: "scene",
+    edit: true,
+    summary:
+      "Setzt einen Verschatter (Task_41), der nur das direkte Sonnenlicht abschwächt (nicht Leitung, Strömung, Flächenstrahlung): kind cloud (Ellipse, Vorlage τ = 0,3, zieht mit 1 % der Gebietsbreite je s nach +x), tree (Ellipse als Krone, τ = 0,4, ruhend) oder custom (Rechteck, undurchsichtig). Bewegung vx, vy mit Wiedereintritt am Gebietsrand; darf außerhalb des Gebiets liegen.",
+    params: {
+      kind: { type: "string", enum: ["cloud", "tree", "custom"], description: "Art" },
+      x: L("Mitte x (Standard der Vorlage)", true),
+      y: L("Mitte y (Standard der Vorlage)", true),
+      width: L("Breite", true),
+      height: L("Höhe", true),
+      transmittance: {
+        type: "number",
+        min: 0,
+        max: 1,
+        optional: true,
+        description: "Durchlässigkeit τ für Sonnenlicht",
+      },
+      vx: { type: "number", quantity: "velocity", optional: true, description: "Geschwindigkeit in x" },
+      vy: { type: "number", quantity: "velocity", optional: true, description: "Geschwindigkeit in y" },
+      name: { type: "string", optional: true, description: "Anzeigename (Standard: die ID)" },
+      id: { type: "string", optional: true, description: "eigene ID (Standard: V1, V2, …)" },
+    },
+    returns: "{ id }",
+    example: { kind: "cloud", y: "90 mm", vx: "0.5 m/s" },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const shade: SunShade = newShade(d, p.kind as SunShade["kind"]);
+      if (p.id !== undefined) shade.id = p.id as string;
+      shade.name = (p.name as string | undefined) ?? shade.id;
+      for (const k of ["x", "y", "width", "height", "transmittance"] as const)
+        if (p[k] !== undefined) shade[k] = p[k] as number;
+      if (p.vx !== undefined || p.vy !== undefined) {
+        const v = {
+          x: (p.vx as number | undefined) ?? shade.velocity?.x ?? 0,
+          y: (p.vy as number | undefined) ?? shade.velocity?.y ?? 0,
+        };
+        if (v.x === 0 && v.y === 0) delete shade.velocity;
+        else shade.velocity = v;
+      }
+      execChecked(ctx, { type: "addShade", shade });
+      return { id: shade.id };
+    },
+  },
+  {
+    name: "shade.update",
+    group: "scene",
+    edit: true,
+    summary: "Ändert einen Verschatter (Task_41); velocity = null hält ihn an.",
+    params: {
+      id: { type: "string", description: "ID des Verschatters" },
+      name: { type: "string", optional: true, description: "Anzeigename" },
+      kind: { type: "string", enum: ["cloud", "tree", "custom"], optional: true, description: "Art" },
+      x: L("Mitte x", true),
+      y: L("Mitte y", true),
+      width: L("Breite", true),
+      height: L("Höhe", true),
+      transmittance: { type: "number", min: 0, max: 1, optional: true, description: "Durchlässigkeit τ" },
+      vx: { type: "number", quantity: "velocity", optional: true, description: "Geschwindigkeit in x" },
+      vy: { type: "number", quantity: "velocity", optional: true, description: "Geschwindigkeit in y" },
+      velocity: { type: "json", optional: true, description: "null: ruhend" },
+    },
+    returns: "true",
+    example: { id: "V1", transmittance: 0.5 },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const old = (d.sunShades ?? []).find((s) => s.id === p.id);
+      if (!old) throw new ApiError("rejected", `Verschatter „${p.id as string}“ gibt es nicht`, "id");
+      const changes: Record<string, unknown> = {};
+      for (const k of ["name", "kind", "x", "y", "width", "height", "transmittance"] as const)
+        if (p[k] !== undefined) changes[k] = p[k];
+      if (p.velocity === null) changes.velocity = undefined;
+      else if (p.vx !== undefined || p.vy !== undefined) {
+        const v = {
+          x: (p.vx as number | undefined) ?? old.velocity?.x ?? 0,
+          y: (p.vy as number | undefined) ?? old.velocity?.y ?? 0,
+        };
+        changes.velocity = v.x === 0 && v.y === 0 ? undefined : v;
+      }
+      execChecked(ctx, { type: "updateShade", id: old.id, changes });
+      return true;
+    },
+  },
+  {
+    name: "shade.remove",
+    group: "scene",
+    edit: true,
+    summary: "Löscht einen Verschatter (Task_41).",
+    params: { id: { type: "string", description: "ID des Verschatters" } },
+    returns: "true",
+    example: { id: "V1" },
+    run: (ctx, p) => {
+      exec(ctx, { type: "deleteShade", id: p.id as string });
+      return true;
+    },
+  },
+  {
+    name: "scene.transformAll",
+    group: "scene",
+    edit: true,
+    summary:
+      "Alles verschieben/skalieren (Task_42) in einem Schritt: p' = origin + scale·(p − origin) + (dx, dy) für Formen (Lage, Größe, Wanddicke, Heliostat-Ziel), Sensoren, Feldobjekte, Partikel (Lage; Durchmesser bleibt), Partikelquellen, Verschatter und die Mitte radialer Schwerkraft. Gebiet, Gitter, Stoffwerte, Leistungen und Drehwinkel bleiben.",
+    params: {
+      scale: { type: "number", optional: true, description: "Maßstab (> 0, Standard 1)" },
+      dx: L("Verschiebung in x", true),
+      dy: L("Verschiebung in y", true),
+      origin: {
+        type: "json",
+        optional: true,
+        description: "Bezugspunkt { x, y } der Skalierung (Standard: Gebietsmitte)",
+      },
+    },
+    returns: "true",
+    example: { scale: 0.5, dx: "10 mm" },
+    run: (ctx, p) => {
+      const scale = (p.scale as number | undefined) ?? 1;
+      if (!(scale > 0)) throw new ApiError("invalid_params", "scale: muss größer als 0 sein", "scale");
+      let origin: { x: number; y: number } | undefined;
+      if (p.origin !== undefined) {
+        const o = p.origin as Record<string, unknown> | null;
+        if (!o || typeof o !== "object" || Array.isArray(o))
+          throw new ApiError("invalid_params", "origin: { x, y } erwartet", "origin");
+        origin = { x: quantityParam(o.x, "length", "origin.x"), y: quantityParam(o.y, "length", "origin.y") };
+      }
+      const d = ctx.host.doc();
+      exec(
+        ctx,
+        transformAllCommand(d, {
+          scale,
+          dx: p.dx as number | undefined,
+          dy: p.dy as number | undefined,
+          ...(origin ? { origin } : {}),
+        }),
+      );
+      return true;
+    },
+  },
+  {
+    name: "shape.setSolar",
+    group: "shape",
+    edit: true,
+    summary:
+      "Sonnenfunktionen einer Form (Task_40): heliostat = Zielpunkt { x, y } (die spiegelnde Fläche wird optisch nachgeführt, sodass die Sonne den Punkt trifft; Material braucht solarSpecular), photovoltaic = Wirkungsgrad η (0…1, Anteil des absorbierten Sonnenlichts als elektrische Leistung). null entfernt das jeweilige Feld.",
+    params: {
+      id: { type: "string", description: "ID der Form" },
+      heliostat: {
+        type: "json",
+        optional: true,
+        description: "{ x, y } (m oder Text mit Einheit) oder null",
+      },
+      photovoltaic: { type: "json", optional: true, description: "Wirkungsgrad 0…1 oder null" },
+    },
+    returns: "true",
+    example: { id: "rect-1", heliostat: { x: "0.8 m", y: "0.7 m" } },
+    run: (ctx, p) => {
+      findShape(ctx.host.doc(), p.id as string);
+      const changes: ShapeChanges = {};
+      if (p.heliostat !== undefined) {
+        const h = p.heliostat;
+        if (h === null) changes.heliostat = null;
+        else if (typeof h === "object" && !Array.isArray(h)) {
+          const o = h as Record<string, unknown>;
+          const depth = ctx.host.doc().depth ?? 1;
+          changes.heliostat = {
+            x: quantityParam(o.x, "length", "heliostat.x", { depth }),
+            y: quantityParam(o.y, "length", "heliostat.y", { depth }),
+          };
+        } else throw new ApiError("invalid_params", "heliostat: { x, y } oder null erwartet", "heliostat");
+      }
+      if (p.photovoltaic !== undefined) {
+        const e = p.photovoltaic;
+        if (e === null) changes.photovoltaic = null;
+        else if (typeof e === "number" && e >= 0 && e <= 1) changes.photovoltaic = { efficiency: e };
+        else
+          throw new ApiError("invalid_params", "photovoltaic: Zahl 0…1 oder null erwartet", "photovoltaic");
+      }
+      execChecked(ctx, { type: "updateShape", id: p.id as string, changes });
+      return true;
+    },
+  },
+  {
+    name: "shape.dissolveContainer",
+    group: "shape",
+    edit: true,
+    summary:
+      "Löst einen Behälter in eigene Formen auf (Wand behält die ID, dazu Leerraum und Füllung); ein Schritt der Historie. Bei einer Form ohne Behälter ändert sich nichts.",
+    params: { id: { type: "string", description: "ID des Behälters" } },
+    returns: "{ ids } der entstandenen Formen (Zeichenreihenfolge)",
+    example: { id: "rect-1" },
+    run: (ctx, p) => {
+      const before = new Set(ctx.host.doc().shapes.map((s) => s.id));
+      findShape(ctx.host.doc(), p.id as string);
+      const cmd = dissolveContainer(ctx.host.doc(), p.id as string);
+      // kein Behälter: nichts zu tun (idempotent), die Form selbst
+      if (!cmd) return { ids: [p.id as string] };
+      const after = ctx.host.execute(cmd);
+      return { ids: after.shapes.filter((s) => !before.has(s.id) || s.id === p.id).map((s) => s.id) };
     },
   },
   {
@@ -441,6 +1065,77 @@ export const COMMANDS: readonly CommandDef[] = [
       return true;
     },
   },
+  {
+    name: "shape.union",
+    group: "shape",
+    edit: true,
+    summary:
+      "Vereinigt Formen zu einer Pfadform (geometrische Vereinigung, Splines bleiben erhalten). Material, Rolle, Name und Platz in der Zeichenreihenfolge kommen vom obersten Körper. Mit einer ID: Form in eine Pfadform umwandeln.",
+    params: {
+      ids: { type: "array", items: { type: "string", description: "ID" }, description: "IDs der Formen" },
+      force: FORCE,
+    },
+    returns: "{ id }",
+    example: { ids: ["rect-1"] },
+    run: (ctx, p) => combine(ctx, p.ids as string[], "union", p.force === true),
+  },
+  {
+    name: "shape.subtract",
+    group: "shape",
+    edit: true,
+    summary:
+      "Zieht von der untersten der Formen alle anderen ab (Ergebnis als Pfadform mit deren Eigenschaften, die abgezogenen Körper verschwinden). Mit einer ID: in eine Pfadform umwandeln.",
+    params: {
+      ids: { type: "array", items: { type: "string", description: "ID" }, description: "IDs der Formen" },
+      force: FORCE,
+    },
+    returns: "{ id }",
+    example: { ids: ["rect-1"] },
+    run: (ctx, p) => combine(ctx, p.ids as string[], "subtract", p.force === true),
+  },
+  {
+    name: "shape.intersect",
+    group: "shape",
+    edit: true,
+    summary:
+      "Schnittmenge der Formen als Pfadform (Eigenschaften vom obersten Körper); leeres Ergebnis wird abgelehnt. Mit einer ID: in eine Pfadform umwandeln.",
+    params: {
+      ids: { type: "array", items: { type: "string", description: "ID" }, description: "IDs der Formen" },
+      force: FORCE,
+    },
+    returns: "{ id }",
+    example: { ids: ["rect-1"] },
+    run: (ctx, p) => combine(ctx, p.ids as string[], "intersect", p.force === true),
+  },
+  {
+    name: "shape.split",
+    group: "shape",
+    edit: true,
+    summary:
+      "Trennt eine mehrteilige Pfadform in je einen Körper pro Außenkontur (mit ihren Löchern). Eine einteilige Form bleibt unverändert.",
+    params: { id: { type: "string", description: "ID der Form" } },
+    returns: "{ ids }",
+    example: { id: "rect-1" },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const id = p.id as string;
+      if (!d.shapes.some((s) => s.id === id)) throw reject(`Form „${id}“ gibt es nicht`);
+      let cmd: Command;
+      try {
+        cmd = splitShape(d, id);
+      } catch (e) {
+        if (e instanceof BooleanError && e.code === "tooFew") return { ids: [id] };
+        throw e instanceof BooleanError ? reject(e.message) : e;
+      }
+      exec(ctx, cmd);
+      return {
+        ids:
+          cmd.type === "batch"
+            ? cmd.commands.flatMap((c) => (c.type === "addShape" ? [c.shape.id] : []))
+            : [],
+      };
+    },
+  },
   // ------------------------------------------------------------------ Materialien
   {
     name: "material.list",
@@ -448,7 +1143,7 @@ export const COMMANDS: readonly CommandDef[] = [
     summary:
       "Durchsucht die Materialbibliothek (Name DE/EN, ID); Stoffwerte in SI mit Quelle in docs/materials.md.",
     params: { query: { type: "string", optional: true, description: "Suchtext (leer = alle)" } },
-    returns: "Liste { id, name, phase, k, rho, cp, emissivity }",
+    returns: "Liste { id, name, phase, k, rho, cp, emissivity, color, texture }",
     example: { query: "kupfer" },
     run: ({ host }, p) =>
       searchMaterials(LIBRARY, { query: (p.query as string | undefined) ?? "", locale: host.locale() }).map(
@@ -460,8 +1155,56 @@ export const COMMANDS: readonly CommandDef[] = [
           rho: m.rho,
           cp: m.cp,
           emissivity: m.emissivity,
+          color: m.color,
+          texture: m.texture ?? CATEGORY_TEXTURE[m.category],
         }),
       ),
+  },
+  {
+    name: "material.scene",
+    group: "material",
+    summary:
+      "Materialien der Szene mit aufgelöster Darstellung (Farbe #RRGGBB, Textur; Quelle own = eigene Werte, library = Bibliothek, auto = automatische Farbe).",
+    params: {},
+    returns: "Liste { key, name, phase, color, texture, source }",
+    example: {},
+    run: ({ host }) => {
+      const d = host.doc();
+      return Object.entries(d.materials).map(([key, m]) => ({
+        key,
+        name: m.name,
+        phase: m.phase,
+        ...materialAppearance(key, m, d.materials),
+      }));
+    },
+  },
+  {
+    name: "material.setAppearance",
+    group: "material",
+    edit: true,
+    summary: `Darstellung eines Szenenmaterials (reine Anzeige, Physik unverändert): Farbe #RRGGBB und/oder Textur (${TEXTURES.join(", ")}); reset = true entfernt beide (zurück zu Bibliothek bzw. automatischer Farbe). Ein Undo-Schritt.`,
+    params: {
+      key: { type: "string", description: "Schlüssel des Szenenmaterials" },
+      color: { type: "string", optional: true, description: "Farbe #RRGGBB" },
+      texture: { type: "string", enum: [...TEXTURES], optional: true, description: "Textur" },
+      reset: { type: "boolean", optional: true, description: "true = Farbe und Textur entfernen" },
+    },
+    returns: "aufgelöste Darstellung { color, texture, source }",
+    example: { key: "copper", color: "#C87533", texture: "brushed" },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const key = p.key as string;
+      if (!d.materials[key])
+        throw new ApiError("invalid_params", `key: Material „${key}“ gibt es nicht`, "key");
+      const color = p.color as string | undefined;
+      if (color !== undefined && !COLOR_RE.test(color))
+        throw new ApiError("invalid_params", "color: muss #RRGGBB sein", "color");
+      const cmd = p.reset
+        ? setAppearanceCommand(d, key, null)
+        : setAppearanceCommand(d, key, { color, texture: p.texture as TextureId | undefined });
+      const after = ctx.host.execute(cmd);
+      return materialAppearance(key, after.materials[key] as Material, after.materials);
+    },
   },
   {
     name: "material.assign",
@@ -504,7 +1247,7 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "material",
     edit: true,
     summary:
-      "Legt ein Szenenmaterial an oder ersetzt es (k, rho, cp, phase; optional mu, beta, emissivity, solarAbsorptance, solarTransmittance – SI). material = null löscht ein unbenutztes Material.",
+      "Legt ein Szenenmaterial an oder ersetzt es (k, rho, cp, phase; optional mu, beta, emissivity, solarAbsorptance, solarTransmittance, solarSpecular – spiegelnder Anteil der Sonnenreflexion – SI). material = null löscht ein unbenutztes Material.",
     params: {
       key: { type: "string", description: "Schlüssel in der Szene" },
       material: { type: "json", description: "Material-Objekt oder null" },
@@ -610,6 +1353,672 @@ export const COMMANDS: readonly CommandDef[] = [
       return true;
     },
   },
+  // ------------------------------------------------------------------ Beschriftungen (Task_34)
+  {
+    name: "label.add",
+    group: "label",
+    edit: true,
+    summary:
+      "Setzt ein Textfeld bei (x, y) oder – mit shape – eine Beschriftung, die dem Körper folgt; Platzhalter {name}, {T} (Mitteltemperatur), {P} (Leistung).",
+    params: {
+      text: { type: "string", description: "Text bzw. Vorlage der Beschriftung" },
+      shape: { type: "string", optional: true, description: "ID des Körpers (Beschriftung statt Textfeld)" },
+      x: L("Lage x (Textfeld; Standard Gebietsmitte)", true),
+      y: L("Lage y (Textfeld; Standard Gebietsmitte)", true),
+      size: L("Texthöhe (Standard 1/25 der kürzeren Gebietsseite)", true),
+      align: {
+        type: "string",
+        enum: ["start", "middle", "end"],
+        optional: true,
+        description: "Ausrichtung am Punkt (Textfeld; Standard start)",
+      },
+      dx: L("Versatz zur Form x (Beschriftung)", true),
+      dy: L("Versatz zur Form y (Beschriftung)", true),
+      id: { type: "string", optional: true, description: "eigene ID (Standard: N1, N2 …)" },
+    },
+    returns: "{ id }",
+    example: { text: "Heizung: {T}", shape: "rect-1" },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const id = (p.id as string | undefined) ?? nextAnnotationId(d);
+      const size = (p.size as number | undefined) ?? Math.min(d.domain.width, d.domain.height) / 25;
+      let annotation: Annotation;
+      if (p.shape !== undefined) {
+        if (!d.shapes.some((s) => s.id === p.shape)) throw reject(`Form „${p.shape}“ gibt es nicht`);
+        annotation = {
+          id,
+          kind: "label",
+          shape: p.shape as string,
+          template: p.text as string,
+          size,
+          ...(p.dx !== undefined ? { dx: p.dx as number } : {}),
+          ...(p.dy !== undefined ? { dy: p.dy as number } : {}),
+        };
+      } else {
+        annotation = {
+          id,
+          kind: "text",
+          text: p.text as string,
+          x: (p.x as number | undefined) ?? d.domain.width / 2,
+          y: (p.y as number | undefined) ?? d.domain.height / 2,
+          size,
+          ...(p.align !== undefined ? { align: p.align as "start" | "middle" | "end" } : {}),
+        };
+      }
+      execChecked(ctx, { type: "addAnnotation", annotation });
+      return { id };
+    },
+  },
+  {
+    name: "label.update",
+    group: "label",
+    edit: true,
+    summary: "Ändert Text, Lage, Größe, Ausrichtung oder Versatz eines Textfelds bzw. einer Beschriftung.",
+    params: {
+      id: { type: "string", description: "ID des Textfelds bzw. der Beschriftung" },
+      text: { type: "string", optional: true, description: "Text bzw. Vorlage" },
+      shape: { type: "string", optional: true, description: "anderer Körper (Beschriftung)" },
+      x: L("Lage x (Textfeld)", true),
+      y: L("Lage y (Textfeld)", true),
+      size: L("Texthöhe", true),
+      align: { type: "string", enum: ["start", "middle", "end"], optional: true, description: "Ausrichtung" },
+      dx: L("Versatz zur Form x (Beschriftung)", true),
+      dy: L("Versatz zur Form y (Beschriftung)", true),
+    },
+    returns: "true",
+    example: { id: "N1", text: "Probe 2", size: "6 mm" },
+    run: (ctx, p) => {
+      const a = sceneAnnotations(ctx.host.doc()).find((x) => x.id === p.id);
+      if (!a || (a.kind !== "text" && a.kind !== "label"))
+        throw reject(`Textfeld oder Beschriftung „${p.id}“ gibt es nicht`);
+      const changes: AnnotationChanges = {};
+      if (p.text !== undefined) changes[a.kind === "text" ? "text" : "template"] = p.text as string;
+      for (const k of ["shape", "x", "y", "size", "align", "dx", "dy"] as const)
+        if (p[k] !== undefined) (changes as Record<string, unknown>)[k] = p[k];
+      if (changes.shape !== undefined && !ctx.host.doc().shapes.some((s) => s.id === changes.shape))
+        throw reject(`Form „${changes.shape}“ gibt es nicht`);
+      execChecked(ctx, { type: "updateAnnotation", id: a.id, changes });
+      return true;
+    },
+  },
+  {
+    name: "label.delete",
+    group: "label",
+    edit: true,
+    summary: "Löscht ein Textfeld oder eine Beschriftung.",
+    params: { id: { type: "string", description: "ID" } },
+    returns: "true",
+    example: { id: "N1" },
+    run: (ctx, p) => {
+      const a = sceneAnnotations(ctx.host.doc()).find((x) => x.id === p.id);
+      if (!a || (a.kind !== "text" && a.kind !== "label"))
+        throw reject(`Textfeld oder Beschriftung „${p.id}“ gibt es nicht`);
+      exec(ctx, { type: "deleteAnnotation", id: a.id });
+      return true;
+    },
+  },
+  {
+    name: "label.list",
+    group: "label",
+    summary: "Listet Textfelder und Beschriftungen (Felder wie im Szenenformat, Längen in m).",
+    params: {},
+    returns: "Liste der Textfelder und Beschriftungen",
+    example: {},
+    run: (ctx) => sceneAnnotations(ctx.host.doc()).filter((a) => a.kind === "text" || a.kind === "label"),
+  },
+  // ------------------------------------------------------------------ Bilder und Feldgraphen (Task_34)
+  {
+    name: "image.add",
+    group: "image",
+    edit: true,
+    summary:
+      "Setzt ein Bild: mitgelieferte Clipart („clipart:sun“, cloud, house, tree, person, flame, snowflake, cup) oder ein eigenes Bild als Daten-URL (PNG, JPEG, SVG; nur in der Datei, nicht im Teilen-Link). background = über das ganze Gebiet hinter dem Feld.",
+    params: {
+      src: { type: "string", description: "clipart:<Name> oder data:image/…;base64,…" },
+      x: L("Mittelpunkt x (Standard Gebietsmitte)", true),
+      y: L("Mittelpunkt y (Standard Gebietsmitte)", true),
+      width: L("Breite (Standard ¼ der kürzeren Gebietsseite)", true),
+      height: L("Höhe (Standard = Breite)", true),
+      opacity: { type: "number", min: 0, max: 1, optional: true, description: "Deckkraft 0…1 (Standard 1)" },
+      layer: {
+        type: "string",
+        enum: ["front", "back"],
+        optional: true,
+        description: "vor oder hinter dem Feld",
+      },
+      background: { type: "boolean", optional: true, description: "über das ganze Gebiet hinter dem Feld" },
+      id: { type: "string", optional: true, description: "eigene ID (Standard: N1, N2 …)" },
+    },
+    returns: "{ id }",
+    example: { src: "clipart:house", x: "150 mm", y: "50 mm", width: "30 mm" },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const src = p.src as string;
+      if (!validImageSource(src))
+        throw reject("Bildquelle: nur clipart:<Name> oder eine Daten-URL (PNG, JPEG, SVG)");
+      const id = (p.id as string | undefined) ?? nextAnnotationId(d);
+      const bg = p.background === true;
+      const width = bg
+        ? d.domain.width
+        : ((p.width as number | undefined) ?? Math.min(d.domain.width, d.domain.height) / 4);
+      const annotation: Annotation = {
+        id,
+        kind: "image",
+        src,
+        x: bg ? d.domain.width / 2 : ((p.x as number | undefined) ?? d.domain.width / 2),
+        y: bg ? d.domain.height / 2 : ((p.y as number | undefined) ?? d.domain.height / 2),
+        width,
+        height: bg ? d.domain.height : ((p.height as number | undefined) ?? width),
+        ...(p.opacity !== undefined ? { opacity: p.opacity as number } : {}),
+        ...(bg
+          ? { layer: "back" as const }
+          : p.layer !== undefined
+            ? { layer: p.layer as "front" | "back" }
+            : {}),
+      };
+      execChecked(ctx, { type: "addAnnotation", annotation });
+      return { id };
+    },
+  },
+  {
+    name: "image.graph",
+    group: "image",
+    edit: true,
+    summary:
+      "Setzt einen Graphen der Sensorwerte ins Feld (Standard: alle Sensoren, 40 % × 20 % des Gebiets, mittig). Nicht im PNG- und Videoexport.",
+    params: {
+      x: L("Mittelpunkt x", true),
+      y: L("Mittelpunkt y", true),
+      width: L("Breite", true),
+      height: L("Höhe", true),
+      sensors: {
+        type: "array",
+        items: { type: "string", description: "ID" },
+        optional: true,
+        description: "IDs der Sensoren",
+      },
+      id: { type: "string", optional: true, description: "eigene ID" },
+    },
+    returns: "{ id }",
+    example: { sensors: ["T1"] },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const ids = p.sensors as string[] | undefined;
+      const known = new Set(sceneSensors(d).map((s) => s.id));
+      const missing = ids?.find((x) => !known.has(x));
+      if (missing !== undefined) throw reject(`Sensor „${missing}“ gibt es nicht`);
+      const id = (p.id as string | undefined) ?? nextAnnotationId(d);
+      const annotation: Annotation = {
+        id,
+        kind: "graph",
+        x: (p.x as number | undefined) ?? d.domain.width / 2,
+        y: (p.y as number | undefined) ?? d.domain.height / 2,
+        width: (p.width as number | undefined) ?? d.domain.width * 0.4,
+        height: (p.height as number | undefined) ?? d.domain.height * 0.2,
+        ...(ids ? { sensors: ids } : {}),
+      };
+      execChecked(ctx, { type: "addAnnotation", annotation });
+      return { id };
+    },
+  },
+  {
+    name: "image.update",
+    group: "image",
+    edit: true,
+    summary:
+      "Ändert Quelle, Lage, Größe, Deckkraft oder Ebene eines Bilds bzw. Lage, Größe, Sensoren eines Feldgraphen.",
+    params: {
+      id: { type: "string", description: "ID des Bilds bzw. Feldgraphen" },
+      src: { type: "string", optional: true, description: "neue Bildquelle (Bild)" },
+      x: L("Mittelpunkt x", true),
+      y: L("Mittelpunkt y", true),
+      width: L("Breite", true),
+      height: L("Höhe", true),
+      opacity: { type: "number", min: 0, max: 1, optional: true, description: "Deckkraft (Bild)" },
+      layer: { type: "string", enum: ["front", "back"], optional: true, description: "Ebene (Bild)" },
+      sensors: {
+        type: "array",
+        items: { type: "string", description: "ID" },
+        optional: true,
+        description: "Sensoren (Feldgraph)",
+      },
+    },
+    returns: "true",
+    example: { id: "N2", opacity: 0.5 },
+    run: (ctx, p) => {
+      const a = sceneAnnotations(ctx.host.doc()).find((x) => x.id === p.id);
+      if (!a || (a.kind !== "image" && a.kind !== "graph"))
+        throw reject(`Bild oder Feldgraph „${p.id}“ gibt es nicht`);
+      if (p.src !== undefined && !validImageSource(p.src as string))
+        throw reject("Bildquelle: nur clipart:<Name> oder eine Daten-URL (PNG, JPEG, SVG)");
+      const changes: AnnotationChanges = {};
+      for (const k of ["src", "x", "y", "width", "height", "opacity", "layer", "sensors"] as const)
+        if (p[k] !== undefined) (changes as Record<string, unknown>)[k] = p[k];
+      execChecked(ctx, { type: "updateAnnotation", id: a.id, changes });
+      return true;
+    },
+  },
+  {
+    name: "image.delete",
+    group: "image",
+    edit: true,
+    summary: "Löscht ein Bild oder einen Feldgraphen.",
+    params: { id: { type: "string", description: "ID" } },
+    returns: "true",
+    example: { id: "N2" },
+    run: (ctx, p) => {
+      const a = sceneAnnotations(ctx.host.doc()).find((x) => x.id === p.id);
+      if (!a || (a.kind !== "image" && a.kind !== "graph"))
+        throw reject(`Bild oder Feldgraph „${p.id}“ gibt es nicht`);
+      exec(ctx, { type: "deleteAnnotation", id: a.id });
+      return true;
+    },
+  },
+  {
+    name: "image.list",
+    group: "image",
+    summary: "Listet Bilder und Feldgraphen; eigene Bilder mit gekürzter Quelle („data:image/png;base64,…“).",
+    params: {},
+    returns: "Liste der Bilder und Feldgraphen",
+    example: {},
+    run: (ctx) =>
+      sceneAnnotations(ctx.host.doc())
+        .filter((a) => a.kind === "image" || a.kind === "graph")
+        .map((a) =>
+          a.kind === "image" && a.src.startsWith("data:")
+            ? { ...a, src: `${a.src.slice(0, a.src.indexOf(",") + 1)}…` }
+            : a,
+        ),
+  },
+  // ------------------------------------------------------------------ Partikel (Task_38)
+  {
+    name: "particle.add",
+    group: "particle",
+    edit: true,
+    summary:
+      "Setzt ein Partikel (Kugel mit Durchmesser und Dichte) mit Anfangsgeschwindigkeit. Es bewegt sich unter Schwerkraft, Auftrieb und Widerstand im Fluid der Szene und stößt an Körper (Stoßzahl je Material) und andere Partikel. Mit `motion` folgt es einer vorgegebenen Bahn (linear: vx, vy; rotation: cx, cy, omega in rad/s) und kann Sensoren tragen (`sensor.attach`).",
+    params: {
+      x: L("Mittelpunkt x"),
+      y: L("Mittelpunkt y"),
+      diameter: L("Durchmesser (Standard 2 mm)", true),
+      density: {
+        type: "number",
+        quantity: "density",
+        optional: true,
+        description: "Dichte (Standard 1000 kg/m³)",
+      },
+      vx: { type: "number", quantity: "velocity", optional: true, description: "Anfangsgeschwindigkeit x" },
+      vy: { type: "number", quantity: "velocity", optional: true, description: "Anfangsgeschwindigkeit y" },
+      restitution: { type: "number", min: 0, max: 1, optional: true, description: "Stoßzahl (Standard 0,8)" },
+      motion: { type: "json", optional: true, description: "vorgegebene Bewegung wie im Szenenformat" },
+      temperature: {
+        type: "number",
+        quantity: "temperature",
+        optional: true,
+        description: "Temperatur (Task_39; fehlt: ohne Wärmeaustausch)",
+      },
+      specificHeat: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "spez. Wärmekapazität in J/(kg·K) (Standard 800)",
+      },
+      conductivity: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese)",
+      },
+      name: { type: "string", optional: true, description: "Anzeigename (Standard: die ID)" },
+      id: { type: "string", optional: true, description: "eigene ID (Standard: P1, P2, …)" },
+    },
+    returns: "{ id }",
+    example: { x: "50 mm", y: "90 mm", diameter: "3 mm", density: 7800 },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const id = (p.id as string | undefined) ?? nextParticleId(d, "particle");
+      const particle: Particle = {
+        id,
+        name: (p.name as string | undefined) ?? id,
+        x: p.x as number,
+        y: p.y as number,
+        diameter: (p.diameter as number | undefined) ?? DEFAULT_PARTICLE.diameter,
+        density: (p.density as number | undefined) ?? DEFAULT_PARTICLE.density,
+      };
+      for (const k of [
+        "vx",
+        "vy",
+        "restitution",
+        "motion",
+        "temperature",
+        "specificHeat",
+        "conductivity",
+      ] as const)
+        if (p[k] !== undefined) (particle as unknown as Record<string, unknown>)[k] = p[k];
+      exec(ctx, { type: "addParticle", particle });
+      return { id };
+    },
+  },
+  {
+    name: "particle.update",
+    group: "particle",
+    edit: true,
+    summary: "Ändert Felder eines Partikels; `motion: null` entfernt die vorgegebene Bewegung.",
+    params: {
+      id: { type: "string", description: "ID des Partikels" },
+      name: { type: "string", optional: true, description: "Anzeigename" },
+      x: L("Mittelpunkt x", true),
+      y: L("Mittelpunkt y", true),
+      diameter: L("Durchmesser", true),
+      density: { type: "number", quantity: "density", optional: true, description: "Dichte" },
+      vx: { type: "number", quantity: "velocity", optional: true, description: "Anfangsgeschwindigkeit x" },
+      vy: { type: "number", quantity: "velocity", optional: true, description: "Anfangsgeschwindigkeit y" },
+      restitution: { type: "number", min: 0, max: 1, optional: true, description: "Stoßzahl" },
+      motion: { type: "json", optional: true, description: "vorgegebene Bewegung oder null" },
+      temperature: {
+        type: "number",
+        quantity: "temperature",
+        optional: true,
+        description: "Temperatur (Task_39; fehlt: ohne Wärmeaustausch)",
+      },
+      specificHeat: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "spez. Wärmekapazität in J/(kg·K) (Standard 800)",
+      },
+      conductivity: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese)",
+      },
+    },
+    returns: "true",
+    example: { id: "P1", vx: "0.2 m/s" },
+    run: (ctx, p) => {
+      const changes: Record<string, unknown> = {};
+      for (const k of [
+        "name",
+        "x",
+        "y",
+        "diameter",
+        "density",
+        "vx",
+        "vy",
+        "restitution",
+        "motion",
+        "temperature",
+        "specificHeat",
+        "conductivity",
+      ] as const)
+        if (p[k] !== undefined) changes[k] = p[k] === null ? undefined : p[k];
+      if (p.motion === null) changes.motion = undefined;
+      exec(ctx, { type: "updateParticle", id: p.id as string, changes: changes as ParticleChanges });
+      return true;
+    },
+  },
+  {
+    name: "particle.delete",
+    group: "particle",
+    edit: true,
+    summary: "Löscht ein Partikel.",
+    params: { id: { type: "string", description: "ID des Partikels" } },
+    returns: "true",
+    example: { id: "P1" },
+    run: (ctx, p) => {
+      exec(ctx, { type: "deleteParticle", id: p.id as string });
+      return true;
+    },
+  },
+  {
+    name: "feeder.add",
+    group: "particle",
+    edit: true,
+    summary:
+      "Setzt eine Partikelquelle: Strecke der Breite width um (x, y), Ausströmrichtung angle (0 = +x, −90° = nach unten), rate Partikel je s mit speed; höchstens max Partikel (Standard 500, gesamt 5000).",
+    params: {
+      x: L("Mittelpunkt x"),
+      y: L("Mittelpunkt y"),
+      width: L("Breite (Standard ⅕ der kürzeren Gebietsseite)", true),
+      angle: {
+        type: "number",
+        quantity: "angle",
+        optional: true,
+        description: "Richtung (Standard −90° = nach unten)",
+      },
+      rate: { type: "number", min: 0, optional: true, description: "Partikel je Sekunde (Standard 10)" },
+      speed: {
+        type: "number",
+        quantity: "velocity",
+        optional: true,
+        description: "Austrittsgeschwindigkeit (Standard 0)",
+      },
+      diameter: L("Durchmesser (Standard 2 mm)", true),
+      density: {
+        type: "number",
+        quantity: "density",
+        optional: true,
+        description: "Dichte (Standard 1000 kg/m³)",
+      },
+      restitution: { type: "number", min: 0, max: 1, optional: true, description: "Stoßzahl (Standard 0,8)" },
+      max: { type: "number", integer: true, min: 0, max: 5000, optional: true, description: "Höchstzahl" },
+      temperature: {
+        type: "number",
+        quantity: "temperature",
+        optional: true,
+        description: "Temperatur der Partikel (Task_39; fehlt: ohne Wärmeaustausch)",
+      },
+      specificHeat: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "spez. Wärmekapazität in J/(kg·K) (Standard 800)",
+      },
+      conductivity: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese)",
+      },
+      name: { type: "string", optional: true, description: "Anzeigename (Standard: die ID)" },
+      id: { type: "string", optional: true, description: "eigene ID (Standard: F1, F2, …)" },
+    },
+    returns: "{ id }",
+    example: { x: "50 mm", y: "95 mm", rate: 20 },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const id = (p.id as string | undefined) ?? nextParticleId(d, "feeder");
+      const feeder: ParticleFeeder = {
+        id,
+        name: (p.name as string | undefined) ?? id,
+        x: p.x as number,
+        y: p.y as number,
+        width: (p.width as number | undefined) ?? Math.min(d.domain.width, d.domain.height) / 5,
+        angle: (p.angle as number | undefined) ?? -Math.PI / 2,
+        rate: (p.rate as number | undefined) ?? 10,
+        speed: (p.speed as number | undefined) ?? 0,
+        diameter: (p.diameter as number | undefined) ?? DEFAULT_PARTICLE.diameter,
+        density: (p.density as number | undefined) ?? DEFAULT_PARTICLE.density,
+      };
+      if (p.restitution !== undefined) feeder.restitution = p.restitution as number;
+      if (p.max !== undefined) feeder.max = p.max as number;
+      for (const k of ["temperature", "specificHeat", "conductivity"] as const)
+        if (p[k] !== undefined) feeder[k] = p[k] as number;
+      exec(ctx, { type: "addFeeder", feeder });
+      return { id };
+    },
+  },
+  {
+    name: "feeder.update",
+    group: "particle",
+    edit: true,
+    summary: "Ändert Felder einer Partikelquelle.",
+    params: {
+      id: { type: "string", description: "ID der Quelle" },
+      name: { type: "string", optional: true, description: "Anzeigename" },
+      x: L("Mittelpunkt x", true),
+      y: L("Mittelpunkt y", true),
+      width: L("Breite", true),
+      angle: { type: "number", quantity: "angle", optional: true, description: "Richtung" },
+      rate: { type: "number", min: 0, optional: true, description: "Partikel je Sekunde" },
+      speed: {
+        type: "number",
+        quantity: "velocity",
+        optional: true,
+        description: "Austrittsgeschwindigkeit",
+      },
+      diameter: L("Durchmesser", true),
+      density: { type: "number", quantity: "density", optional: true, description: "Dichte" },
+      restitution: { type: "number", min: 0, max: 1, optional: true, description: "Stoßzahl" },
+      max: { type: "number", integer: true, min: 0, max: 5000, optional: true, description: "Höchstzahl" },
+      temperature: {
+        type: "number",
+        quantity: "temperature",
+        optional: true,
+        description: "Temperatur (Task_39; fehlt: ohne Wärmeaustausch)",
+      },
+      specificHeat: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "spez. Wärmekapazität in J/(kg·K) (Standard 800)",
+      },
+      conductivity: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese)",
+      },
+    },
+    returns: "true",
+    example: { id: "F1", rate: 5 },
+    run: (ctx, p) => {
+      const changes: Record<string, unknown> = {};
+      for (const k of [
+        "name",
+        "x",
+        "y",
+        "width",
+        "angle",
+        "rate",
+        "speed",
+        "diameter",
+        "density",
+        "restitution",
+        "max",
+        "temperature",
+        "specificHeat",
+        "conductivity",
+      ] as const)
+        if (p[k] !== undefined) changes[k] = p[k];
+      exec(ctx, { type: "updateFeeder", id: p.id as string, changes: changes as FeederChanges });
+      return true;
+    },
+  },
+  {
+    name: "feeder.delete",
+    group: "particle",
+    edit: true,
+    summary: "Löscht eine Partikelquelle (ihre Partikel entfallen).",
+    params: { id: { type: "string", description: "ID der Quelle" } },
+    returns: "true",
+    example: { id: "F1" },
+    run: (ctx, p) => {
+      exec(ctx, { type: "deleteFeeder", id: p.id as string });
+      return true;
+    },
+  },
+  {
+    name: "particle.setCollisions",
+    group: "particle",
+    edit: true,
+    summary: "Schaltet die Stöße der Partikel untereinander ein oder aus (Standard: ein).",
+    params: { on: { type: "boolean", description: "true = Stöße untereinander" } },
+    returns: "true",
+    example: { on: false },
+    run: (ctx, p) => {
+      exec(ctx, { type: "updateScene", changes: { particleCollisions: p.on ? null : false } });
+      return true;
+    },
+  },
+  {
+    name: "particle.setCoupling",
+    group: "particle",
+    edit: true,
+    summary:
+      "Schaltet die Rückwirkung der Partikel ein oder aus (Task_39, Standard: aus): Wärmeaustausch und Stoßwärme gehen ins Temperaturfeld, der Widerstand als Kraft in die Strömung (Schicht = Partikeldurchmesser). Die Partikeltemperatur folgt dem Feld auch ohne Rückwirkung.",
+    params: { on: { type: "boolean", description: "true = Rückwirkung ein" } },
+    returns: "true",
+    example: { on: true },
+    run: (ctx, p) => {
+      exec(ctx, { type: "updateScene", changes: { particleCoupling: p.on ? true : null } });
+      return true;
+    },
+  },
+  {
+    name: "sensor.attach",
+    group: "particle",
+    edit: true,
+    summary:
+      "Hängt ein Thermometer oder Anemometer an ein Partikel (misst dann an dessen Ort) oder löst es (particle weglassen).",
+    params: {
+      id: { type: "string", description: "ID des Sensors" },
+      particle: { type: "string", optional: true, description: "ID des Partikels; fehlt: lösen" },
+    },
+    returns: "true",
+    example: { id: "T1", particle: "P1" },
+    run: (ctx, p) => {
+      exec(ctx, {
+        type: "updateSensor",
+        id: p.id as string,
+        changes: { particle: (p.particle as string) ?? null },
+      });
+      return true;
+    },
+  },
+  {
+    name: "particles.read",
+    group: "query",
+    summary:
+      "Aktueller Zustand aller Partikel (auch der aus Quellen): Ort (m), Geschwindigkeit (m/s), Durchmesser (m), vorgegebene Bewegung, Temperatur (K, falls gesetzt; Task_39); mit der simulierten Zeit und dem Energiestand der Kopplung (J/m: innere Energie, abgegebene Wärme, Stoßwärme, offen).",
+    params: {},
+    returns: "{ time, particles: [{ id, x, y, vx, vy, diameter, driven, temperature? }], energy? }",
+    example: {},
+    run: ({ host }) => {
+      const st = host.stats();
+      const v = st?.particles;
+      const out: {
+        id: string;
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+        diameter: number;
+        driven: boolean;
+        temperature?: number;
+      }[] = [];
+      if (v)
+        v.ids.forEach((id, k) => {
+          const o = PARTICLE_STRIDE * k;
+          out.push({
+            id,
+            x: v.data[o] as number,
+            y: v.data[o + 1] as number,
+            vx: v.data[o + 2] as number,
+            vy: v.data[o + 3] as number,
+            diameter: v.data[o + 4] as number,
+            driven: v.data[o + 5] === 1,
+            ...(v.T && Number.isFinite(v.T[k]) ? { temperature: v.T[k] as number } : {}),
+          });
+        });
+      return {
+        time: st?.simTime ?? 0,
+        particles: out,
+        ...(v?.energy ? { energy: v.energy } : {}),
+      };
+    },
+  },
   // ------------------------------------------------------------------ Bearbeiten
   {
     name: "edit.undo",
@@ -678,6 +2087,46 @@ export const COMMANDS: readonly CommandDef[] = [
       ctx.host.reset();
       ctx.timeReset(0);
       return true;
+    },
+  },
+  {
+    name: "sim.heatBrush",
+    group: "sim",
+    summary:
+      "Wärmetropfer (wie Werkzeug „Wärme“): heizt (power > 0) bzw. kühlt (power < 0) eine Kreisfläche, solange er gesetzt ist und die Simulation läuft; eigener Bilanzposten, nicht in der Historie. Ohne x/y: aus.",
+    params: {
+      x: { type: "number", quantity: "length", optional: true, description: "Mittelpunkt x" },
+      y: { type: "number", quantity: "length", optional: true, description: "Mittelpunkt y" },
+      radius: {
+        type: "number",
+        quantity: "length",
+        optional: true,
+        description: "Radius (Standard 5 % der kürzeren Gebietsseite)",
+      },
+      power: {
+        type: "number",
+        quantity: "power",
+        optional: true,
+        description: "Leistung je Meter Tiefe, negativ = kühlen (Standard 200 W/m)",
+      },
+    },
+    returns: "{ x, y, radius, power } oder null (aus)",
+    example: { x: "50 mm", y: "30 mm", radius: "5 mm", power: 100 },
+    run: ({ host }, p) => {
+      if (!host.setBrush)
+        throw new ApiError("unavailable", "Wärmetropfer wird von dieser Laufzeit nicht unterstützt");
+      if (p.x === undefined && p.y === undefined) {
+        host.setBrush(null);
+        return null;
+      }
+      if (p.x === undefined || p.y === undefined)
+        throw new ApiError("invalid_params", "x und y gemeinsam angeben (oder beide weglassen = aus)");
+      const d = host.doc().domain;
+      const radius = (p.radius as number | undefined) ?? 0.05 * Math.min(d.width, d.height);
+      if (!(radius > 0)) throw new ApiError("invalid_params", "radius muss > 0 sein", "radius");
+      const b = { x: p.x as number, y: p.y as number, radius, power: (p.power as number | undefined) ?? 200 };
+      host.setBrush(b);
+      return b;
     },
   },
   {
@@ -773,12 +2222,90 @@ export const COMMANDS: readonly CommandDef[] = [
     },
   },
   {
+    name: "history.list",
+    group: "sim",
+    summary:
+      "Verlauf (Task_26): gespeicherte Zustände im Ringpuffer mit simulierter Zeit, gewählter Eintrag (`cursor`, null = Gegenwart), Spanne und Speicher. `supported: false` mit `reason` (off, budget, unavailable), wenn der Verlauf aus ist.",
+    params: {},
+    returns:
+      "{ supported, reason?, entries: [{ id, time, stepCount, jump? }], cursor, span, usedBytes, budgetBytes }",
+    example: {},
+    run: ({ host }) => {
+      const h = historyHost(host);
+      const i = h.historyInfo();
+      return {
+        supported: i.supported,
+        ...(i.reason ? { reason: i.reason } : {}),
+        entries: i.entries.map((e) => ({ ...e })),
+        cursor: i.cursor,
+        span: i.span,
+        usedBytes: i.usedBytes,
+        budgetBytes: i.budgetBytes,
+      };
+    },
+  },
+  {
+    name: "history.seek",
+    group: "sim",
+    summary:
+      "Spult im Pausenzustand auf einen gespeicherten Zustand (`entry`) oder den nächstgelegenen zu einer Zeit (`time`, rastet ein). Danach liefern sim.status, sensors.read, balance.get und view.image diesen Zeitpunkt; sim.start rechnet von dort weiter und verwirft die spätere Zukunft.",
+    params: {
+      time: {
+        type: "number",
+        quantity: "time",
+        min: 0,
+        optional: true,
+        description: "Zielzeit (rastet ein)",
+      },
+      entry: {
+        type: "number",
+        integer: true,
+        min: 1,
+        optional: true,
+        description: "Eintrag (id aus history.list)",
+      },
+    },
+    returns: "{ id, time, stepCount, jump? }",
+    example: { time: 0 },
+    run: async ({ host }, p) => {
+      const h = historyHost(host);
+      if (p.time === undefined && p.entry === undefined)
+        throw new ApiError("invalid_params", "time oder entry angeben");
+      if (host.stats()?.running) throw new ApiError("unavailable", "Spulen nur angehalten (sim.pause)");
+      const target = p.entry !== undefined ? { entry: p.entry as number } : { time: p.time as number };
+      const e = await h.historySeek(target);
+      if (!e) throw reject("Kein passender Eintrag im Verlauf");
+      return { ...e };
+    },
+  },
+  {
+    name: "history.step",
+    group: "sim",
+    summary:
+      "Im Pausenzustand einen Eintrag zurück (-1) oder vor (1); `big` springt zehn Einträge (begrenzt auf Anfang/Ende).",
+    params: {
+      direction: { type: "number", integer: true, min: -1, max: 1, description: "-1 zurück, 1 vor" },
+      big: { type: "boolean", optional: true, description: "großer Sprung (zehn Einträge)" },
+    },
+    returns: "{ id, time, stepCount, jump? }",
+    example: { direction: -1 },
+    run: async ({ host }, p) => {
+      const h = historyHost(host);
+      const d = p.direction as number;
+      if (d !== -1 && d !== 1) throw new ApiError("invalid_params", "direction ist -1 oder 1", "direction");
+      if (host.stats()?.running) throw new ApiError("unavailable", "Spulen nur angehalten (sim.pause)");
+      const e = await h.historyStep(d, !!p.big);
+      if (!e) throw reject("Rand des Verlaufs erreicht (kein weiterer Eintrag)");
+      return { ...e };
+    },
+  },
+  {
     name: "sim.status",
     group: "query",
     summary:
-      "Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate.",
+      "Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate. `warnings` listet Einschränkungen des Ergebnisses: „convectionOff“ = Leitungs-Zeitraffer bei eingeschalteter Strömung, Konvektion wird nicht gerechnet (für Konvektion `sim.setTimeMode` „transient“).",
     params: {},
-    returns: "Statusobjekt (SI)",
+    returns: "Statusobjekt (SI) mit `warnings: string[]`",
     example: {},
     run: ({ host }) => status(host),
   },
@@ -786,9 +2313,10 @@ export const COMMANDS: readonly CommandDef[] = [
   {
     name: "sensors.read",
     group: "query",
-    summary: "Letzte Messwerte aller Sensoren (K, W/m bzw. m/s) mit der simulierten Zeit der Auswertung.",
+    summary:
+      "Letzte Messwerte aller Sensoren (K, W/m bzw. m/s) mit der simulierten Zeit der Auswertung. Wärmestromsensoren messen die Summe aus Leitung, Enthalpiestrom der Strömung ρc_p·u·(T − T_ref) und Strahlung; `parts` nennt die Anteile (W/m).",
     params: {},
-    returns: "Liste { id, name, kind, value, unit, time }",
+    returns: "Liste { id, name, kind, value, unit, time, parts? { conduction, advection, radiation } }",
     example: {},
     run: ({ host }) => readings(host),
   },
@@ -804,7 +2332,8 @@ export const COMMANDS: readonly CommandDef[] = [
         description: "Format (Standard json)",
       },
     },
-    returns: "json: { time: [...], series: { id: [...] } }; csv: Text",
+    returns:
+      "json: { time: [...], series: { id: [...] } } (Wärmestromsensoren zusätzlich `<id>.conduction`, `<id>.advection`, `<id>.radiation`); csv: Text",
     example: { format: "json" },
     run: ({ host }, p) => {
       const log = host.log();
@@ -852,6 +2381,137 @@ export const COMMANDS: readonly CommandDef[] = [
         const k = r ? r.ids.indexOf(id) : -1;
         return r && k >= 0 ? (r.values[k] as number) : undefined;
       });
+    },
+  },
+  {
+    name: "view.setMaterials",
+    group: "sim",
+    summary:
+      "Materialdarstellung auf dem Feld ein- oder ausschalten (Saum in Materialfarbe + Muster; Browser-Einstellung, nicht in der Szene).",
+    params: { visible: { type: "boolean", description: "true = anzeigen (Standard der App)" } },
+    returns: "{ visible }",
+    example: { visible: true },
+    run: ({ host }, p) => {
+      if (!host.setMaterialsVisible)
+        throw new ApiError("unavailable", "Materialdarstellung wird von dieser Anwendung nicht unterstützt");
+      host.setMaterialsVisible(p.visible as boolean);
+      return { visible: host.materialsVisible?.() ?? (p.visible as boolean) };
+    },
+  },
+  {
+    name: "view.get",
+    group: "sim",
+    summary:
+      'Ansicht der App (Task_42): dargestelltes Feld, Farbskala, Bereich ("auto" oder { min, max } in K), Isothermen und Abstand, Wärmestrompfeile, Overlays (Schalter über dem Feld) und Temperatureinheit. Browser-Einstellung, nicht in der Szene.',
+    params: {},
+    returns: "{ field, colormap, range, isotherms, isoStep, arrows, arrowMode, overlays, unit }",
+    example: {},
+    run: ({ host }) => {
+      if (!host.viewSettings)
+        throw new ApiError("unavailable", "Ansicht wird von dieser Anwendung nicht unterstützt");
+      return apiView(host.viewSettings(), host.csvUnits().temperature);
+    },
+  },
+  {
+    name: "view.set",
+    group: "sim",
+    summary:
+      'Ansicht ändern (Task_42, wie die Ansichtsbefehle von Skripten): nur die genannten Teile. range = "auto" oder { min, max } (Temperaturen, auch als Text mit Einheit); overlays = { Name: true|false } für materials, tracers, streamlines, fluxLines, velocityArrows, rulers, grid, viewFactors, sunRays; unit = Temperatureinheit der Anzeige (°C, K, °F). Liefert die neue Ansicht.',
+    params: {
+      field: { type: "string", enum: VIEW_FIELDS, optional: true, description: "dargestelltes Feld" },
+      colormap: { type: "string", enum: FIELD_COLORMAP_NAMES, optional: true, description: "Farbskala" },
+      range: { type: "json", optional: true, description: '"auto" oder { min, max }' },
+      isotherms: { type: "boolean", optional: true, description: "Isothermen zeigen" },
+      isoStep: {
+        type: "json",
+        optional: true,
+        description: '"auto" oder 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50',
+      },
+      arrows: { type: "boolean", optional: true, description: "Wärmestrompfeile zeigen" },
+      arrowMode: { type: "string", enum: ["linear", "log"], optional: true, description: "Pfeillänge" },
+      overlays: { type: "json", optional: true, description: "Schalter über dem Feld" },
+      unit: {
+        type: "string",
+        enum: TEMP_UNITS,
+        optional: true,
+        description: "Temperatureinheit der Anzeige",
+      },
+    },
+    returns: "wie view.get",
+    example: { colormap: "graustufen", range: { min: "20 °C", max: "80 °C" }, overlays: { grid: true } },
+    run: ({ host }, p) => {
+      if (!host.viewSettings || !host.setViewSettings)
+        throw new ApiError("unavailable", "Ansicht wird von dieser Anwendung nicht unterstützt");
+      const patch = viewPatch(p);
+      if (patch.unit) {
+        if (!host.setTemperatureUnit)
+          throw new ApiError("unavailable", "Temperatureinheit ist hier nicht änderbar");
+        host.setTemperatureUnit(patch.unit);
+      }
+      host.setViewSettings(patch.settings);
+      return apiView(host.viewSettings(), host.csvUnits().temperature);
+    },
+  },
+  {
+    name: "report.create",
+    group: "query",
+    summary:
+      "Bericht der aktuellen Momentaufnahme (Szene, Körper, Materialien mit Quellen, Sensoren mit Mittel/Extremwerten, Energiebilanz, Genauigkeitsampel, Annahmen, Anhang mit Szene und CSV). Für KI-Clients: format markdown (Text in text) oder json (Modell); pdf/html/markdown liefern die Datei als Base64.",
+    params: {
+      format: {
+        type: "string",
+        enum: REPORT_FORMATS,
+        description: "pdf, html, markdown (ZIP mit Bildern) oder json",
+      },
+      language: {
+        type: "string",
+        enum: ["de", "en"],
+        optional: true,
+        description: "Sprache (Standard: die der App)",
+      },
+      template: {
+        type: "string",
+        enum: ["short", "full"],
+        optional: true,
+        description: "Vorlage: short = Kurzbericht, full = vollständig (Standard)",
+      },
+      sections: {
+        type: "array",
+        optional: true,
+        items: { type: "string", enum: SECTION_IDS, description: "Abschnitt" },
+        description: `Abschnitte (statt der Vorlage): ${SECTION_IDS.join(", ")}`,
+      },
+      title: { type: "string", optional: true, description: "Titel (Standard: Simulationsbericht)" },
+      author: { type: "string", optional: true, description: "Autor" },
+      notes: { type: "string", optional: true, description: "Notizen/Fazit (reiner Text)" },
+      paper: {
+        type: "string",
+        enum: ["A4", "Letter"],
+        optional: true,
+        description: "Papierformat (Standard A4)",
+      },
+      download: {
+        type: "boolean",
+        optional: true,
+        description: "zusätzlich in der App herunterladen (Download-Ordner); nicht für json",
+      },
+    },
+    returns:
+      "json: Berichtsmodell; sonst { fileName, mimeType, data (Base64), bytes, text? (markdown: bericht.md) }",
+    example: { format: "json", template: "short" },
+    run: async ({ host }, p) => {
+      const language = (p.language as "de" | "en" | undefined) ?? host.locale();
+      const template = (p.template as TemplateId | undefined) ?? "full";
+      const o: ReportOptions = {
+        ...defaultReportOptions(language),
+        template,
+        sections: p.sections ? orderSections(p.sections as SectionId[]) : TEMPLATES[template],
+        title: (p.title as string | undefined) ?? "",
+        author: (p.author as string | undefined) ?? "",
+        notes: (p.notes as string | undefined) ?? "",
+        paper: (p.paper as "A4" | "Letter" | undefined) ?? "A4",
+      };
+      return createReport(host, o, p.format as ReportFormat, !!p.download && p.format !== "json");
     },
   },
   {

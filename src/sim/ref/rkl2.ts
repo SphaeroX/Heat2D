@@ -77,6 +77,17 @@ export interface SuppliedEnergy extends Record<Side, number> {
   fixed: number;
   /** Strahlung (Task_16): Netto-Zufuhr der linearisierten Strahlungsquellen; fehlt ohne Strahlung */
   radiation?: number;
+  /**
+   * Wärmetropfer (Task_35): Σ P·Δt, als eigener Posten aus `radiation` herausgerechnet (der Tropfer läuft
+   * rechnerisch über die Zellquellen); fehlt ohne Tropfer
+   */
+  brush?: number;
+  /** Wärmeverlust in die Tiefe (Task_36); fehlt ohne */
+  depth?: number;
+  /** Wärmeaustausch mit Partikeln (Task_39), wie `brush` aus `radiation` herausgerechnet; fehlt ohne */
+  particles?: number;
+  /** Stoßwärme der Partikel, „mechanische Arbeit“ (Task_39), wie `brush`; fehlt ohne */
+  mechanical?: number;
   total: number;
 }
 
@@ -169,6 +180,7 @@ export function stepRkl2Balanced(
     source: 0,
     fixed: 0,
     radiation: 0,
+    ...(c.depth ? { depth: 0 } : {}),
     total: 0,
   };
   const out = rkl2Core(c, T, tau, s, (Y, w) => {
@@ -180,6 +192,7 @@ export function stepRkl2Balanced(
     sup.source += w * p.source;
     sup.fixed += w * p.fixed;
     sup.radiation = (sup.radiation ?? 0) + w * p.radiation;
+    if (c.depth) sup.depth = (sup.depth ?? 0) + w * p.depth;
     sup.total += w * p.total;
   });
   return { T: out, supplied: sup };

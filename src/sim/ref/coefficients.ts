@@ -33,7 +33,12 @@ export interface Coefficients {
    * Linearisierte Strahlungsquelle je Zelle (Task_16, optional): Q_p = A_p (Tb_p − T_p) + B_p in W/m,
    * A in W/(m·K). Gilt nur für freie Zellen; wird je Bild aus dem Strahlungsmodell neu gesetzt.
    */
-  rad?: { A: Float64Array; Tb: Float64Array; B: Float64Array };
+  rad?: { A: Float64Array; Tb: Float64Array; B: Float64Array; Aimp?: Float64Array };
+  /**
+   * Wärmeverlust in die Tiefe (Task_36, optional): Q_p = A (Tb − T_p) je freier Zelle, A = h_V·V in
+   * W/(m·K), Tb = T_∞ in K; voll implizit (Diagonale), eigener Bilanzposten `depth`.
+   */
+  depth?: { A: number; Tb: number };
 }
 
 /** Harmonischer Flächenleitwert nach Abschnitt 3.3: (2·kP·kE/(kP+kE))·(Länge/Abstand). */
@@ -133,7 +138,13 @@ export function buildCoefficients(pr: ConductionProblem): Coefficients {
     fixed: Uint8Array.from(pr.fixed),
     fixedT: Float64Array.from(pr.fixedT),
     sides,
+    ...depthCoefficients(pr, V),
   };
+}
+
+function depthCoefficients(pr: ConductionProblem, V: number): Pick<Coefficients, "depth"> {
+  const dl = pr.depthLoss;
+  return dl && dl.hv > 0 ? { depth: { A: dl.hv * V, Tb: dl.Tinf } } : {};
 }
 
 /** Halboffener Zellbereich [i0, i1) × [j0, j1) (gleich `CellRegion` der Rasterung). */
@@ -177,4 +188,7 @@ export function updateCoefficientsRegion(c: Coefficients, pr: ConductionProblem,
     }
   }
   for (const side of SIDES) c.sides[side] = sideCoefficients(pr, side);
+  const d = depthCoefficients(pr, V);
+  if (d.depth) c.depth = d.depth;
+  else delete c.depth;
 }

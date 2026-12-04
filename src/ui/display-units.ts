@@ -1,9 +1,9 @@
-// Anzeigeeinheiten (Benutzereinstellung, nicht Teil der Szene): Temperatur °C/K, Leistung W/m oder W
+// Anzeigeeinheiten (Benutzereinstellung, nicht Teil der Szene): Temperatur °C/K/°F (Task_42), Leistung W/m oder W
 // (= W/m × Szenentiefe). Intern bleibt alles SI (src/core/units/units.ts).
-import { DEFAULT_UNIT, type QuantityKind } from "../core/units/units";
+import { DEFAULT_UNIT, isTempUnit, type QuantityKind, type TempUnit } from "../core/units/units";
 
 export interface DisplayUnits {
-  temperature: "°C" | "K";
+  temperature: TempUnit;
   power: "W/m" | "W";
 }
 
@@ -13,7 +13,7 @@ export const DEFAULT_DISPLAY_UNITS: DisplayUnits = { temperature: "°C", power: 
 export function parseDisplayUnits(text: string | null | undefined): DisplayUnits {
   try {
     const o = JSON.parse(text ?? "null") as Partial<DisplayUnits> | null;
-    if (o && (o.temperature === "°C" || o.temperature === "K") && (o.power === "W/m" || o.power === "W")) {
+    if (o && isTempUnit(o.temperature) && (o.power === "W/m" || o.power === "W")) {
       return { temperature: o.temperature, power: o.power };
     }
   } catch {

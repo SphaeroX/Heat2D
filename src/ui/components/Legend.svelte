@@ -12,6 +12,7 @@ import {
   type TempUnit,
 } from "../../render/scale";
 import type { Locale, Translate } from "../i18n/translate";
+import { energyLegendUnit } from "../view-overlay";
 import Icon from "./Icon.svelte";
 
 let {
@@ -44,16 +45,25 @@ let {
   /** Geschwindigkeitsbetrag statt Temperatur (Task_13): Bereich in m/s, immer automatisch */
   speed?: ColorRange | null;
   /** Größe des Strömungsfelds (Task_15): Geschwindigkeitsbetrag oder Wirbelstärke */
-  flowKind?: "speed" | "vorticity";
+  flowKind?: "speed" | "vorticity" | "energy";
   onToggleFixed: () => void;
 } = $props();
 
 const tempModel = $derived(legendModel({ range, unit, locale, isoStep }));
+/** Energiedichte (Task_33): Bereich in J/m³, angezeigt in kJ/m³ bzw. MJ/m³ */
+const energyUnit = $derived(
+  speed && flowKind === "energy"
+    ? energyLegendUnit(Math.max(Math.abs(speed.min), Math.abs(speed.max)))
+    : null,
+);
 const model = $derived(
   speed
     ? {
-        unit: flowKind === "vorticity" ? "1/s" : "m/s",
-        ticks: speedLegendModel(speed, locale).ticks,
+        unit: energyUnit ? energyUnit.unit : flowKind === "vorticity" ? "1/s" : "m/s",
+        ticks: speedLegendModel(
+          energyUnit ? { min: speed.min * energyUnit.factor, max: speed.max * energyUnit.factor } : speed,
+          locale,
+        ).ticks,
         isoMarks: [],
         isoLabel: null,
       }
@@ -71,7 +81,7 @@ const ARROW_LEN = 24;
   data-testid="legend"
 >
   <div class="legend-title" data-quantity={speed ? flowKind : "temperature"}>
-    {speed ? t(flowKind === "vorticity" ? "legend.vorticity" : "legend.speed") : "T"} <span class="u">{model.unit}</span>
+    {speed ? t(flowKind === "vorticity" ? "legend.vorticity" : flowKind === "energy" ? "legend.energy" : "legend.speed") : "T"} <span class="u">{model.unit}</span>
     {#if speed}
       <span class="range-lock" title={t("legend.rangeAutoTitle")}>{t("legend.rangeAuto")}</span>
     {:else}

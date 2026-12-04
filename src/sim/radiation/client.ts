@@ -22,7 +22,19 @@ export function radiationKey(doc: SceneDocument, mode: AccuracyMode): string {
     doc.background,
     doc.materials,
     doc.radiation,
-    doc.shapes.map((s) => [s.geometry, s.transform, s.material]),
+    doc.shapes.map((s) => [s.geometry, s.transform, s.material, s.container ?? null]),
+  ]);
+}
+
+/**
+ * Schlüssel der Sonnenfunktionen der Formen (Task_40: Heliostat, Photovoltaik) und der Verschatter (Task_41,
+ * Ausgangslage). Ändern sie sich, wird nur die
+ * Sonnenablage neu gerechnet, das Strahlungsmodell (Sichtfaktoren) bleibt.
+ */
+export function sunExtrasKey(doc: SceneDocument): string {
+  return JSON.stringify([
+    doc.shapes.map((s) => [s.heliostat ?? null, s.photovoltaic ?? null]),
+    doc.sunShades ?? null,
   ]);
 }
 

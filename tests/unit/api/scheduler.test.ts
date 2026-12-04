@@ -87,3 +87,54 @@ describe("SimScheduler", () => {
     expect(() => s.at(Number.NaN, () => {})).toThrow(/Zeit/);
   });
 });
+
+describe("SimScheduler.rewind (Task_26)", () => {
+  it("einmalige Aufgabe feuert nach dem Zurückspulen genau einmal erneut mit ihrer Zeit", () => {
+    const s = new SimScheduler();
+    const fired: number[] = [];
+    s.at(100, (t) => fired.push(t));
+    for (const t of [50, 100, 150]) s.advance(t);
+    expect(fired).toEqual([100]);
+    s.rewind(60);
+    expect(s.limit).toBe(100);
+    for (const t of [80, 100, 120, 150]) s.advance(t);
+    expect(fired).toEqual([100, 100]);
+  });
+
+  it("periodische Aufgabe (Periode 30) feuert nach Zurückspulen auf 60 bei 90, 120, 150", () => {
+    const s = new SimScheduler();
+    const fired: number[] = [];
+    s.every(30, (t) => fired.push(t), { start: 30 });
+    for (let t = 10; t <= 150; t += 10) s.advance(t);
+    fired.length = 0;
+    s.rewind(60);
+    for (let t = 70; t <= 150; t += 10) s.advance(t);
+    expect(fired).toEqual([90, 120, 150]);
+  });
+
+  it("von einer Aufgabe angelegte Folgeaufgabe existiert danach genau einmal", () => {
+    const s = new SimScheduler();
+    const fired: string[] = [];
+    s.at(100, (t) => {
+      fired.push(`a${t}`);
+      s.at(t + 20, (u) => fired.push(`b${u}`));
+    });
+    for (const t of [100, 110]) s.advance(t);
+    expect(s.pending).toBe(1);
+    s.rewind(60);
+    expect(s.pending).toBe(1); // nur die wiederhergestellte Aufgabe a
+    for (const t of [100, 130]) s.advance(t);
+    expect(fired).toEqual(["a100", "a100", "b120"]);
+    expect(s.pending).toBe(0);
+  });
+
+  it("vor dem Rückspulpunkt gefeuerte einmalige Aufgaben bleiben verbraucht", () => {
+    const s = new SimScheduler();
+    const fired: number[] = [];
+    s.at(40, (t) => fired.push(t));
+    for (const t of [50, 100]) s.advance(t);
+    s.rewind(60);
+    s.advance(100);
+    expect(fired).toEqual([40]);
+  });
+});

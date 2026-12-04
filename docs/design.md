@@ -14,7 +14,7 @@ Beide Dateien sind eigenständig (keine Netzabhängigkeit) und enthalten denselb
 ## Grundsätze
 
 1. **Das Feld ist der Star.** UI-Chrome ist neutralgrau mit leichtem Blaustich, ohne Verläufe, Glas oder Deko. Keine Animation über dem Feld.
-2. **Overlays auf dem Feld sind achromatisch:** Kern `--overlay-ink` (weiß), 1 px Halo `--overlay-halo` (schwarz). Gilt für Körperkonturen, Auswahl, Griffe, Sensor-Pins, Isothermen, Wärmestrompfeile, Stromlinien. Wert-Chips auf dem Feld sind in beiden Themes dunkel (`--overlay-chip` mit 88 % Deckkraft, Text `--overlay-chip-text`).
+2. **Overlays auf dem Feld sind achromatisch:** Kern `--overlay-ink` (weiß), 1 px Halo `--overlay-halo` (schwarz). Gilt für Körperkonturen, Auswahl, Griffe, Sensor-Pins, Isothermen, Wärmestrompfeile, Stromlinien. Wert-Chips auf dem Feld sind in beiden Themes dunkel (`--overlay-chip` mit 88 % Deckkraft, Text `--overlay-chip-text`). **Einzige Ausnahme (Task_25): Materialfarben.** Sie erscheinen in der Mischung nur als schmaler Saum (≤ 4 px) innen an der Kontur; das Muster im Körper ist achromatisch (Doppelstrich, höchstens halb so deckend wie die Isothermen) und lässt ≥ 75 % des Körperinneren frei. Nur die Ansicht „Material“ zeigt Materialfarben als Fläche – dort gibt es keine Temperaturfarben.
 3. **UI-Semantikfarben (ok/warn/error, Akzent, Serienfarben) erscheinen nie als Fläche auf dem Feld**, nur in Panels, Badges, Graphen und als kleines Kennfarben-Quadrat im Sensor-Chip.
 4. **Zustand nie nur über Farbe:** Ampel = Form (Kreis ok, Dreieck warn, Quadrat error) + Text; Sensoren tragen IDs (T1, Q1, U1).
 5. **Jede Zahl mit Einheit**, Tabellenziffern (`font-variant-numeric: tabular-nums`), DE: Dezimalkomma und schmales geschütztes Leerzeichen (U+202F) als Tausendertrenner; EN: Punkt und Komma.
@@ -202,6 +202,7 @@ Theme-Umschaltung über `data-theme="dark|light"` auf einem beliebigen Container
 - **`viridis`** – Viridis; wahrnehmungslinear, Standard für Geschwindigkeitsbetrag: `#440154`, `#482878`, `#3E4989`, `#31688E`, `#26828E`, `#1F9E89`, `#35B779`, `#6ECE58`, `#B5DE2B`, `#FDE725`
 - **`cividis`** – Cividis (farbfehlsichtig); wahrnehmungslinear, für Rot-Grün-Schwäche optimiert: `#00224E`, `#123570`, `#3B496C`, `#575D6D`, `#707173`, `#8A8678`, `#A59C74`, `#C3B369`, `#E1CC55`, `#FEE838`
 - **`waermebild`** – Wärmebild (Iron); IR-Kamera-Look; Helligkeit monoton steigend, nicht streng wahrnehmungslinear: `#000000`, `#1E0B57`, `#4E0C8C`, `#8A1A8D`, `#C1306E`, `#E55A35`, `#F68C0F`, `#FBC02D`, `#FDE98A`, `#FFFFFF`
+- **`graustufen`** – Graustufen (Task_42); unbunt, Stützstellen gleichabständig in CIE L* von 0 bis 100 (wahrnehmungslinear), für Druck und Schwarz-Weiß-Kopien; im Dropdown nach den Farbskalen: `#000000`, `#1E1E1E`, `#353535`, `#4E4E4E`, `#696969`, `#858585`, `#A2A2A2`, `#C0C0C0`, `#DFDFDF`, `#FFFFFF`
 
 ### CSS-Block (direkt übernehmbar)
 
@@ -380,7 +381,7 @@ Theme-Umschaltung über `data-theme="dark|light"` auf einem beliebigen Container
 
 ## Icons
 
-- Eigenes Set (in beiden HTML-Dateien als `ICONS`-Objekt, SVG-Pfade im `viewBox="0 0 16 16"`): `select, rect, ellipse, polygon, thermo, flux, anemo, hand, zoom, play, pause, step, reset, steady, chevDown, chevRight, chevUp, close, check, warn, error, info, isotherm, arrows, stream, eye, gear, chip, cpu, plus, minus, more, undo, redo, menu, moon, sun, globe, lock, fit, flame, pin, material, chart, balance, trash, download, library, drag, panelR, panelB, sliders`; seit Task_09 (per Delegation) `area` (gestricheltes Rechteck mit Punkt, Bereichsmittel-Sensor).
+- Eigenes Set (in beiden HTML-Dateien als `ICONS`-Objekt, SVG-Pfade im `viewBox="0 0 16 16"`): `select, rect, ellipse, polygon, thermo, flux, anemo, hand, zoom, play, pause, step, reset, steady, chevDown, chevRight, chevUp, close, check, warn, error, info, isotherm, arrows, stream, eye, gear, chip, cpu, plus, minus, more, undo, redo, menu, moon, sun, globe, lock, fit, flame, pin, material, chart, balance, trash, download, library, drag, panelR, panelB, sliders`; seit Task_09 (per Delegation) `area` (gestricheltes Rechteck mit Punkt, Bereichsmittel-Sensor); seit Task_23 (per Delegation) `spline` (Kurve mit zwei gefüllten Endknoten und Tangenten), `freehand` (Schlangenlinie), `nodes` (Linienzug mit Knotenquadraten, einer gefüllt), `union`, `subtract`, `intersect` (zwei überlappende Quadrate; Überlappung gefüllt bzw. Umriss gestrichelt), `split` (zwei getrennte Rechtecke).
 - Stil: Linie `--icon-stroke` (1,5), runde Enden/Ecken, `stroke: currentColor`, `fill: none` (Ausnahme play/step gefüllt). Größe `--icon-size` (16, Touch 20).
 - Icon-only-Buttons brauchen `aria-label` und Tooltip mit Kürzel.
 
@@ -431,7 +432,7 @@ Ohne Bilanz (Start, Gleichgewicht ohne Umsatz) neutral „–“, außer ein and
 - Gesten auf dem Feld: ein Finger = aktives Werkzeug (zeichnen/verschieben), zwei Finger = schwenken, Pinch = zoomen, langes Drücken = Kontextmenü, Doppeltipp auf ein Teil = Inspector öffnen. Stift wie Maus.
 - Fokus: 2 px `--focus-ring`, Abstand 2 px (Eingabefelder 0), nur `:focus-visible`. Auf dem Feld statt Ring die doppelte Kontur (weiß über schwarz).
 - Reihenfolge: Kopfleiste → Werkzeugleiste → Feld → Inspector → unteres Panel → Statusleiste; F6 springt zwischen Bereichen; Werkzeugleiste und Segmented Controls mit Roving Tabindex (Pfeiltasten).
-- Kürzel: V Auswahl, R Rechteck, E Ellipse, P Polygon, S Sensor, H Hand, Z Zoom, Leertaste Start/Pause, `.` Schritt, Strg+0 Einpassen, Strg+Enter Stationär lösen. Seit Task_07 zusätzlich: Entf/Rücktaste löschen (Rücktaste beim Polygon: letzten Punkt), Strg+Z/Strg+Y bzw. Strg+Umschalt+Z, Strg+C/X/V/D, Pfeiltasten verschieben um eine Fangweite (Umschalt ×10), Esc bricht ab bzw. hebt die Auswahl auf, Enter schließt das Polygon, +/− zoomen, Strg+S/O. Alt beim Ziehen schaltet das Fangraster ab, Umschalt erzwingt Quadrat/Kreis bzw. Achsenrichtung.
+- Kürzel: V Auswahl, R Rechteck, E Ellipse, P Polygon, B Spline, F Freihand (seit Task_23), S Sensor, H Hand, Z Zoom, Leertaste Start/Pause, `.` Schritt, Strg+0 Einpassen, Strg+Enter Stationär lösen. Seit Task_07 zusätzlich: Entf/Rücktaste löschen (Rücktaste beim Polygon: letzten Punkt), Strg+Z/Strg+Y bzw. Strg+Umschalt+Z, Strg+C/X/V/D, Pfeiltasten verschieben um eine Fangweite (Umschalt ×10), Esc bricht ab bzw. hebt die Auswahl auf, Enter schließt das Polygon, +/− zoomen, Strg+S/O. Alt beim Ziehen schaltet das Fangraster ab, Umschalt erzwingt Quadrat/Kreis bzw. Achsenrichtung.
 - `prefers-reduced-motion`: Übergänge aus.
 
 ## Haupt-Editor (Task_02)
@@ -455,7 +456,7 @@ Smartphones sind kein Ziel für v1.0; unter 700 px Breite greift `tablet-portrai
 |---|---|---|---|
 | Grid | Spalten `48px 1fr 300px`, Zeilen `44px 1fr 212px 24px`; Areas `top top top / tools canvas insp / tools bottom insp / status status status` | Spalten `64px 1fr 72px`, Zeilen `56px 1fr 76px`; Areas `top top top / tools canvas rail / bottom bottom bottom` | Zeilen `56px 60px 1fr 68px`; Areas `top / time / canvas / dock` |
 | Kopfleiste | 44 px: Logo + „Heat2D“, Menüs (Datei, Bearbeiten, Ansicht, Hilfe), Rückgängig/Wiederholen, Dokumentname + Speicherstatus, mittig Zeitsteuerung + „Stationär lösen“, rechts Modus Interaktiv/Genau, Genauigkeitsampel, Regime-Badge, Theme, Sprache, Einstellungen | 56 px, Menü als Icon, ohne Regime-Badge und Theme/Sprache (im Menü „Mehr“) | 56 px: Menü, Dokument, Modus, Ampel, „Mehr“; Zeitsteuerung + „Stationär lösen“ in eigener Zeile 60 px |
-| Werkzeuge | vertikal links 48 px, Werkzeug 36 px: Auswahl, Rechteck, Ellipse, Polygon │ Sensor (Flyout: Thermometer, Wärmestrom, Anemometer) │ Hand, Zoom | vertikal 64 px, Werkzeug 48 px | horizontales Dock unten 68 px |
+| Werkzeuge | vertikal links 48 px, Werkzeug 36 px: Auswahl, Rechteck, Ellipse, Polygon, Spline, Freihand (seit Task_23) │ Sensor (Flyout: Thermometer, Wärmestrom, Anemometer) │ Hand, Zoom | vertikal 64 px, Werkzeug 48 px | horizontales Dock unten 68 px |
 | Ansicht-Optionen | Leiste 36 px über dem Feld: Farbskala (Dropdown mit Mini-Verlauf), Schalter Isothermen, Wärmestrom, Stromlinien; rechts Zoom −/%/+/Einpassen | Rail-Knopf „Ansicht“ → Popover 280 px | Dock-Knopf „Ansicht“ → Popover |
 | Feld | zentriert in `--bg-canvas`, Seitenverhältnis der Szene, 1 px `--border-subtle`-Rahmen; Beispiel 960 × 480 | 900 × 450 | volle Breite − 40 px, oben ausgerichtet |
 | Legende | vertikal rechts neben dem Feld, Höhe ≈ 0,9 × Feldhöhe | vertikal rechts | horizontal unter dem Feld, 420 px |
@@ -499,6 +500,62 @@ Im Entwurf nicht gezeichnete, für das Bearbeiten nötige Teile; ergänzt im Blo
 - **Statusleiste** zusätzlich „Schritte N“ (Schrittzahl, früher in der Kopfleiste); Zeiger x/y in mm (T unter dem Zeiger folgt mit Task_09/10).
 - **Menü „Bearbeiten“** (Rückgängig, Wiederholen, Ausschneiden, Kopieren, Einfügen, Duplizieren, Löschen mit Kürzeln) und Datei-Menü mit „Neue Szene“, „Beispiel öffnen“.
 - Nicht umgesetzt (offen): Abschnitt „Anzeige“ im Inspector (Inhalt nicht entworfen), Physik-Schalter im Szenen-Tab, Kontextmenü bei langem Drücken. (Zeitraffer-Auswahl: seit Task_15.) (Link „Materialbibliothek öffnen“ und Ränder: seit Task_08.)
+
+### Pfadformen: Spline, Freihand, Knoten, Verbinden (Task_23, per Delegation)
+
+Entschieden vom Agenten (Nutzer: „Design selbst entscheiden“), Abnahme mit der Durchsicht am Ende; ergänzt im Block `Pfadformen` von [`docs/design/haupt-editor.html`](design/haupt-editor.html), nur aus Tokens und achromatisch auf dem Feld:
+
+- **Werkzeugleiste:** zwei eigene Plätze hinter dem Polygon (kein Flyout – beide werden häufig gebraucht): Spline (B), Freihand (F).
+- **Spline-Entwurf:** Kontur gestrichelt wie der Polygon-Entwurf (`.ol-draft`), Knoten als `.ol-vertex` (Startknoten invertiert, solange Schließen möglich), Tangenten als dünne Linie `.ol-tangent` (1 px Tinte) mit runden Griffen `.ol-handle` (⌀ 7 px, Halo gefüllt, Tintenrand 1,5 px). Klick = Ecke, Ziehen = glatter Knoten mit symmetrischen Griffen; Schließen per Klick auf den Startknoten oder Enter, Rücktaste nimmt den letzten Knoten, Esc bricht ab.
+- **Freihandstrich:** während des Zeichnens als durchgezogene Linie `.ol-stroke` (2 px, runde Enden) über dem Halo; abgewiesene Striche verschwinden, die Meldung kommt als Hinweis-Toast (`toast--warn`, schließt nach 6 s).
+- **Knotenmodus** (Doppelklick auf Polygon/Pfadform oder Inspector „Knoten bearbeiten“): statt des Auswahlrahmens Knotenquadrate 8 px (`.ol-node`), aktiver Knoten hohl mit 2 px Rand, aktive Kante: angrenzender Knoten mit 2 px Rand; Griffe wie beim Spline-Entwurf. Trefferflächen: Maus 6 px, Stift 8 px, Touch 22 px Radius (= 44 px). Doppelklick auf eine Kante fügt ein, Entf/Rücktaste löscht den aktiven Knoten, Alt beim Griffziehen löst die Kopplung, Klick neben die Form beendet den Modus.
+- **Mehrfachauswahl:** Umschalt-Klick fügt hinzu/entfernt; weitere ausgewählte Konturen doppelt so dick (`.ol-multi`, 3 px), der Auswahlrahmen bleibt an der zuletzt gewählten Form.
+- **Inspector-Abschnitt „Form“** (am Ende des Objekt-Tabs, damit die Materialwerte oben bleiben): bei ≥ 2 ausgewählten Körpern Hinweis „n Körper ausgewählt“ und Knöpfe Vereinigen / Abziehen / Schnitt (`btn--sm` mit Icon); bei Pfadformen Knoten- und Konturanzahl; immer die Fläche (mm²); Knöpfe „Knoten bearbeiten“ (gedrückt im Knotenmodus), „Automatisch glätten“, „In Pfad umwandeln“ (nicht bei Pfaden; bei der Ellipse mit Hinweis zur Bézier-Näherung), „Trennen“ (nur mehrteilige Pfade); im Knotenmodus „Knoten löschen“ und „Kante gerade ↔ gekrümmt“ (deaktiviert ohne aktiven Knoten bzw. aktive Kante). Ventilator auf Pfadform: seit Task_30 kein eigener Hinweis mehr (er wirkt in der echten Form).
+- Keine eigenen Tastenkürzel für Vereinigen/Abziehen/Schnitt (Strg+U o. Ä. sind im Browser belegt); die Aktionen stehen im Inspector und in der Kommando-API.
+
+### Materialdarstellung (Task_25, per Delegation)
+
+Entschieden vom Agenten (Nutzer: „Design selbst entscheiden“, auch für die Änderung von Grundsatz 2), Abnahme mit der Durchsicht am Ende; Block `Materialdarstellung` in [`docs/design/haupt-editor.html`](design/haupt-editor.html). Herleitung: [`docs/research/Task_25-materialfarben-texturen.md`](research/Task_25-materialfarben-texturen.md).
+
+- **Zwei Stufen:** Schalter „Materialien“ (Kürzel M, Standard an) legt über das Temperaturfeld je Körper einen Saum in Materialfarbe (4 px, höchstens ¼ der kleineren Körperausdehnung) und das Muster als Doppelstrich (Halo schwarz 32 %, 2,5 px; Kern weiß 38 %, 1 px). Die Ansicht „Material“ (Feld-Umschalter neben Temperatur/Geschwindigkeit/Wirbelstärke) zeigt Körper und Hintergrund deckend in Materialfarbe, Muster als Tinte schwarz bzw. weiß (50 %, 1,25 px, je nach besserem Kontrast), Isothermen bleiben, Legende unten links listet die verwendeten Materialien.
+- **Muster** (eigene Gestaltung, an Schraffur-Konventionen angelehnt; Kategorie-Standard in Klammern): Gebürstet (Metall), Schraffur 45° (Elektronik), Glas – drei kurze Glanzstriche (Glas/Keramik), Körnung – Punktwolke (Bau, Naturstoffe), Faser – flache Welle (Dämmstoff), Maserung (Holz), Mauerwerk – Läuferverband (Ziegel), Punkte (Kunststoff), Glatt, Ohne (Fluide). Linienmuster haben 2–4-fachen Linienabstand der Grundperiode, damit ≥ 75 % des Körperinneren frei bleiben.
+- **Maßstab:** Grundperiode P₀ = max(Breite, Höhe)/64, Stufen P₀·2ᵏ so, dass die Bildschirmperiode 12–24 px beträgt. Muster sind an die Form gebunden (drehen und wandern mit), Körper kleiner als eine Periode zeigen nur den Saum.
+- **Farben:** materialnahe Bibliotheksfarben, je Kategorie unterscheidbar (ΔE_OK ≥ 0,036); eigene Materialien bekommen beim Anlegen die nächste Farbe der 12er-Palette, die den Farben der Szene am weitesten ausweicht.
+- **Inspector-Zeile „Darstellung“** (Objekt-Tab unter dem Material, Szenen-Tab unter dem Hintergrund): Farbfeld (Steuerhöhe, quadratisch) öffnet den Farbwähler (Popover `.menu`, Palette 6 × 2 Felder à 24 px, aktive mit 2 px Akzentrand; Hex-Feld `#RRGGBB`, ungültig mit `is-error`), Muster-Auswahl, „Zurücksetzen“ als Symbolknopf (`icon-btn`, Icon `undo`, Name als Tooltip – Platz im 280-px-Inspector; deaktiviert ohne eigene Darstellung). Tooltip nennt die Herkunft (eigene, Bibliotheks- oder automatische Farbe). Gilt für alle Körper aus dem Material, ein Undo-Schritt.
+- **Statuszeile:** Material unter dem Zeiger nach der Temperatur. **Bibliothek:** eigene Materialien zeigen ihre Farbe im Listenfeld.
+- **Ansicht-Leiste:** Schalter „Materialien“ in der Leiste ohne Strömung, mit Strömung im Popover „Ansichtsoptionen“ (Platz). PNG und Video folgen dem Schalter; Einbettung zeigt die Ebene, `materials=0` blendet sie aus.
+
+### Drehen und Sperren (Task_27, per Delegation)
+
+Entschieden vom Agenten (Nutzer: Design-Entscheidungen delegiert), Abnahme mit der Durchsicht am Ende; Block `Drehen und Sperren` in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (wörtlich in `src/ui/theme/editor.css`, per Test geprüft). Nur Tokens, Feld-Overlays achromatisch.
+
+- **Drehgriff** `.h.rot`: Kreis 10 px an einem Stiel `.rot-stem` 24 px über der Mitte der oberen Kante, dreht mit der Form mit; Cursor `grab`. Die alte Drehzone außerhalb der Ecken bleibt. Während der Geste **Winkel-Chip** `.ed-dim.ed-angle` am Zeiger (Grad, eine Nachkommastelle; Umschalt rastet auf 15°).
+- **Drehpunkt** `.ed-pivot`: Kreis mit Fadenkreuz, Standard = Lage der Form bzw. Mitte der gemeinsamen Hülle; am Standardort mit **Alt** ziehbar (sonst verschiebt Ziehen an der Mitte wie gewohnt die Form), ein versetzter Marker direkt (Trefferradius Maus 6 / Stift 8 / Touch 12 px); rastet auf Mitte, Ecken und Kantenmitten, sonst aufs Fangraster (Alt: frei). Nur Editor-Zustand, nicht in der Szene.
+- **Tastatur** `[`/`]` ±15°, Umschalt bzw. `{`/`}` ±1°; Bearbeiten-Menü: 90° links/rechts, Spiegeln waagerecht/senkrecht, Sperren/Entsperren (Strg+L).
+- **Touch:** zwei Finger, die **beide auf der ausgewählten Form** aufsetzen, drehen sie (eine Undo-Stufe); sonst bleibt es beim Zoomen/Schwenken der Ansicht.
+- **Sperren:** Zeile „Sperren“ im Inspector (Objekt) als Segmentgruppe `.ed-lock` mit Größe/Lage/Drehung und Schloss-Knopf (alles), Hilfetext darunter; gesperrte Felder `disabled`. Im Feld Schloss-Marke `.ed-lockmark` an der rechten oberen Hüllecke jeder gesperrten Form, im Objektkopf des Inspectors ein Schloss-Badge (eine Objektliste gibt es nicht); gesperrte Griffe werden nicht gezeichnet. Gesperrte Formen bleiben auswählbar (Option „nicht auswählbar“ bewusst weggelassen: sonst ließe sich die Sperre im Feld nicht mehr lösen).
+
+### Verlauf (Task_26, per Delegation)
+
+Entschieden vom Agenten (Nutzer: Design-Entscheidungen delegiert), Abnahme mit der Durchsicht am Ende; Block `Verlauf` in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (wörtlich in `src/ui/theme/editor.css`, per Test geprüft), Ansicht „Verlauf“. Herleitung: [`docs/research/Task_26-verlaufspuffer.md`](research/Task_26-verlaufspuffer.md).
+
+- **Zeitleiste** `.time-hist` rechts neben der simulierten Zeit (Kopfleiste; Tablet in der Zeitleiste): Knopf „Schritt zurück“ (Icon `stepBack`), Regler (`.hist-range`, 96 px, Touch 200 px × `--touch-target`) über die Einträge – rastet ein; seit Task_43 über alle Positionen samt nachgerechneter Zwischenbilder, mit Szenenstand-Marken und Vorschau –, Anzeige `.hist-readout` „Gegenwart“ bzw. „−Δt“ in `--accent` (`.is-rewound`). Spanne, Eintragszahl und Position i/n im Tooltip und in `aria-valuetext`; nur angehalten bedienbar. Die Breite ist knapp bemessen, weil die Kopfleiste bei 1440 px sonst „Stationär lösen“ abschneidet.
+- **Graph-Cursor** `.graph-cursor` (gestrichelt, `--accent`) am gewählten Zeitpunkt in allen Sensorgraphen.
+- **Hinweis** beim Weiterrechnen ab einem früheren Eintrag: `toast--warn` mit Icon `stepBack`, 6 s, schließbar. Ohne Verlauf: Badge „Verlauf aus“ (`.time-hist-off`) mit Grund als Tooltip.
+- **Einstellung** „Verlaufsspeicher“ im Szenen-Tab nach den Anzeigeeinheiten (Design-Dropdown: Standard, 32 MiB … 1 GiB, Aus), gespeichert im Browser (`heat2d.history`), nicht in der Szene.
+
+### Berichte (Task_29, per Delegation)
+
+Entschieden vom Agenten (Nutzer: Design-Entscheidungen delegiert), Abnahme mit der Durchsicht am Ende; Muster [`docs/design/bericht.html`](design/bericht.html) (Dialog und Berichtsseite), Abgleich `app-bericht.png` aus `tests/e2e/report.spec.ts` (Ablage `docs/screens/task29-bericht.png`). Herleitung: [`docs/research/Task_29-berichte.md`](research/Task_29-berichte.md), Abschnitt 6.
+
+- **Dialog** „Bericht erstellen“ (Datei-Menü): `.dialog` bis 1120 px breit, zweispaltig – links Formular 340 px (Titel, Autor, Notizen als mehrzeiliges Feld `--bg-sunken`, darunter 2 × 2 Sprache/Papier/Vorlage/Format als `.select`, Abschnitte als Kontrollkästchen mit Hilfetext zu den Pflichthinweisen, Logo-Knopf `btn--sm`), rechts die Vorschau als `iframe` (immer hell, eigenes Stylesheet des Berichts) mit „Momentaufnahme bei t = …“ im Kopf. Fuß: Status/Fehler (`aria-live`), „Abbrechen“, „Speichern“ (`btn--primary`). Esc und Klick auf den Hintergrund schließen. Nur Tokens; Auswahl gemerkt (`heat2d.report`).
+- **Berichtsseite (Druck, immer hell):** Farben wörtlich aus den hellen Tokens (`src/report/theme.ts`, per Test gegen `tokens.css`): Text `--text-primary`, Beschriftung `--text-secondary`, Linien `--border-subtle`, Tabellenkopf `--bg-panel`, Links `--accent-text`; Ampel `--ok`/`--warn`/`--error`. Schrift Roboto (PDF) bzw. Systemschrift (HTML). Größen in pt: Titel 18, Abschnitt 13, Unterabschnitt 11, Text 9,5, Tabelle 8,5, Fußzeile/Bildunterschrift 7,5. Ränder 20 mm, A4 Standard, Letter wählbar.
+- **Kopf:** optionales Logo links (höchstens 110 × 40 pt), Titel, Autor · Datum, rechts im PDF QR-Code des Teilen-Links (72 pt, nur bis 1 200 Zeichen, sonst Hinweis „Link zu lang für einen QR-Code – die Szenendatei liegt dem Bericht bei.“); Linie 0,75 pt `--border-control`; darunter Kasten „Wichtige Hinweise“ (`--warn-subtle`, Rand `--warn` 0,75 pt) mit Pflichtwarnungen.
+- **Tabellen:** nur waagerechte Linien 0,5 pt, Kopfzeile fett auf `--bg-panel`, wird auf jeder Seite wiederholt; Zahlenspalten rechtsbündig. Schlüssel-Wert-Tabellen 38 % / Rest, Beschriftung in `--text-secondary`.
+- **Ampel:** immer Form + Text, nie nur Farbe – ● gut, ▲ Warnung, ■ Fehler, ○ ohne Bewertung (PDF als Vektorform 6 pt).
+- **Graph:** 480 × 200 pt, Serien in `--series-1…6` **und** Strichmuster (durchgezogen, 6 3, 2 2, 8 3 2 3, 1 3, 10 4) – in Graustufen lesbar; rechte Achse in der Legende „(rechte Achse)“.
+- **Bilder:** Temperaturfeld mit Legende im hellen Stil (weißer Grund), Bildunterschrift mit Zeit, Skala, Bereich und „Ohne Isothermen und Pfeile“.
+- **Fußzeile:** „Heat2D x.y.z · Titel“ links, „Seite n von m“ rechts, 7,5 pt `--text-muted`.
 
 ### Materialbibliothek und Ränder (Task_08, per Delegation)
 
@@ -616,17 +673,142 @@ Nur Beschreibung, **kein neues CSS, keine neue Komponente**. **Delegierte Design
 Umgesetzt mit vorhandenen Komponenten; einzige CSS-Ergänzung `.time-select .select { width: auto }` (Zeitraffer-Dropdown wie im Entwurf `style="width:auto"`, auch im Artefakt nachgezogen). **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.** Abgleich: Screenshots `app-tracer-stromlinien.png`, `app-leitungs-zeitraffer.png` aus `tests/e2e/flow-overlay.spec.ts`.
 
 - **Zeitsteuerung:** hinter `.time-readout` das Zeitraffer-Dropdown (`Select`, Testid `speed`) „× 1 | × 10 | × 100 | × 1000 | max“ (Standard max = so schnell das Bildbudget erlaubt; Tooltip erklärt das Ziel „simulierte Sekunden je Sekunde“); der erreichte Faktor steht wie bisher in `.sub` („läuft, × N erreicht“). In Strömungsszenen daneben die Zeit-Betriebsart (`Select`, Testid `time-mode`) „Transient | Leitungs-Zeitraffer“ mit Tooltip zu allen drei Betriebsarten (stationär = Knopf „Stationär lösen“). Einstellung im Browser (`heat2d.time`), nicht in der Szene. Tablet hoch: in der Zeitleiste.
-- **Leitungs-Zeitraffer angezeigt:** Statusleisten-Element der Strömung wird zum `badge--outline` „Strömung eingefroren · nur Leitung“ (Tooltip: Feld eingefroren, Wärme nur durch Leitung); „Stationär lösen“ ist in dieser Betriebsart frei (rechnet ebenfalls nur Leitung).
+- **Leitungs-Zeitraffer angezeigt (Task_24: Konvektion fehlt, deutlich warnen):** Statusleisten-Element der Strömung wird zum `badge--warn` „Strömung eingefroren · nur Leitung“ (Tooltip: Konvektion wird nicht gerechnet); dauerhaft rechts neben der Betriebsart-Auswahl ein `badge--warn` nur mit Warnsymbol (`.conv-flag`, zugänglicher Name „ohne Konvektion“, Erklärung als Tooltip; ohne Text, weil die Kopfleiste bei 1440 px sonst überläuft; Testid `convection-flag`), solange der Zustand gilt. Beim Wechsel in den Zustand (Umschalten oder Laden/Öffnen einer Strömungsszene mit gespeichertem Leitungs-Zeitraffer, auch in Galerie, Teilen-Link und Einbettung) erscheint ein `toast--warn` „Konvektion wird nicht gerechnet“ mit Text und Aktion „Zu „Transient“ wechseln“ (Testids `convection-toast`, `switch-transient`) – Muster wie „Zu „Genau“ wechseln“. Schließen blendet nur den Toast aus; er kommt beim nächsten Eintritt in den Zustand oder beim Laden wieder. Kein Hinweis ohne Strömung, in „Transient“ oder im CPU-Modus (Strömung läuft dort nicht, eigener Hinweis). Die Genauigkeitsampel bleibt unverändert (sie bewertet Numerik, nicht die gewählte Physik). Nicht automatisch umschalten; „Stationär lösen“ ist in dieser Betriebsart frei (rechnet ebenfalls nur Leitung).
 - **Tracer und Stromlinien:** achromatisch wie alle Feld-Overlays (`stroke()`: weißer Kern, schwarzer Halo, Deckkraft 0,85/0,55, vormultipliziert) in Bildschirmauflösung über Isothermen/Pfeilen: Tracer als Punkte (Kern-Radius 1 CSS-px, sanftes Ein-/Ausblenden über die Lebensdauer), Stromlinien als 1-px-Linien mit Halo (Deckkraft 0,8) aus einem gleichmäßigen Saatraster (≈ 22 Saaten auf der längeren Seite). Über allen Feldern (Temperatur, Geschwindigkeit, Wirbelstärke) erlaubt.
 - **Feld „Wirbelstärke“:** dritter Knopf im Feld-`.segmented` (ω = ∂v/∂x − ∂u/∂y, 1/s), Farbskala **Cividis** mit symmetrischem Bereich ±nice(|ω|max) (vorzeichenbehaftet, farbfehlsichtigenfreundlich), Legendentitel „ω“ mit Einheit 1/s. Der Bereich des Felds „Geschwindigkeit“ kommt jetzt aus einer echten Max-Reduktion von |u| (vorher CFL-Schranke).
 - **Anemometer:** vierter Sensortyp im Flyout (Icon `anemo`, Pin `.sensor--anemo`, ID-Präfix U), Wert „|u| m/s · Richtung °“ (0° = +x, gegen den Uhrzeigersinn); im Graph rechte Achse in m/s, wenn keine Leistungssensoren da sind.
+
+### Verlauf Stufe 2: Zeitleiste mit Vorschau (Task_43, per Delegation)
+
+CSS-Block „Verlauf Stufe 2: Zeitleiste mit Vorschau“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task43-verlauf-vorschau.png`.
+
+- **Regler über Positionen:** Der Regler `.hist-range` läuft jetzt über alle Positionen – Schlüssel und die exakt nachgerechneten Bilder dazwischen; Schritt zurück/vor (Komma, ←/→) geht Bild für Bild, Umschalt zehn Positionen. Breite unverändert (96 px), damit die Kopfleiste bei 1440 px nicht überläuft.
+- **Marken der Szenenstände** (`.hist-scene`): 2-px-Strich in `--text-muted` quer über dem Regler an der Position, an der eine Bearbeitung einen neuen Szenenstand beginnt; nur Grafik (kein Fokus, `aria-hidden`).
+- **Vorschau beim Überfahren** (`.hist-preview`): kleine Karte unter dem Regler an der Zeigerposition (`--bg-raised`, `--shadow-2`, Ebene `--z-popover`) mit dem Vorschaubild des Eintrags (96 px breit, Pixel scharf, Farbskala der Ansicht über den Bereich des Bilds) und der simulierten Zeit (`--fs-xs`, Tabellenziffern). Nur angehalten; erscheint nicht im Lauf und nicht auf Touch (kein Überfahren).
+- **Szenenstand beim Spulen:** Spulen vor eine Bearbeitung setzt die damalige Szene in den Editor (ein Undo-Schritt), kein eigenes Bedienelement.
+- **Teilen-Dialog, Export:** zweite Video-Zeile **Video aus dem Verlauf** (`btn`, Testid `export-history-video`) mit Hilfetext „spult durch die n gespeicherten Bilder (höchstens 600) – ohne neu zu rechnen“; deaktiviert ohne Verlauf (Hilfetext „noch kein Verlauf“).
+
+### Lektionen, Ansicht und Kleinigkeiten (Task_42, per Delegation)
+
+CSS-Block „Lektionen und Alles verschieben“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task42-lektion.png`.
+
+- **Lektionsleiste** (`.ed-lesson`): Karte oben links über der Bühne (`--bg-raised`, `--shadow-2`, Breite ≤ 360 px, Ebene `--z-toast`), Kopf „Lektion · Titel“ in `--text-muted` mit Einklappen (Chevron) und Schließen, Schritttitel (`--fs-lg`, halbfett), Erklärtext (`--fs-sm`, bei Bedarf scrollend bis 40 % der Höhe), Fuß mit **Zurück** (`btn--sm`), „Schritt k von n“ (Mitte, Ziffern tabellarisch) und **Weiter** (`btn--sm btn--primary`); an den Enden deaktiviert. Auch in der Einbettung.
+- **Galerie, Reiter „Lektionen“** zwischen „Beispiele“ und „Validierung“: Karten wie die Beispiele mit Badge „n Schritte“, nummerierter Schrittliste (`.ed-lesson-steps`) und Knopf **Lektion starten** (primär).
+- **Bearbeiten → Alles verschieben/skalieren …:** kleiner Dialog (`.ed-xform`, ≤ 420 px) mit Hilfetext, Maßstab in % (Zahlenfeld), Bezugspunkt `.segmented` Gebietsmitte/Ursprung, Verschiebung x/y (`.ed-pair` mit Längenfeldern); **Anwenden** primär, deaktiviert bei 100 % ohne Verschiebung.
+- **Farbskala „Graustufen“** im Farbskalen-Dropdown nach den vier Farbskalen (Stützstellen oben bei den Feldfarbskalen).
+- **Anzeigeeinheit °F:** dritter Knopf im `.segmented` der Temperatureinheit (°C | K | °F); Legendentitel „T °F“, Isothermen-Abstand in °F.
+
+### Verschatter (Task_41, per Delegation)
+
+CSS-Block „Verschatter“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens, Feld-Overlays achromatisch. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task41-verschatter.png`.
+
+- **Einfügen-Menü:** zwei neue Einträge **Wolke** (Icon `cloud`) und **Baum** (Icon `tree`, Krone mit Stamm); beide setzen die Vorlage und öffnen den Szenen-Tab.
+- **Szenen-Tab, Abschnitt „Verschatter“** (nur, wenn es Verschatter gibt; vor „Partikel“): je Verschatter eine Karte wie bei Partikeln (`.ed-pcard`) mit Icon, Name, Badge „ID · Art“, Löschen; Paare x/y, B/H, τ/vₓ. Hilfetext mit den Grenzen bzw. Hinweis, wenn keine Sonne an ist.
+- **Im Feld:** Wolke als Wolkenumriss (Pfad im Rahmen der Ellipse), Baum als Kronenellipse mit Stamm-Strich (`.ol-shade-trunk`, nur Grafik), Rechteck als Rahmen; Fläche in Kernfarbe mit Deckkraft 0,05 + 0,25·(1 − τ) (`--shade-o`), Rand 1,5 px unabhängig vom Zoom. Lage zur simulierten Zeit (zieht beim Abspielen). Nicht auswählbar (Bearbeitung im Szenen-Tab).
+
+### Sonne II: Heliostat und Photovoltaik (Task_40, per Delegation)
+
+CSS-Block „Sonne II“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens, Feld-Overlays achromatisch. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task40-heliostat.png`.
+
+- **Objekt-Tab, Abschnitt „Sonne“** (nur, wenn die Szene eine Sonne hat oder die Form schon Sonnenfelder trägt; nach „Behälter“): Zeile **Heliostat** mit `.segmented` Aus/An, eingeschaltet Zielpunkt x/y (`.ed-solar-target`, zwei Längenfelder; Startwert Mitte oben im Gebiet) und ein Hinweis, falls das Material nicht spiegelt; Zeile **Photovoltaik** Aus/An, eingeschaltet **Wirkungsgrad η** (Startwert 0,18). Hilfetext mit den Grenzen.
+- **Materialbibliothek:** unter α_s/τ_s das Feld **s_s** (spiegelnder Anteil, 0…1, Tooltip).
+- **Im Feld:** Spiegelebene als breite achromatische Linie (`.ol-helio`, 3 px mit Halo) durch die Formmitte in der Länge der größeren Ausdehnung, gepunktete Linie zum Ziel (`.ol-helio-ray`, 70 % Deckkraft) und Zielring (`.ol-helio-target`). Ohne berechneten Sonnenstand nur Linie und Ring.
+- **Statuszeile:** an „Sonne β · G“ angehängt „PV … W/m“, solange Photovoltaik Leistung liefert.
+
+### Partikel II (Task_39, per Delegation)
+
+CSS-Block „Partikel II“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens, Feld-Overlays achromatisch. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task39-partikel-waerme.png`.
+
+- **Szenen-Tab, Abschnitt „Partikel“:** unter „Stöße“ der Schalter **Rückwirkung – auf Feld und Strömung**; je Partikel- und Quellenkarte eine Zeile (`.ed-pheat`) mit Schalter **Wärme** und, eingeschaltet, dem Temperaturfeld in der Temperatureinheit (Startwert: Anfangstemperatur der Szene). Wärmekapazität und Leitfähigkeit nur per Datei/API (seltene Fachwerte, Karte bleibt kompakt).
+- **Im Feld:** Partikel mit Temperatur haben einen breiteren Halo-Rand (`.is-thermal`, 2,5 px) – „thermisch aktiv“ ohne Farbe; die Temperatur selbst zeigt das Feld rundherum.
+
+### Partikel (Task_38, per Delegation)
+
+CSS-Block „Partikel“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens, Feld-Overlays achromatisch. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task38-partikel.png`.
+
+- **Einfügen-Menü:** zwei neue Einträge **Partikel** (Icon `particle`, drei Kreise) und **Partikelquelle** (Icon `feeder`, Linie mit zwei Pfeilen nach unten). Beide setzen das Objekt oben mittig ins Gebiet und öffnen den Szenen-Tab.
+- **Im Feld:** freie Partikel als gefüllte Kreise (`.ol-particle`, Kern `--overlay-ink`, Rand `--overlay-halo`) in ihrem Durchmesser, mindestens 3 px; vorgegebene Partikel hohl (`.is-driven`, Fläche Halo, Rand Kern), damit „angetrieben“ ohne Farbe erkennbar ist. Quellen als gestrichelte Strecke (`.ol-feeder`) mit Richtungspfeil wie bei Ventilatoren. Partikel sind nicht auswählbar oder ziehbar (Lage im Szenen-Tab).
+- **Szenen-Tab, Abschnitt „Partikel“** (nur, wenn die Szene Partikel oder Quellen hat; vor „Einheiten“): Schalter „Stöße untereinander“, darunter je Quelle und je Partikel eine Karte (`.ed-pcard`, Trennlinie oben) mit Icon, Name, ID-Badge („· vorgegeben“ bei Bahn) und Löschen-Knopf; Felder als Paare: x/y, bei Quellen Rate (1/s) und ⌀, bei Partikeln ⌀ und ρ. Hilfetext mit den Grenzen (keine Rückwirkung, bleiben beim Spulen stehen).
+
+### Wärmestromanteile (Task_37, per Delegation)
+
+CSS-Block „Wärmestromanteile“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.**
+
+- **Sensorliste:** Unter einem Wärmestromsensor steht eine zweite Zeile (`.sensor-parts`, `--fs-xs`, `--text-secondary`, eingerückt, Ziffern tabellarisch) „Leitung … · Strömung … · Strahlung …“ in der Leistungseinheit. Sie erscheint nur, wenn Strömung oder Strahlung beitragen; reine Leitung sieht aus wie bisher.
+- Graph und Feld-Chip zeigen die Summe.
+
+### Tiefenverlust und Randprofile (Task_36, per Delegation)
+
+CSS-Block „Tiefenverlust und Randprofile“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.**
+
+- **Szenen-Tab:** unter „Tiefe“ der Schalter **Verlust in die Tiefe** (Aus/Ein, `DepthLoss.svelte`); eingeschaltet h je Seite in W/(m²K) und T∞ in der Temperatureinheit, Hilfetext „Vorder- und Rückseite, Tiefe = Dicke“. Darunter die Biot-Zahl „Bi = …“ (Stoff mit dem größten Wert); ab 0,1 in `--warn` mit „▲ “ davor (Form und Farbe), dazu der Hinweis, dass der Verlust dann überschätzt wird. Die Tiefe zeigt bei Werten unter 0,1 m vier Nachkommastellen.
+- **Randprofil:** bei „Feste Temperatur“ einer Seite ein einzeiliges Feld **Profil** „s=T; …“ (s in der Längeneinheit ab unten bzw. links, T in der Temperatureinheit), leer = konstant; ungültige Eingabe rot umrandet mit Fehlertext, Dokument unverändert.
+- **Bilanz:** im Bilanzbereich unter „Abgeführt“ die eingerückte Zeile „davon Vorder-/Rückseite“ (`.row--sub`), solange der Tiefenverlust aktiv ist.
+
+### Wärmetropfer und veränderliche Quellen (Task_35, per Delegation)
+
+CSS-Block „Wärmetropfer und veränderliche Quellen“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens, Feld-Overlays achromatisch. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.**
+
+- **Werkzeugleiste:** Werkzeug **Wärme** (Icon Flamme, Kürzel W) in der Sensorgruppe nach dem Sensor-Knopf. Drücken und Ziehen (Maus, Stift, Finger) heizt bei laufender Simulation, mit gehaltener Umschalttaste beim Drücken wird gekühlt; Loslassen beendet. Kein Dokumentkommando, also nicht in der Undo-Historie.
+- **Im Feld:** solange gedrückt, ein Kreis mit dem Tropfer-Radius um den Zeiger (`.ol-brush-halo` 3,5 px + `.ol-brush` 1,5 px), beim Kühlen gestrichelt (`.is-cool`); in der Mitte ein kleines „+“ bzw. „−“ (`.ol-brush-sign`), damit Heizen/Kühlen auch ohne Farbe erkennbar ist.
+- **Inspector** (Objekt-Tab, oben, solange das Werkzeug aktiv ist): Abschnitt **Wärmetropfer** (`.brush-panel`) mit Radius (Länge) und Leistung (W/m bzw. W) und dem Hinweis „Umschalt beim Drücken kühlt; wirkt nur bei laufender Simulation“.
+- **Heizung:** unter dem Thermostat Schalter **Thermistor** (Aus/Ein) mit α in 1/K und Bezugstemperatur T₀, Hilfetext zu PTC (α < 0, selbstregelnd) und NTC (α > 0, kann durchgehen); darunter **Zeitprofil** als einzeiliges Feld „t=Wert; …“ (t in s, Wert in % der Leistung) mit Kästchen „periodisch“ (`.sched-row`, `.sched-check`). Feste Temperatur: dasselbe Zeitprofil mit Werten in der Temperatureinheit.
+- **Bilanz:** im Bilanzbereich unter „Zugeführt“ die eingerückte Zeile „davon Wärmetropfer“ (`.row--sub`), sobald im Bilanzfenster getropft wurde.
+- „Stationär lösen“ ist mit Thermistor oder Zeitprofil im GPU-Modus gesperrt (wie mit Thermostat); im CPU-Modus und über die API löst eine Picard-Iteration den Thermistor.
+
+### Beschriftungen und Bilder (Task_34, per Delegation)
+
+CSS-Block „Beschriftungen und Bilder“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens, Feld-Overlays achromatisch. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.**
+
+- **Werkzeugleiste:** neue Gruppe nach dem Sensor: Werkzeug **Text** (Icon „T“, Kürzel T; Klick setzt einen Text 16 px hoch am Fangpunkt, wählt ihn aus, zurück zu „Auswahl“) und Knopf **Einfügen** (Icon Bild, Flyout wie beim Sensor mit „Bild aus Datei …“, „Clipart“, „Graph im Feld“; neue Objekte ausgewählt; eigenes Bild mittig, Clipart oben rechts, Graph unten rechts – damit nichts die Körper in der Mitte verdeckt). Pfeiltasten wechseln nur Werkzeuge, Einfügen ist eine Aktion.
+- **Im Feld** (SVG `.ed-annot` über den Formkonturen, unter den Sensoren): Texte und Beschriftungen als `text.ol-annot-text` in `--overlay-ink` mit Halo `--overlay-halo` (3 px, `paint-order`), Schrift `--font-ui`, Höhe = `size` im Maßstab; Beschriftungen mittig am Körper + Versatz. Clipart als Umriss (`.ol-clip-halo` 3,5 px + `.ol-clip` 1,5 px, nicht mitskalierend), achromatisch wie alle Overlays; eigene Bilder unverändert mit ihrer Deckkraft. Ausgewähltes Objekt: gestrichelter Rahmen `.ol-annot-sel` 3 px außen. **Hintergrundbilder** in `.ed-annot--back` unter dem Feld, das Feld dann mit Deckkraft 0,6 (`.ed-field.is-under`). **Feldgraph** als Kasten `.ed-fgraph` (Panel-Hintergrund zu 85 % deckend, Rand, `--radius-sm`) mit dem Sensorgraph in der kompakten Form; Auswahl als 1-px-Rahmen.
+- **Bedienung:** Auswahl-Werkzeug trifft Feldobjekte vor Formen (Treffer im Umriss + 2 px, Touch 12 px), Hintergrundbilder erst, wenn keine Form getroffen ist; Ziehen verschiebt (Beschriftung: Versatz zur Form), Pfeiltasten schieben um das Fangraster, Entf löscht.
+- **Inspector** (Objekt-Tab, `AnnotationInspector.svelte`): Kopf mit Icon, Art und ID; Abschnitt **Inhalt** – Text bzw. Vorlage (mit Hilfetext zu den Platzhaltern, Auswahl des Körpers), Schriftgröße (Länge), Ausrichtung (Links/Mitte/Rechts); beim Bild Quelle (Clipart-Liste oder „Eigenes Bild“), Knöpfe „Bild laden …“ und „Als Hintergrund einpassen“, Deckkraft in %, Ebene (vor/hinter dem Feld), Hinweis „nur in der Datei“; beim Feldgraph Sensoren als Kästchen. Abschnitt **Geometrie** – Lage (bzw. Versatz) und Größe. Im Formen-Inspector Knopf **Beschriftung hinzufügen** bei den Formwerkzeugen.
+- **Teilen-Dialog:** unter der Linklänge der Hinweis „Eigene Bilder (n) sind nur in der Datei enthalten, nicht im Link.“
+- **Export:** PNG und Video zeichnen Texte, Beschriftungen und Bilder mit Canvas 2D in denselben Tokens und oben links im Feld die **Uhr** „t = …“ (14 px, Halo). Hintergrundbilder werden mit Deckkraft 0,4 über das Feld gelegt (gleiche Mischung wie die Anzeige). Der Feldgraph fehlt im Export.
+
+### Zusatzansichten (Task_33, per Delegation)
+
+CSS-Block „Zusatzansichten“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens, Feld-Overlays achromatisch. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.**
+
+- **Feld-Umschalter:** Knopf **Energie** zwischen „Wirbelstärke“ und „Material“ (immer sichtbar; im CPU-Modus deaktiviert mit Hinweis). Farbskala = gewählte Temperatur-Farbskala, Bereich automatisch [−a, b] mit 1-2-5-Grenzen, der 0 einschließt; Legendentitel „e“ mit kJ/m³ (bis 1 MJ/m³) bzw. MJ/m³.
+- **Anzeigeoptionen**, neue Zeile **Zusatzansichten** (`.vo-extras-row`, Spalte `.vo-extras`): sechs `Switch` – Wärmestromlinien, Geschwindigkeitspfeile, Lineale, Raster, Sichtfaktoren, Sonnenstrahlen; nicht verfügbare deaktiviert mit Grund im `title` (CPU-Modus, ohne Strömung, ohne Strahlung, ohne Sonne, Wärmestromlinien nicht über Geschwindigkeit/Wirbelstärke).
+- **Im Feld** (SVG `g[data-testid=view-extras]` unter den Formkonturen; Linien gleicher Art als **ein** Pfad mit `.ol-halo` + `.ol-ink`, Breite und Deckkraft je Art): Raster 1 px, Deckkraft 0,25, nur wenn ≥ 8 px Abstand; Wärmestromlinien 1 px, 0,85 (Saaten etwa alle 64 px, 80 Punkte, Schritt 0,6 Zellen, nur wo |q| ≥ 1 % des größten Betrags – sonst zeichnet Rundungsrauschen Kringel); Geschwindigkeitspfeile 1,25 px, Abstand ≈ 32 px, Länge ≤ 0,85 Abstand linear zum Betrag (Spitze 5 × 6 px, `.ol-fan-head`); Sichtfaktorlinien 0,5–2,5 px und Deckkraft 0,3–0,9 nach F/F_max (≤ 200 Linien, F ≥ 0,05); Sonnenstrahlen 24 parallele Linien gestrichelt 6/4, Deckkraft 0,7 (Schattenstrahlen enden am Körper); Lineale innen an der unteren und linken Gebietskante, Striche 8 px, Hauptmarken ≥ 64 px Abstand, Beschriftung `.ol-x-text` (`--fs-xs`, Halo über `paint-order`), Einheit nach Schrittweite (mm/cm/m) an der 0.
+- **Statusleiste:** nach „T …“ unter dem Zeiger „e … kJ/m³“ (GPU), „|u| … m/s“ (mit Strömung), „|q| … W/m²“ bzw. kW/m² ab 10⁴ (GPU).
+- **Ansicht-Leiste bei Strömung** (`ed-viewbar--flow`): Mit fünf Feldknöpfen lief die Leiste bei 1440 px über (die Farbskala überlappte schon vorher den Isothermen-Schalter, Befund beim Abgleich). Deshalb zeigt die Farbskala-Auswahl dort nur den Verlauf (64 px, Name im Menü und als `aria-label`), Abstand `--space-2`. Browser-Test prüft: nichts überlappt, nichts läuft über.
+- **Export:** PNG und Video zeichnen dieselben Primitive mit Canvas 2D (Tokens `--overlay-ink`/`--overlay-halo`); PNG im Feld „Energie“ mit Skala in kJ/m³ bzw. MJ/m³ und Titel „e“.
+
+### Schwerkraft (Task_32, per Delegation)
+
+Kein neues CSS, nur vorhandene Komponenten. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.**
+
+- **Szenen-Tab, Abschnitt „Strömung“** (nur mit eingeschalteter Strömung, unter „Strömendes Fluid“): Design-Dropdown „Schwerkraft“ (Erde 9,81 / Mond 1,62 / Mars 3,71 m/s² / 0 g (aus) / Eigener Wert – passt kein Betrag, steht „Eigener Wert“), `NumberInput` „Betrag“ in m/s² (≥ 0), `.segmented` Art Gleichförmig | Radial, dann `UnitInput` „Richtung“ (Winkel, 0° = nach unten, gegen den Uhrzeigersinn) bzw. `UnitInput` Zentrum x und y (Länge; beim Umschalten Gebietsmitte), Hilfetext.
+- **Im Feld** (nur mit Strömung und ausdrücklich gesetztem `gravity`, Betrag > 0): gleichförmig ein Pfeil 36 px oben links im Gebiet (34 px vom Eck) in Richtung von g; radial ein Kreis (r 4 px) am Zentrum mit vier Pfeilen von 30 auf 12 px nach innen. Achromatisch wie alle Feld-Overlays (`.ol-halo` + `.ol-ink` + `.ol-fan-head`).
+
+### Behälter (Task_31, per Delegation)
+
+Eine CSS-Zeile `.ed-overlay .ol-inner` in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css`; sonst nur vorhandene Komponenten. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.**
+
+- **Inspector, Tab Objekt, Abschnitt „Behälter“** (zwischen „Thermisch“ und „Werkzeuge“, nicht bei Ventilatoren): `.segmented` Vollkörper | Behälter; darunter `UnitInput` Wanddicke (Länge), beim Rechteck `.segmented` Oben Geschlossen | Offen, Design-Dropdown Füllung (Keine + Szenenmaterialien), bei Füllung `NumberInput` Füllstand in % und `UnitInput` T₀ Füllung, bei geschlossenem, nicht vollem Behälter Dropdown Leerraum (Hintergrund + Materialien), Knopf „Auflösen“ (`.btn--sm` in `.ed-outlet`), Hilfetext zu Füllstand im Formkoordinatensystem, ruhenden Füllungen und Strahlung. Zu dicke Wand: Eingabe wird nicht übernommen, Hinweis `.help--error` mit `role="alert"`. „Behälter“ ergänzt Wasser aus der Bibliothek, falls es fehlt (ein Undo-Schritt). Rolle „Ventilator“ ist bei Behältern deaktiviert.
+- **Im Feld:** Außenkontur wie jede Form (`.ol-halo` + `.ol-ink`); die Füllung zusätzlich gestrichelt (`.ol-inner`, 1 px, Strich 4/3, Deckkraft 0,8, achromatisch). Die Materialebene zeichnet Wand, Leerraum und Füllung als Teile.
+- **Szenen-Tab „Strömung“:** Dropdown „Strömendes Fluid“, sobald die Szene mehr als ein Fluid enthält (Standard = Hintergrund bzw. erstes Fluid).
+- **Nicht umgesetzt (Umfang gekürzt):** eigenes Werkzeug „Behälter“ in der Werkzeugleiste, Griffe für Wanddicke und Füllstand im Feld, Wanddicke je Seite im Inspector (nur Datei/API).
+
+### Ausströmrichtung (Task_30, per Delegation)
+
+CSS-Block „Ausströmrichtung“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css`; nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
+
+- **Pfeile im Feld** (immer sichtbar, auch bei laufender Simulation und im CPU-Modus): achromatisch wie alle Feld-Overlays (`.ol-halo` + `.ol-ink` als Schaft, Spitze `.ol-fan-head` = Dreieck 6 × 7 px in `--overlay-ink` mit Halo). Länge fest **14 px**, Abstand **28 px** entlang der Austrittskante, 1…7 Pfeile (`round(Kantenlänge_px / 28)`), unabhängig von Geschwindigkeit und Zoom. Ausblasen: Pfeile beginnen an der Kante und zeigen nach außen; Ansaugen (negative Geschwindigkeit): Spitze an der Kante, Richtung in den Körper. Ohne Kante (Ellipse, Winkel): Strahlen quer zur Blasrichtung, Pfeil am Austrittspunkt aus der Form.
+- **Modus „Im Feld wählen“:** Knopf im Inspector (gedrückt = `.btn.is-active` mit `--bg-selected`), Cursor Fadenkreuz; Überfahren hebt die nächste Kante als `.ol-outlet` (3 px, Halo 6 px) hervor, bei Ellipsen und gekrümmten Kanten ein Vorschaupfeil (18 px) am Randpunkt; Trefferzone wie die Griffe (Maus 6, Stift 8, Touch 22 px), Klick im Inneren wählt die nächste Kante. Ein Klick setzt die Fläche und beendet den Modus, ein Klick außerhalb oder Esc bricht ab. Schnellweg: **Alt-Klick** auf eine Kante des ausgewählten Ventilators (Doppelklick ist belegt). Gesperrte Formen bleiben wählbar (die Richtung ändert weder Größe, Lage noch Drehung).
+- **Inspector** (unter der Geschwindigkeit, Zeile `.ed-outlet`): Dropdown „Austritt“ – Standard (lokal +x), Rechteck: Rechte/Obere/Linke/Untere Kante (lokal), Polygon/Pfad: Kante 1…n (nur gerade Kanten), dazu „Winkel“; bei „Winkel“ ein `UnitInput` „Richtung“ in **Feldrichtung** (0° = rechts, gegen den Uhrzeigersinn; gespeichert relativ zur Form). Knöpfe „Im Feld wählen“ und „Umkehren“ (`btn--sm`). Hilfetext: ganze Fläche, Alt-Klick.
+- **Nicht umgesetzt:** Pfeile an Einlass/Auslass der Gebietsränder (optional laut Task; offen).
 
 ### Konvektion (Task_14, per Delegation)
 
 Ergänzt als Ansicht „Konvektion“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (Beschreibung). **Kein neues CSS, keine neue Komponente.** **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
 
 - **Szenen-Tab „Strömung“:** `.segmented` Aus | An (An deaktiviert ohne Fluid, mit Hilfetext); je Seite Design-Dropdown Haftwand / Gleitwand / Einlass / Auslass, Einlass mit `UnitInput` Geschwindigkeit (Einheiten m/s, cm/s, km/h).
-- **Rolle „Ventilator“:** vierter Knopf im Rollen-`.segmented`; `UnitInput` Geschwindigkeit, Hilfetext zur Blasrichtung (lokale +x-Achse = Drehung der Form).
+- **Rolle „Ventilator“:** vierter Knopf im Rollen-`.segmented`; `UnitInput` Geschwindigkeit, Hilfetext zur Blasrichtung (seit Task_30: Austritt wählbar, siehe „Ausströmrichtung“).
 - **Kennzahlen** im Messbereich unter der Energiebilanz (`.ed-balance`): Regime-Badge (ok/warn/error = laminar / unteraufgelöst / turbulent; immer Form + Text), Ra, Re, Pr, Nu je Wärmestromsensor, Boussinesq-Warnung als `badge--warn`.
 - **„Stationär lösen“** mit Strömung deaktiviert, Begründung als Tooltip.
 

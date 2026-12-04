@@ -20,6 +20,8 @@ interface Entry {
   /** Periode (periodisch) bzw. 0 (einmalig) */
   period: number;
   start: number;
+  /** Zeit des Auslösens, in dem die Aufgabe angelegt wurde (Folgeaufgabe), sonst null */
+  born: number | null;
 }
 
 /** Toleranz beim Erreichen einer Ereigniszeit (GPU-Uhren in f32-Paaren). */
@@ -31,6 +33,10 @@ export class SimScheduler {
   private ids = 0;
   private seqs = 0;
   private holding: number | null = null;
+  /** gefeuerte einmalige Aufgaben mit Auslösezeit (für `rewind`) */
+  private fired: Entry[] = [];
+  /** Zeit des gerade feuernden Auslösens (Herkunft neu angelegter Aufgaben) */
+  private firing: number | null = null;
   /** Testhaken/Protokoll: jedes Auslösen */
   onFire: ((ev: ScheduledEvent) => void) | null = null;
   /** Fehler einer Aufgabe (die Simulation läuft weiter) */
@@ -87,6 +93,7 @@ export class SimScheduler {
   /** Alle Aufgaben entfernen. */
   clear(): void {
     this.entries = [];
+    this.fired = [];
     this.holding = null;
     this.changed();
   }
@@ -104,13 +111,19 @@ export class SimScheduler {
       if (!e || e.next > time + eps(time)) break;
       const ev: ScheduledEvent = { id: e.id, time: e.next };
       if (e.period > 0) e.next = e.start + Math.round((e.next - e.start) / e.period + 1) * e.period;
-      else this.entries = this.entries.filter((x) => x !== e);
+      else {
+        this.entries = this.entries.filter((x) => x !== e);
+        this.fired.push(e);
+      }
       this.onFire?.(ev);
       let r: unknown;
+      this.firing = ev.time;
       try {
         r = e.cb(ev.time);
       } catch (err) {
         this.onError?.(err, ev);
+      } finally {
+        this.firing = null;
       }
       if (r && typeof (r as Promise<unknown>).then === "function") {
         this.holding = ev.time;
@@ -142,14 +155,28 @@ export class SimScheduler {
     this.changed();
   }
 
+  /**
+   * Verlauf zurückgespult auf die Zeit `time` (Task_26): nach `time` gefeuerte einmalige Aufgaben feuern
+   * erneut, periodische setzen nach `time` neu auf, von später feuernden Aufgaben angelegte Folgeaufgaben
+   * werden entfernt (sie entstehen beim Weiterrechnen neu). Variablen im Skript spult das nicht zurück.
+   */
+  rewind(time: number): void {
+    const later = (t: number | null) => t !== null && t > time + eps(time);
+    this.entries = this.entries.filter((e) => !later(e.born));
+    const back = this.fired.filter((e) => later(e.next) && !later(e.born));
+    this.fired = this.fired.filter((e) => !later(e.next));
+    this.entries.push(...back);
+    this.reset(time);
+  }
+
   private release(): void {
     this.holding = null;
     this.advance(this.now);
   }
 
-  private add(e: Omit<Entry, "id" | "seq">): number {
+  private add(e: Omit<Entry, "id" | "seq" | "born">): number {
     const id = ++this.ids;
-    this.entries.push({ ...e, id, seq: ++this.seqs });
+    this.entries.push({ ...e, id, seq: ++this.seqs, born: this.firing });
     this.changed();
     return id;
   }

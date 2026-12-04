@@ -57,7 +57,7 @@ await heat.call("scene.load", {"scene":{"name":"Leer","domain":{"width":0.1,"hei
 
 ### `scene.update`
 
-Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow, radiation, sun (null schaltet aus). Werte in SI wie im Szenenformat.
+Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow, radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.
 
 - Bearbeitung: ja
 - Rückgabe: true
@@ -70,9 +70,29 @@ await heat.call("scene.load", {"scene":{"name":"Leer","domain":{"width":0.1,"hei
 await heat.call("scene.update", {"changes":{"grid":{"nx":128,"ny":64}}});
 ```
 
+### `scene.setGravity`
+
+Setzt die Schwerkraft für den Auftrieb (Task_32): gleichförmig mit Winkel (0 = nach −y, gegen den Uhrzeigersinn) oder radial zum Zentrum (x, y) mit konstantem Betrag. Betrag aus magnitude, sonst aus preset (earth 9,80665, moon 1,62, mars 3,71, zero 0 m/s²), sonst bleibt der bisherige. Gibt die neue Schwerkraft zurück.
+
+- Bearbeitung: ja
+- Rückgabe: Gravity
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `kind` | `uniform` \\| `radial` | nein | Art (Standard uniform) |
+| `preset` | `earth` \\| `moon` \\| `mars` \\| `zero` | nein | Voreinstellung des Betrags |
+| `magnitude` | Zahl | nein | Betrag \|g\| in m/s² (0 = aus) |
+| `angle` | Zahl \| Text mit Einheit | nein | Richtung (uniform), Standard 0 [rad oder Text mit Einheit] |
+| `x` | Zahl \| Text mit Einheit | nein | Zentrum x (radial, nötig) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Zentrum y (radial, nötig) [m oder Text mit Einheit] |
+
+```js
+await heat.call("scene.setGravity", {"preset":"moon","angle":"30 deg"});
+```
+
 ### `scene.setBoundary`
 
-Setzt die Randbedingung einer Seite: adiabatic, dirichlet (T), neumann (qIn, positiv = Heizen) oder robin (h, Tinf).
+Setzt die Randbedingung einer Seite: adiabatic, dirichlet (T, optional profile), neumann (qIn, positiv = Heizen) oder robin (h, Tinf).
 
 - Bearbeitung: ja
 - Rückgabe: true
@@ -82,12 +102,29 @@ Setzt die Randbedingung einer Seite: adiabatic, dirichlet (T), neumann (qIn, pos
 | `side` | `west` \\| `east` \\| `south` \\| `north` | ja | Seite |
 | `type` | `adiabatic` \\| `dirichlet` \\| `neumann` \\| `robin` | ja | Randtyp |
 | `T` | Zahl \| Text mit Einheit | nein | Wandtemperatur (dirichlet) [K oder Text mit Einheit] |
+| `profile` | JSON | nein | Randprofil (dirichlet, Task_36): Liste [s, T] in SI (s in m entlang der Seite – West/Ost ab unten, Süd/Nord ab links –, T in K), s streng steigend; linear dazwischen, ersetzt T |
 | `qIn` | Zahl \| Text mit Einheit | nein | eintretender Wärmestrom (neumann) [W/m² oder Text mit Einheit] |
 | `h` | Zahl \| Text mit Einheit | nein | Wärmeübergangskoeffizient (robin) [W/(m²·K) oder Text mit Einheit] |
 | `Tinf` | Zahl \| Text mit Einheit | nein | Umgebungstemperatur (robin) [K oder Text mit Einheit] |
 
 ```js
 await heat.call("scene.setBoundary", {"side":"west","type":"dirichlet","T":"80 °C"});
+```
+
+### `scene.setDepthLoss`
+
+Wärmeverlust in die Tiefe (Task_36): Vorder- und Rückseite des Schnitts geben mit h je Seite an Tinf ab (Quelle −2h(T − Tinf)/Tiefe in jeder freien Zelle). h = 0 schaltet aus; fehlt Tinf, bleibt der bisherige Wert bzw. die Umgebungstemperatur. Gilt für Bi = h·Tiefe/(2k) ≪ 1. Gibt die Einstellung oder null zurück.
+
+- Bearbeitung: ja
+- Rückgabe: DepthLoss | null
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `h` | Zahl \| Text mit Einheit | ja | Wärmeübergang je Seite [W/(m²·K) oder Text mit Einheit] |
+| `Tinf` | Zahl \| Text mit Einheit | nein | Umgebungstemperatur [K oder Text mit Einheit] |
+
+```js
+await heat.call("scene.setDepthLoss", {"h":10,"Tinf":"20 °C"});
 ```
 
 ### `scene.apply`
@@ -105,28 +142,112 @@ Führt ein Kommando des Dokumentmodells unverändert aus (addShape, updateShape,
 await heat.call("scene.apply", {"command":{"type":"updateShape","id":"rect-1","changes":{"name":"Block A"}}});
 ```
 
-## Formen
+### `shade.add`
 
-### `shape.add`
-
-Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, oder Polygon aus Weltpunkten (Lage in der Mitte der Hülle). Ohne Material gilt das der zuletzt gezeichneten Form.
+Setzt einen Verschatter (Task_41), der nur das direkte Sonnenlicht abschwächt (nicht Leitung, Strömung, Flächenstrahlung): kind cloud (Ellipse, Vorlage τ = 0,3, zieht mit 1 % der Gebietsbreite je s nach +x), tree (Ellipse als Krone, τ = 0,4, ruhend) oder custom (Rechteck, undurchsichtig). Bewegung vx, vy mit Wiedereintritt am Gebietsrand; darf außerhalb des Gebiets liegen.
 
 - Bearbeitung: ja
 - Rückgabe: { id }
 
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
-| `kind` | `rect` \\| `ellipse` \\| `polygon` | ja | Formtyp |
+| `kind` | `cloud` \\| `tree` \\| `custom` | ja | Art |
+| `x` | Zahl \| Text mit Einheit | nein | Mitte x (Standard der Vorlage) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mitte y (Standard der Vorlage) [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe [m oder Text mit Einheit] |
+| `transmittance` | Zahl | nein | Durchlässigkeit τ für Sonnenlicht |
+| `vx` | Zahl \| Text mit Einheit | nein | Geschwindigkeit in x [m/s oder Text mit Einheit] |
+| `vy` | Zahl \| Text mit Einheit | nein | Geschwindigkeit in y [m/s oder Text mit Einheit] |
+| `name` | Text | nein | Anzeigename (Standard: die ID) |
+| `id` | Text | nein | eigene ID (Standard: V1, V2, …) |
+
+```js
+await heat.call("shade.add", {"kind":"cloud","y":"90 mm","vx":"0.5 m/s"});
+```
+
+### `shade.update`
+
+Ändert einen Verschatter (Task_41); velocity = null hält ihn an.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Verschatters |
+| `name` | Text | nein | Anzeigename |
+| `kind` | `cloud` \\| `tree` \\| `custom` | nein | Art |
+| `x` | Zahl \| Text mit Einheit | nein | Mitte x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mitte y [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe [m oder Text mit Einheit] |
+| `transmittance` | Zahl | nein | Durchlässigkeit τ |
+| `vx` | Zahl \| Text mit Einheit | nein | Geschwindigkeit in x [m/s oder Text mit Einheit] |
+| `vy` | Zahl \| Text mit Einheit | nein | Geschwindigkeit in y [m/s oder Text mit Einheit] |
+| `velocity` | JSON | nein | null: ruhend |
+
+```js
+await heat.call("shade.update", {"id":"V1","transmittance":0.5});
+```
+
+### `shade.remove`
+
+Löscht einen Verschatter (Task_41).
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Verschatters |
+
+```js
+await heat.call("shade.remove", {"id":"V1"});
+```
+
+### `scene.transformAll`
+
+Alles verschieben/skalieren (Task_42) in einem Schritt: p' = origin + scale·(p − origin) + (dx, dy) für Formen (Lage, Größe, Wanddicke, Heliostat-Ziel), Sensoren, Feldobjekte, Partikel (Lage; Durchmesser bleibt), Partikelquellen, Verschatter und die Mitte radialer Schwerkraft. Gebiet, Gitter, Stoffwerte, Leistungen und Drehwinkel bleiben.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `scale` | Zahl | nein | Maßstab (> 0, Standard 1) |
+| `dx` | Zahl \| Text mit Einheit | nein | Verschiebung in x [m oder Text mit Einheit] |
+| `dy` | Zahl \| Text mit Einheit | nein | Verschiebung in y [m oder Text mit Einheit] |
+| `origin` | JSON | nein | Bezugspunkt { x, y } der Skalierung (Standard: Gebietsmitte) |
+
+```js
+await heat.call("scene.transformAll", {"scale":0.5,"dx":"10 mm"});
+```
+
+## Formen
+
+### `shape.add`
+
+Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen; Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `kind` | `rect` \\| `ellipse` \\| `polygon` \\| `path` | ja | Formtyp |
 | `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x (Rechteck, Ellipse; Standard Gebietsmitte) [m oder Text mit Einheit] |
 | `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
 | `width` | Zahl \| Text mit Einheit | nein | Breite (Rechteck, Ellipse) [m oder Text mit Einheit] |
 | `height` | Zahl \| Text mit Einheit | nein | Höhe (Rechteck, Ellipse) [m oder Text mit Einheit] |
 | `points` | Liste von Liste von Zahl \| Text mit Einheit | nein | Eckpunkte des Polygons in Weltkoordinaten (≥ 3, ohne Selbstüberschneidung) |
+| `contours` | Liste von Liste von Liste von Zahl \| Text mit Einheit | nein | Pfadform: Konturen aus Knoten in Weltkoordinaten; Griffe (ix, iy, ox, oy) relativ zum Knoten, Kante i → i+1 ist die kubische Bézierkurve p_i, p_i + out_i, p_i+1 + in_i+1, p_i+1. Füllregel gerade-ungerade (innere Konturen = Löcher), keine Überschneidungen |
 | `rotation` | Zahl \| Text mit Einheit | nein | Drehung gegen den Uhrzeigersinn [rad oder Text mit Einheit] |
 | `material` | Text | nein | Schlüssel eines Szenenmaterials |
 | `name` | Text | nein | Anzeigename (Standard: die ID) |
-| `role` | JSON | nein | Rolle: { kind: none } \| { kind: heater, power (W/m), thermostat? } \| { kind: fixed, temperature (K) } \| { kind: fan, speed (m/s) } |
+| `role` | JSON | nein | Rolle: { kind: none } \| { kind: heater, power (W/m), thermostat?, thermistor?: { alpha (1/K), reference (K) }, schedule?: { points: [[t (s), Faktor auf power]], periodic? } } \| { kind: fixed, temperature (K), schedule?: { points: [[t (s), T (K)]], periodic? } } \| { kind: fan, speed (m/s), outlet? }; Thermistor: P = power·max(0, 1 + alpha·(T − reference)) je Zelle; Zeitprofil linear, periodisch mit Periode = letzter Zeitpunkt; outlet = { edge: Kantenindex } (Rechteck 0 rechts, 1 oben, 2 links, 3 unten; Polygon/Pfad gerade Kanten) oder { angle: Blasrichtung relativ zur Form (rad) }; ohne outlet bläst der Ventilator entlang lokal +x |
 | `initialTemperature` | Zahl \| Text mit Einheit | nein | eigene Anfangstemperatur [K oder Text mit Einheit] |
+| `container` | JSON | nein | Behälter: { wallThickness (m oder Text, Rechteck auch { left, right, bottom, top }), open? (nur Rechteck, Oberseite offen), fill?: { material, level? (0…1, Standard 1, im Formkoordinatensystem), role? (none\|heater\|fixed), initialTemperature? }, emptyMaterial? (Leerraum, Standard Hintergrund; nicht bei open) } |
 | `id` | Text | nein | eigene ID (Standard: Typ-N) |
 
 ```js
@@ -145,7 +266,7 @@ await heat.call("shape.add", {"kind":"rect","x":"120 mm","y":"50 mm","width":"30
 | `id` | Text | ja | ID der Form |
 | `name` | Text | nein | Anzeigename |
 | `material` | Text | nein | Schlüssel eines Szenenmaterials |
-| `role` | JSON | nein | Rolle (siehe shape.add) |
+| `role` | JSON | nein | Rolle (siehe shape.add; Ventilator mit outlet = Austrittsfläche) |
 | `initialTemperature` | Zahl \| Text mit Einheit | nein | eigene Anfangstemperatur [K oder Text mit Einheit] |
 | `clearInitialTemperature` | true/false | nein | true: eigene Anfangstemperatur entfernen (es gilt die der Szene) |
 
@@ -166,9 +287,113 @@ Verschiebt bzw. dreht eine Form: neue Lage des Mittelpunkts und/oder Drehung.
 | `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x [m oder Text mit Einheit] |
 | `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
 | `rotation` | Zahl \| Text mit Einheit | nein | Drehung [rad oder Text mit Einheit] |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
 
 ```js
 await heat.call("shape.move", {"id":"rect-1","x":"60 mm","rotation":"30°"});
+```
+
+### `shape.rotate`
+
+Dreht eine Form um einen Punkt (Task_27; ohne Punkt um ihre eigene Lage). Positive Winkel drehen gegen den Uhrzeigersinn.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+| `angle` | Zahl \| Text mit Einheit | ja | Drehwinkel [rad oder Text mit Einheit] |
+| `x` | Zahl \| Text mit Einheit | nein | Drehpunkt x (Standard: Lage der Form) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Drehpunkt y (Standard: Lage der Form) [m oder Text mit Einheit] |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
+
+```js
+await heat.call("shape.rotate", {"id":"rect-1","angle":"90°"});
+```
+
+### `shape.flip`
+
+Spiegelt eine Form an einer Achse durch ihre Lage (Task_27): „h“ links ↔ rechts, „v“ oben ↔ unten.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+| `axis` | `h` \\| `v` | ja | Spiegelachse |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
+
+```js
+await heat.call("shape.flip", {"id":"rect-1","axis":"h"});
+```
+
+### `shape.lock`
+
+Sperrt oder entsperrt Größe, Lage und Drehung einer Form (Task_27; nicht genannte Sperren bleiben). Gesperrte Formen weisen Änderungen ab, außer mit force.
+
+- Bearbeitung: ja
+- Rückgabe: { locked }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+| `size` | true/false | nein | Größe (Skalieren, Knoten, Spiegeln, boolesche Kommandos) |
+| `position` | true/false | nein | Lage (Verschieben, Drehen um fremden Punkt) |
+| `rotation` | true/false | nein | Drehung |
+
+```js
+await heat.call("shape.lock", {"id":"rect-1","size":true});
+```
+
+### `shape.setContainer`
+
+Macht eine Form zum Behälter (Wand, Hohlraum, Füllung mit Füllstand) oder ändert bzw. entfernt ihn (remove: true). Ventilatoren können keine Behälter sein. Füllungen ruhen bei Strömung, außer ihr Material ist flow.fluid (scene.update).
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+| `container` | JSON | nein | Behälter: { wallThickness (m oder Text, Rechteck auch { left, right, bottom, top }), open? (nur Rechteck, Oberseite offen), fill?: { material, level? (0…1, Standard 1, im Formkoordinatensystem), role? (none\|heater\|fixed), initialTemperature? }, emptyMaterial? (Leerraum, Standard Hintergrund; nicht bei open) } |
+| `remove` | true/false | nein | true: Behälter entfernen (Vollkörper) |
+
+```js
+await heat.call("shape.setContainer", {"id":"rect-1","container":{"wallThickness":"2 mm","fill":{"material":"air","level":0.6}}});
+```
+
+### `shape.setSolar`
+
+Sonnenfunktionen einer Form (Task_40): heliostat = Zielpunkt { x, y } (die spiegelnde Fläche wird optisch nachgeführt, sodass die Sonne den Punkt trifft; Material braucht solarSpecular), photovoltaic = Wirkungsgrad η (0…1, Anteil des absorbierten Sonnenlichts als elektrische Leistung). null entfernt das jeweilige Feld.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+| `heliostat` | JSON | nein | { x, y } (m oder Text mit Einheit) oder null |
+| `photovoltaic` | JSON | nein | Wirkungsgrad 0…1 oder null |
+
+```js
+await heat.call("shape.setSolar", {"id":"rect-1","heliostat":{"x":"0.8 m","y":"0.7 m"}});
+```
+
+### `shape.dissolveContainer`
+
+Löst einen Behälter in eigene Formen auf (Wand behält die ID, dazu Leerraum und Füllung); ein Schritt der Historie. Bei einer Form ohne Behälter ändert sich nichts.
+
+- Bearbeitung: ja
+- Rückgabe: { ids } der entstandenen Formen (Zeichenreihenfolge)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Behälters |
+
+```js
+await heat.call("shape.dissolveContainer", {"id":"rect-1"});
 ```
 
 ### `shape.delete`
@@ -202,6 +427,69 @@ await heat.call("shape.delete", {"id":"rect-1"});
 await heat.call("shape.reorder", {"id":"rect-1","index":0});
 ```
 
+### `shape.union`
+
+Vereinigt Formen zu einer Pfadform (geometrische Vereinigung, Splines bleiben erhalten). Material, Rolle, Name und Platz in der Zeichenreihenfolge kommen vom obersten Körper. Mit einer ID: Form in eine Pfadform umwandeln.
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `ids` | Liste von Text | ja | IDs der Formen |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
+
+```js
+await heat.call("shape.union", {"ids":["rect-1"]});
+```
+
+### `shape.subtract`
+
+Zieht von der untersten der Formen alle anderen ab (Ergebnis als Pfadform mit deren Eigenschaften, die abgezogenen Körper verschwinden). Mit einer ID: in eine Pfadform umwandeln.
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `ids` | Liste von Text | ja | IDs der Formen |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
+
+```js
+await heat.call("shape.subtract", {"ids":["rect-1"]});
+```
+
+### `shape.intersect`
+
+Schnittmenge der Formen als Pfadform (Eigenschaften vom obersten Körper); leeres Ergebnis wird abgelehnt. Mit einer ID: in eine Pfadform umwandeln.
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `ids` | Liste von Text | ja | IDs der Formen |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
+
+```js
+await heat.call("shape.intersect", {"ids":["rect-1"]});
+```
+
+### `shape.split`
+
+Trennt eine mehrteilige Pfadform in je einen Körper pro Außenkontur (mit ihren Löchern). Eine einteilige Form bleibt unverändert.
+
+- Bearbeitung: ja
+- Rückgabe: { ids }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+
+```js
+await heat.call("shape.split", {"id":"rect-1"});
+```
+
 ## Materialien
 
 ### `material.list`
@@ -209,7 +497,7 @@ await heat.call("shape.reorder", {"id":"rect-1","index":0});
 Durchsucht die Materialbibliothek (Name DE/EN, ID); Stoffwerte in SI mit Quelle in docs/materials.md.
 
 - Bearbeitung: nein
-- Rückgabe: Liste { id, name, phase, k, rho, cp, emissivity }
+- Rückgabe: Liste { id, name, phase, k, rho, cp, emissivity, color, texture }
 
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
@@ -217,6 +505,35 @@ Durchsucht die Materialbibliothek (Name DE/EN, ID); Stoffwerte in SI mit Quelle 
 
 ```js
 await heat.call("material.list", {"query":"kupfer"});
+```
+
+### `material.scene`
+
+Materialien der Szene mit aufgelöster Darstellung (Farbe #RRGGBB, Textur; Quelle own = eigene Werte, library = Bibliothek, auto = automatische Farbe).
+
+- Bearbeitung: nein
+- Rückgabe: Liste { key, name, phase, color, texture, source }
+
+```js
+await heat.call("material.scene", {});
+```
+
+### `material.setAppearance`
+
+Darstellung eines Szenenmaterials (reine Anzeige, Physik unverändert): Farbe #RRGGBB und/oder Textur (none, plain, brushed, hatch, grain, brick, stipple, fiber, glass, dots); reset = true entfernt beide (zurück zu Bibliothek bzw. automatischer Farbe). Ein Undo-Schritt.
+
+- Bearbeitung: ja
+- Rückgabe: aufgelöste Darstellung { color, texture, source }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `key` | Text | ja | Schlüssel des Szenenmaterials |
+| `color` | Text | nein | Farbe #RRGGBB |
+| `texture` | `none` \\| `plain` \\| `brushed` \\| `hatch` \\| `grain` \\| `brick` \\| `stipple` \\| `fiber` \\| `glass` \\| `dots` | nein | Textur |
+| `reset` | true/false | nein | true = Farbe und Textur entfernen |
+
+```js
+await heat.call("material.setAppearance", {"key":"copper","color":"#C87533","texture":"brushed"});
 ```
 
 ### `material.assign`
@@ -238,7 +555,7 @@ await heat.call("material.assign", {"target":"rect-1","library":"aluminium"});
 
 ### `material.set`
 
-Legt ein Szenenmaterial an oder ersetzt es (k, rho, cp, phase; optional mu, beta, emissivity, solarAbsorptance, solarTransmittance – SI). material = null löscht ein unbenutztes Material.
+Legt ein Szenenmaterial an oder ersetzt es (k, rho, cp, phase; optional mu, beta, emissivity, solarAbsorptance, solarTransmittance, solarSpecular – spiegelnder Anteil der Sonnenreflexion – SI). material = null löscht ein unbenutztes Material.
 
 - Bearbeitung: ja
 - Rückgabe: true
@@ -314,6 +631,485 @@ Löscht einen Sensor.
 await heat.call("sensor.delete", {"id":"T1"});
 ```
 
+## Beschriftungen
+
+### `label.add`
+
+Setzt ein Textfeld bei (x, y) oder – mit shape – eine Beschriftung, die dem Körper folgt; Platzhalter {name}, {T} (Mitteltemperatur), {P} (Leistung).
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `text` | Text | ja | Text bzw. Vorlage der Beschriftung |
+| `shape` | Text | nein | ID des Körpers (Beschriftung statt Textfeld) |
+| `x` | Zahl \| Text mit Einheit | nein | Lage x (Textfeld; Standard Gebietsmitte) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Lage y (Textfeld; Standard Gebietsmitte) [m oder Text mit Einheit] |
+| `size` | Zahl \| Text mit Einheit | nein | Texthöhe (Standard 1/25 der kürzeren Gebietsseite) [m oder Text mit Einheit] |
+| `align` | `start` \\| `middle` \\| `end` | nein | Ausrichtung am Punkt (Textfeld; Standard start) |
+| `dx` | Zahl \| Text mit Einheit | nein | Versatz zur Form x (Beschriftung) [m oder Text mit Einheit] |
+| `dy` | Zahl \| Text mit Einheit | nein | Versatz zur Form y (Beschriftung) [m oder Text mit Einheit] |
+| `id` | Text | nein | eigene ID (Standard: N1, N2 …) |
+
+```js
+await heat.call("label.add", {"text":"Heizung: {T}","shape":"rect-1"});
+```
+
+### `label.update`
+
+Ändert Text, Lage, Größe, Ausrichtung oder Versatz eines Textfelds bzw. einer Beschriftung.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Textfelds bzw. der Beschriftung |
+| `text` | Text | nein | Text bzw. Vorlage |
+| `shape` | Text | nein | anderer Körper (Beschriftung) |
+| `x` | Zahl \| Text mit Einheit | nein | Lage x (Textfeld) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Lage y (Textfeld) [m oder Text mit Einheit] |
+| `size` | Zahl \| Text mit Einheit | nein | Texthöhe [m oder Text mit Einheit] |
+| `align` | `start` \\| `middle` \\| `end` | nein | Ausrichtung |
+| `dx` | Zahl \| Text mit Einheit | nein | Versatz zur Form x (Beschriftung) [m oder Text mit Einheit] |
+| `dy` | Zahl \| Text mit Einheit | nein | Versatz zur Form y (Beschriftung) [m oder Text mit Einheit] |
+
+```js
+await heat.call("label.update", {"id":"N1","text":"Probe 2","size":"6 mm"});
+```
+
+### `label.delete`
+
+Löscht ein Textfeld oder eine Beschriftung.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID |
+
+```js
+await heat.call("label.delete", {"id":"N1"});
+```
+
+### `label.list`
+
+Listet Textfelder und Beschriftungen (Felder wie im Szenenformat, Längen in m).
+
+- Bearbeitung: nein
+- Rückgabe: Liste der Textfelder und Beschriftungen
+
+```js
+await heat.call("label.list", {});
+```
+
+## Bilder und Feldgraphen
+
+### `image.add`
+
+Setzt ein Bild: mitgelieferte Clipart („clipart:sun“, cloud, house, tree, person, flame, snowflake, cup) oder ein eigenes Bild als Daten-URL (PNG, JPEG, SVG; nur in der Datei, nicht im Teilen-Link). background = über das ganze Gebiet hinter dem Feld.
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `src` | Text | ja | clipart:<Name> oder data:image/…;base64,… |
+| `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x (Standard Gebietsmitte) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y (Standard Gebietsmitte) [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite (Standard ¼ der kürzeren Gebietsseite) [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe (Standard = Breite) [m oder Text mit Einheit] |
+| `opacity` | Zahl | nein | Deckkraft 0…1 (Standard 1) |
+| `layer` | `front` \\| `back` | nein | vor oder hinter dem Feld |
+| `background` | true/false | nein | über das ganze Gebiet hinter dem Feld |
+| `id` | Text | nein | eigene ID (Standard: N1, N2 …) |
+
+```js
+await heat.call("image.add", {"src":"clipart:house","x":"150 mm","y":"50 mm","width":"30 mm"});
+```
+
+### `image.graph`
+
+Setzt einen Graphen der Sensorwerte ins Feld (Standard: alle Sensoren, 40 % × 20 % des Gebiets, mittig). Nicht im PNG- und Videoexport.
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe [m oder Text mit Einheit] |
+| `sensors` | Liste von Text | nein | IDs der Sensoren |
+| `id` | Text | nein | eigene ID |
+
+```js
+await heat.call("image.graph", {"sensors":["T1"]});
+```
+
+### `image.update`
+
+Ändert Quelle, Lage, Größe, Deckkraft oder Ebene eines Bilds bzw. Lage, Größe, Sensoren eines Feldgraphen.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Bilds bzw. Feldgraphen |
+| `src` | Text | nein | neue Bildquelle (Bild) |
+| `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe [m oder Text mit Einheit] |
+| `opacity` | Zahl | nein | Deckkraft (Bild) |
+| `layer` | `front` \\| `back` | nein | Ebene (Bild) |
+| `sensors` | Liste von Text | nein | Sensoren (Feldgraph) |
+
+```js
+await heat.call("image.update", {"id":"N2","opacity":0.5});
+```
+
+### `image.delete`
+
+Löscht ein Bild oder einen Feldgraphen.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID |
+
+```js
+await heat.call("image.delete", {"id":"N2"});
+```
+
+### `image.list`
+
+Listet Bilder und Feldgraphen; eigene Bilder mit gekürzter Quelle („data:image/png;base64,…“).
+
+- Bearbeitung: nein
+- Rückgabe: Liste der Bilder und Feldgraphen
+
+```js
+await heat.call("image.list", {});
+```
+
+## Partikel
+
+### `particle.add`
+
+Setzt ein Partikel (Kugel mit Durchmesser und Dichte) mit Anfangsgeschwindigkeit. Es bewegt sich unter Schwerkraft, Auftrieb und Widerstand im Fluid der Szene und stößt an Körper (Stoßzahl je Material) und andere Partikel. Mit `motion` folgt es einer vorgegebenen Bahn (linear: vx, vy; rotation: cx, cy, omega in rad/s) und kann Sensoren tragen (`sensor.attach`).
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `x` | Zahl \| Text mit Einheit | ja | Mittelpunkt x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | ja | Mittelpunkt y [m oder Text mit Einheit] |
+| `diameter` | Zahl \| Text mit Einheit | nein | Durchmesser (Standard 2 mm) [m oder Text mit Einheit] |
+| `density` | Zahl \| Text mit Einheit | nein | Dichte (Standard 1000 kg/m³) [kg/m³ oder Text mit Einheit] |
+| `vx` | Zahl \| Text mit Einheit | nein | Anfangsgeschwindigkeit x [m/s oder Text mit Einheit] |
+| `vy` | Zahl \| Text mit Einheit | nein | Anfangsgeschwindigkeit y [m/s oder Text mit Einheit] |
+| `restitution` | Zahl | nein | Stoßzahl (Standard 0,8) |
+| `motion` | JSON | nein | vorgegebene Bewegung wie im Szenenformat |
+| `temperature` | Zahl \| Text mit Einheit | nein | Temperatur (Task_39; fehlt: ohne Wärmeaustausch) [K oder Text mit Einheit] |
+| `specificHeat` | Zahl | nein | spez. Wärmekapazität in J/(kg·K) (Standard 800) |
+| `conductivity` | Zahl | nein | Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese) |
+| `name` | Text | nein | Anzeigename (Standard: die ID) |
+| `id` | Text | nein | eigene ID (Standard: P1, P2, …) |
+
+```js
+await heat.call("particle.add", {"x":"50 mm","y":"90 mm","diameter":"3 mm","density":7800});
+```
+
+### `particle.update`
+
+Ändert Felder eines Partikels; `motion: null` entfernt die vorgegebene Bewegung.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Partikels |
+| `name` | Text | nein | Anzeigename |
+| `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
+| `diameter` | Zahl \| Text mit Einheit | nein | Durchmesser [m oder Text mit Einheit] |
+| `density` | Zahl \| Text mit Einheit | nein | Dichte [kg/m³ oder Text mit Einheit] |
+| `vx` | Zahl \| Text mit Einheit | nein | Anfangsgeschwindigkeit x [m/s oder Text mit Einheit] |
+| `vy` | Zahl \| Text mit Einheit | nein | Anfangsgeschwindigkeit y [m/s oder Text mit Einheit] |
+| `restitution` | Zahl | nein | Stoßzahl |
+| `motion` | JSON | nein | vorgegebene Bewegung oder null |
+| `temperature` | Zahl \| Text mit Einheit | nein | Temperatur (Task_39; fehlt: ohne Wärmeaustausch) [K oder Text mit Einheit] |
+| `specificHeat` | Zahl | nein | spez. Wärmekapazität in J/(kg·K) (Standard 800) |
+| `conductivity` | Zahl | nein | Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese) |
+
+```js
+await heat.call("particle.update", {"id":"P1","vx":"0.2 m/s"});
+```
+
+### `particle.delete`
+
+Löscht ein Partikel.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Partikels |
+
+```js
+await heat.call("particle.delete", {"id":"P1"});
+```
+
+### `feeder.add`
+
+Setzt eine Partikelquelle: Strecke der Breite width um (x, y), Ausströmrichtung angle (0 = +x, −90° = nach unten), rate Partikel je s mit speed; höchstens max Partikel (Standard 500, gesamt 5000).
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `x` | Zahl \| Text mit Einheit | ja | Mittelpunkt x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | ja | Mittelpunkt y [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite (Standard ⅕ der kürzeren Gebietsseite) [m oder Text mit Einheit] |
+| `angle` | Zahl \| Text mit Einheit | nein | Richtung (Standard −90° = nach unten) [rad oder Text mit Einheit] |
+| `rate` | Zahl | nein | Partikel je Sekunde (Standard 10) |
+| `speed` | Zahl \| Text mit Einheit | nein | Austrittsgeschwindigkeit (Standard 0) [m/s oder Text mit Einheit] |
+| `diameter` | Zahl \| Text mit Einheit | nein | Durchmesser (Standard 2 mm) [m oder Text mit Einheit] |
+| `density` | Zahl \| Text mit Einheit | nein | Dichte (Standard 1000 kg/m³) [kg/m³ oder Text mit Einheit] |
+| `restitution` | Zahl | nein | Stoßzahl (Standard 0,8) |
+| `max` | Ganzzahl | nein | Höchstzahl |
+| `temperature` | Zahl \| Text mit Einheit | nein | Temperatur der Partikel (Task_39; fehlt: ohne Wärmeaustausch) [K oder Text mit Einheit] |
+| `specificHeat` | Zahl | nein | spez. Wärmekapazität in J/(kg·K) (Standard 800) |
+| `conductivity` | Zahl | nein | Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese) |
+| `name` | Text | nein | Anzeigename (Standard: die ID) |
+| `id` | Text | nein | eigene ID (Standard: F1, F2, …) |
+
+```js
+await heat.call("feeder.add", {"x":"50 mm","y":"95 mm","rate":20});
+```
+
+### `feeder.update`
+
+Ändert Felder einer Partikelquelle.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Quelle |
+| `name` | Text | nein | Anzeigename |
+| `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite [m oder Text mit Einheit] |
+| `angle` | Zahl \| Text mit Einheit | nein | Richtung [rad oder Text mit Einheit] |
+| `rate` | Zahl | nein | Partikel je Sekunde |
+| `speed` | Zahl \| Text mit Einheit | nein | Austrittsgeschwindigkeit [m/s oder Text mit Einheit] |
+| `diameter` | Zahl \| Text mit Einheit | nein | Durchmesser [m oder Text mit Einheit] |
+| `density` | Zahl \| Text mit Einheit | nein | Dichte [kg/m³ oder Text mit Einheit] |
+| `restitution` | Zahl | nein | Stoßzahl |
+| `max` | Ganzzahl | nein | Höchstzahl |
+| `temperature` | Zahl \| Text mit Einheit | nein | Temperatur (Task_39; fehlt: ohne Wärmeaustausch) [K oder Text mit Einheit] |
+| `specificHeat` | Zahl | nein | spez. Wärmekapazität in J/(kg·K) (Standard 800) |
+| `conductivity` | Zahl | nein | Wärmeleitfähigkeit in W/(m·K) (fehlt: keine Thermophorese) |
+
+```js
+await heat.call("feeder.update", {"id":"F1","rate":5});
+```
+
+### `feeder.delete`
+
+Löscht eine Partikelquelle (ihre Partikel entfallen).
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Quelle |
+
+```js
+await heat.call("feeder.delete", {"id":"F1"});
+```
+
+### `particle.setCollisions`
+
+Schaltet die Stöße der Partikel untereinander ein oder aus (Standard: ein).
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `on` | true/false | ja | true = Stöße untereinander |
+
+```js
+await heat.call("particle.setCollisions", {"on":false});
+```
+
+### `particle.setCoupling`
+
+Schaltet die Rückwirkung der Partikel ein oder aus (Task_39, Standard: aus): Wärmeaustausch und Stoßwärme gehen ins Temperaturfeld, der Widerstand als Kraft in die Strömung (Schicht = Partikeldurchmesser). Die Partikeltemperatur folgt dem Feld auch ohne Rückwirkung.
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `on` | true/false | ja | true = Rückwirkung ein |
+
+```js
+await heat.call("particle.setCoupling", {"on":true});
+```
+
+### `sensor.attach`
+
+Hängt ein Thermometer oder Anemometer an ein Partikel (misst dann an dessen Ort) oder löst es (particle weglassen).
+
+- Bearbeitung: ja
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Sensors |
+| `particle` | Text | nein | ID des Partikels; fehlt: lösen |
+
+```js
+await heat.call("sensor.attach", {"id":"T1","particle":"P1"});
+```
+
+## Abfragen
+
+### `particles.read`
+
+Aktueller Zustand aller Partikel (auch der aus Quellen): Ort (m), Geschwindigkeit (m/s), Durchmesser (m), vorgegebene Bewegung, Temperatur (K, falls gesetzt; Task_39); mit der simulierten Zeit und dem Energiestand der Kopplung (J/m: innere Energie, abgegebene Wärme, Stoßwärme, offen).
+
+- Bearbeitung: nein
+- Rückgabe: { time, particles: [{ id, x, y, vx, vy, diameter, driven, temperature? }], energy? }
+
+```js
+await heat.call("particles.read", {});
+```
+
+### `sim.status`
+
+Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate. `warnings` listet Einschränkungen des Ergebnisses: „convectionOff“ = Leitungs-Zeitraffer bei eingeschalteter Strömung, Konvektion wird nicht gerechnet (für Konvektion `sim.setTimeMode` „transient“).
+
+- Bearbeitung: nein
+- Rückgabe: Statusobjekt (SI) mit `warnings: string[]`
+
+```js
+await heat.call("sim.status", {});
+```
+
+### `sensors.read`
+
+Letzte Messwerte aller Sensoren (K, W/m bzw. m/s) mit der simulierten Zeit der Auswertung. Wärmestromsensoren messen die Summe aus Leitung, Enthalpiestrom der Strömung ρc_p·u·(T − T_ref) und Strahlung; `parts` nennt die Anteile (W/m).
+
+- Bearbeitung: nein
+- Rückgabe: Liste { id, name, kind, value, unit, time, parts? { conduction, advection, radiation } }
+
+```js
+await heat.call("sensors.read", {});
+```
+
+### `sensors.log`
+
+Verlauf der Sensorwerte: json (SI) oder csv (Anzeigeeinheiten, wie der CSV-Export).
+
+- Bearbeitung: nein
+- Rückgabe: json: { time: [...], series: { id: [...] } } (Wärmestromsensoren zusätzlich `<id>.conduction`, `<id>.advection`, `<id>.radiation`); csv: Text
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `format` | `json` \\| `csv` | nein | Format (Standard json) |
+
+```js
+await heat.call("sensors.log", {"format":"json"});
+```
+
+### `balance.get`
+
+Energiebilanz seit dem letzten Reset bzw. der letzten Szenenänderung (J je Meter Tiefe) und Genauigkeitsampel.
+
+- Bearbeitung: nein
+- Rückgabe: { stored, supplied, imbalance, relError, …, accuracy: { level, checks } }
+
+```js
+await heat.call("balance.get", {});
+```
+
+### `metrics.get`
+
+Kennzahlen der gekoppelten Strömung (Pr, Ra, Re, Gr, Regime, Grenzschicht in Zellen, Boussinesq-Warnung; Nu je Wärmestrom-Sensor). null ohne gekoppelte Strömung.
+
+- Bearbeitung: nein
+- Rückgabe: { regime, nu } oder null
+
+```js
+await heat.call("metrics.get", {});
+```
+
+### `report.create`
+
+Bericht der aktuellen Momentaufnahme (Szene, Körper, Materialien mit Quellen, Sensoren mit Mittel/Extremwerten, Energiebilanz, Genauigkeitsampel, Annahmen, Anhang mit Szene und CSV). Für KI-Clients: format markdown (Text in text) oder json (Modell); pdf/html/markdown liefern die Datei als Base64.
+
+- Bearbeitung: nein
+- Rückgabe: json: Berichtsmodell; sonst { fileName, mimeType, data (Base64), bytes, text? (markdown: bericht.md) }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `format` | `pdf` \\| `html` \\| `markdown` \\| `json` | ja | pdf, html, markdown (ZIP mit Bildern) oder json |
+| `language` | `de` \\| `en` | nein | Sprache (Standard: die der App) |
+| `template` | `short` \\| `full` | nein | Vorlage: short = Kurzbericht, full = vollständig (Standard) |
+| `sections` | Liste von `head` \\| `scene` \\| `bodies` \\| `materials` \\| `figures` \\| `sensors` \\| `accuracy` \\| `assumptions` \\| `notes` \\| `appendix` | nein | Abschnitte (statt der Vorlage): head, scene, bodies, materials, figures, sensors, accuracy, assumptions, notes, appendix |
+| `title` | Text | nein | Titel (Standard: Simulationsbericht) |
+| `author` | Text | nein | Autor |
+| `notes` | Text | nein | Notizen/Fazit (reiner Text) |
+| `paper` | `A4` \\| `Letter` | nein | Papierformat (Standard A4) |
+| `download` | true/false | nein | zusätzlich in der App herunterladen (Download-Ordner); nicht für json |
+
+```js
+await heat.call("report.create", {"format":"json","template":"short"});
+```
+
+### `view.image`
+
+Bild (PNG) des aktuellen Temperaturfelds mit der eingestellten Farbskala; ein Pixel je Zelle, bei großen Gittern verkleinert. Dazu Farbskala und Temperaturbereich (K).
+
+- Bearbeitung: nein
+- Rückgabe: { mimeType, data (Base64), width, height, colormap, range }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `maxSize` | Ganzzahl | nein | längste Bildseite in px (Standard 512) |
+
+```js
+await heat.call("view.image", {"maxSize":256});
+```
+
+### `commands.list`
+
+Katalog aller Kommandos mit Beschreibung und Parameterschema (JSON-Schema).
+
+- Bearbeitung: nein
+- Rückgabe: Liste { name, group, summary, params, returns, edit }
+
+```js
+await heat.call("commands.list", {});
+```
+
 ## Bearbeiten
 
 ### `edit.undo`
@@ -382,6 +1178,24 @@ Setzt Feld und Zeit auf t = 0 (Anfangstemperaturen der Szene). Geplante Aufgaben
 
 ```js
 await heat.call("sim.reset", {});
+```
+
+### `sim.heatBrush`
+
+Wärmetropfer (wie Werkzeug „Wärme“): heizt (power > 0) bzw. kühlt (power < 0) eine Kreisfläche, solange er gesetzt ist und die Simulation läuft; eigener Bilanzposten, nicht in der Historie. Ohne x/y: aus.
+
+- Bearbeitung: nein
+- Rückgabe: { x, y, radius, power } oder null (aus)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
+| `radius` | Zahl \| Text mit Einheit | nein | Radius (Standard 5 % der kürzeren Gebietsseite) [m oder Text mit Einheit] |
+| `power` | Zahl \| Text mit Einheit | nein | Leistung je Meter Tiefe, negativ = kühlen (Standard 200 W/m) [W/m oder Text mit Einheit] |
+
+```js
+await heat.call("sim.heatBrush", {"x":"50 mm","y":"30 mm","radius":"5 mm","power":100});
 ```
 
 ### `sim.setMode`
@@ -455,89 +1269,94 @@ Startet die Simulation und hält sie nach der angegebenen simulierten Dauer gena
 await heat.call("sim.runFor", {"duration":0});
 ```
 
-## Abfragen
+### `history.list`
 
-### `sim.status`
-
-Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate.
+Verlauf (Task_26): gespeicherte Zustände im Ringpuffer mit simulierter Zeit, gewählter Eintrag (`cursor`, null = Gegenwart), Spanne und Speicher. `supported: false` mit `reason` (off, budget, unavailable), wenn der Verlauf aus ist.
 
 - Bearbeitung: nein
-- Rückgabe: Statusobjekt (SI)
+- Rückgabe: { supported, reason?, entries: [{ id, time, stepCount, jump? }], cursor, span, usedBytes, budgetBytes }
 
 ```js
-await heat.call("sim.status", {});
+await heat.call("history.list", {});
 ```
 
-### `sensors.read`
+### `history.seek`
 
-Letzte Messwerte aller Sensoren (K, W/m bzw. m/s) mit der simulierten Zeit der Auswertung.
-
-- Bearbeitung: nein
-- Rückgabe: Liste { id, name, kind, value, unit, time }
-
-```js
-await heat.call("sensors.read", {});
-```
-
-### `sensors.log`
-
-Verlauf der Sensorwerte: json (SI) oder csv (Anzeigeeinheiten, wie der CSV-Export).
+Spult im Pausenzustand auf einen gespeicherten Zustand (`entry`) oder den nächstgelegenen zu einer Zeit (`time`, rastet ein). Danach liefern sim.status, sensors.read, balance.get und view.image diesen Zeitpunkt; sim.start rechnet von dort weiter und verwirft die spätere Zukunft.
 
 - Bearbeitung: nein
-- Rückgabe: json: { time: [...], series: { id: [...] } }; csv: Text
+- Rückgabe: { id, time, stepCount, jump? }
 
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
-| `format` | `json` \\| `csv` | nein | Format (Standard json) |
+| `time` | Zahl \| Text mit Einheit | nein | Zielzeit (rastet ein) [s oder Text mit Einheit] |
+| `entry` | Ganzzahl | nein | Eintrag (id aus history.list) |
 
 ```js
-await heat.call("sensors.log", {"format":"json"});
+await heat.call("history.seek", {"time":0});
 ```
 
-### `balance.get`
+### `history.step`
 
-Energiebilanz seit dem letzten Reset bzw. der letzten Szenenänderung (J je Meter Tiefe) und Genauigkeitsampel.
-
-- Bearbeitung: nein
-- Rückgabe: { stored, supplied, imbalance, relError, …, accuracy: { level, checks } }
-
-```js
-await heat.call("balance.get", {});
-```
-
-### `metrics.get`
-
-Kennzahlen der gekoppelten Strömung (Pr, Ra, Re, Gr, Regime, Grenzschicht in Zellen, Boussinesq-Warnung; Nu je Wärmestrom-Sensor). null ohne gekoppelte Strömung.
+Im Pausenzustand einen Eintrag zurück (-1) oder vor (1); `big` springt zehn Einträge (begrenzt auf Anfang/Ende).
 
 - Bearbeitung: nein
-- Rückgabe: { regime, nu } oder null
-
-```js
-await heat.call("metrics.get", {});
-```
-
-### `view.image`
-
-Bild (PNG) des aktuellen Temperaturfelds mit der eingestellten Farbskala; ein Pixel je Zelle, bei großen Gittern verkleinert. Dazu Farbskala und Temperaturbereich (K).
-
-- Bearbeitung: nein
-- Rückgabe: { mimeType, data (Base64), width, height, colormap, range }
+- Rückgabe: { id, time, stepCount, jump? }
 
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
-| `maxSize` | Ganzzahl | nein | längste Bildseite in px (Standard 512) |
+| `direction` | Ganzzahl | ja | -1 zurück, 1 vor |
+| `big` | true/false | nein | großer Sprung (zehn Einträge) |
 
 ```js
-await heat.call("view.image", {"maxSize":256});
+await heat.call("history.step", {"direction":-1});
 ```
 
-### `commands.list`
+### `view.setMaterials`
 
-Katalog aller Kommandos mit Beschreibung und Parameterschema (JSON-Schema).
+Materialdarstellung auf dem Feld ein- oder ausschalten (Saum in Materialfarbe + Muster; Browser-Einstellung, nicht in der Szene).
 
 - Bearbeitung: nein
-- Rückgabe: Liste { name, group, summary, params, returns, edit }
+- Rückgabe: { visible }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `visible` | true/false | ja | true = anzeigen (Standard der App) |
 
 ```js
-await heat.call("commands.list", {});
+await heat.call("view.setMaterials", {"visible":true});
+```
+
+### `view.get`
+
+Ansicht der App (Task_42): dargestelltes Feld, Farbskala, Bereich ("auto" oder { min, max } in K), Isothermen und Abstand, Wärmestrompfeile, Overlays (Schalter über dem Feld) und Temperatureinheit. Browser-Einstellung, nicht in der Szene.
+
+- Bearbeitung: nein
+- Rückgabe: { field, colormap, range, isotherms, isoStep, arrows, arrowMode, overlays, unit }
+
+```js
+await heat.call("view.get", {});
+```
+
+### `view.set`
+
+Ansicht ändern (Task_42, wie die Ansichtsbefehle von Skripten): nur die genannten Teile. range = "auto" oder { min, max } (Temperaturen, auch als Text mit Einheit); overlays = { Name: true|false } für materials, tracers, streamlines, fluxLines, velocityArrows, rulers, grid, viewFactors, sunRays; unit = Temperatureinheit der Anzeige (°C, K, °F). Liefert die neue Ansicht.
+
+- Bearbeitung: nein
+- Rückgabe: wie view.get
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `field` | `temperature` \\| `speed` \\| `vorticity` \\| `material` \\| `energy` | nein | dargestelltes Feld |
+| `colormap` | `inferno` \\| `viridis` \\| `cividis` \\| `waermebild` \\| `graustufen` | nein | Farbskala |
+| `range` | JSON | nein | "auto" oder { min, max } |
+| `isotherms` | true/false | nein | Isothermen zeigen |
+| `isoStep` | JSON | nein | "auto" oder 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50 |
+| `arrows` | true/false | nein | Wärmestrompfeile zeigen |
+| `arrowMode` | `linear` \\| `log` | nein | Pfeillänge |
+| `overlays` | JSON | nein | Schalter über dem Feld |
+| `unit` | `°C` \\| `K` \\| `°F` | nein | Temperatureinheit der Anzeige |
+
+```js
+await heat.call("view.set", {"colormap":"graustufen","range":{"min":"20 °C","max":"80 °C"},"overlays":{"grid":true}});
 ```

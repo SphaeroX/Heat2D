@@ -1,10 +1,26 @@
 // Geometrische Editier-Operationen auf Formen (Welt in m, y nach oben; lokale Koordinaten u, v vor der
 // Drehung). Reine Funktionen ohne DOM; Änderungen am Dokument laufen trotzdem über Kommandos.
 
-import { localToWorld, type Point } from "../../core/scene/geometry";
+import { localBox as geometryBox, localToWorld, type Point } from "../../core/scene/geometry";
+import { containsPoint, worldToLocal } from "../../core/scene/hit";
+
+export { containsPoint, worldToLocal };
+
+import { mapPath } from "../../core/scene/path";
 import type { Geometry, SceneDocument, Shape, Transform } from "../../core/scene/types";
 
 export type ShapeKind = Geometry["kind"];
+/** Aktionen auf Formen aus dem Inspector (Task_23). */
+export type ShapeAction =
+  | "toPath"
+  | "editNodes"
+  | "autoSmooth"
+  | "split"
+  | "union"
+  | "subtract"
+  | "intersect"
+  | "deleteNode"
+  | "toggleSegment";
 export type Handle = "tl" | "t" | "tr" | "r" | "br" | "b" | "bl" | "l";
 export const HANDLES: readonly Handle[] = ["tl", "t", "tr", "r", "br", "b", "bl", "l"];
 
@@ -20,69 +36,13 @@ export interface LocalBox {
 export interface Placement {
   geometry: Geometry;
   transform: Transform;
-}
-
-export function worldToLocal(t: Transform, [x, y]: Point): [number, number] {
-  const c = Math.cos(t.rotation);
-  const s = Math.sin(t.rotation);
-  const dx = x - t.x;
-  const dy = y - t.y;
-  return [c * dx + s * dy, -s * dx + c * dy];
+  /** neue Rolle, falls die Operation sie mitändert (Spiegeln eines Ventilators, Task_30) */
+  role?: Shape["role"];
 }
 
 export function localBox(shape: Shape): LocalBox {
-  const g = shape.geometry;
-  if (g.kind === "polygon") {
-    let u0 = Number.POSITIVE_INFINITY;
-    let v0 = Number.POSITIVE_INFINITY;
-    let u1 = Number.NEGATIVE_INFINITY;
-    let v1 = Number.NEGATIVE_INFINITY;
-    for (const [u, v] of g.points) {
-      u0 = Math.min(u0, u);
-      v0 = Math.min(v0, v);
-      u1 = Math.max(u1, u);
-      v1 = Math.max(v1, v);
-    }
-    return { u0, v0, u1, v1 };
-  }
-  return { u0: -g.width / 2, v0: -g.height / 2, u1: g.width / 2, v1: g.height / 2 };
-}
-
-function distToSegment([px, py]: Point, [ax, ay]: Point, [bx, by]: Point): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const l2 = dx * dx + dy * dy;
-  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-/** Liegt der Weltpunkt in der Form (oder höchstens `tol` m außerhalb)? */
-export function containsPoint(shape: Shape, p: Point, tol = 0): boolean {
-  const [u, v] = worldToLocal(shape.transform, p);
-  const g = shape.geometry;
-  switch (g.kind) {
-    case "rect":
-      return Math.abs(u) <= g.width / 2 + tol && Math.abs(v) <= g.height / 2 + tol;
-    case "ellipse": {
-      const a = g.width / 2 + tol;
-      const b = g.height / 2 + tol;
-      return (u / a) ** 2 + (v / b) ** 2 <= 1;
-    }
-    case "polygon": {
-      const pts = g.points;
-      let inside = false;
-      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-        const [xi, yi] = pts[i] as Point;
-        const [xj, yj] = pts[j] as Point;
-        if (yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
-      }
-      if (inside || tol <= 0) return inside;
-      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-        if (distToSegment([u, v], pts[j] as Point, pts[i] as Point) <= tol) return true;
-      }
-      return false;
-    }
-  }
+  const b = geometryBox(shape.geometry);
+  return { u0: b.x0, v0: b.y0, u1: b.x1, v1: b.y1 };
 }
 
 /** ID der obersten Form unter dem Punkt (später gezeichnete liegen oben), sonst null. */
@@ -179,6 +139,12 @@ export function resizeShape(
   const au = mu === 1 ? box.u0 : mu === -1 ? box.u1 : (box.u0 + box.u1) / 2;
   const av = mv === 1 ? box.v0 : mv === -1 ? box.v1 : (box.v0 + box.v1) / 2;
   const g = shape.geometry;
+  if (g.kind === "path") {
+    return {
+      geometry: mapPath(g, (u, v) => [au + (u - au) * su, av + (v - av) * sv], su, sv),
+      transform: shape.transform,
+    };
+  }
   if (g.kind === "polygon") {
     return {
       geometry: {

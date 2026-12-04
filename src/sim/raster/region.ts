@@ -1,6 +1,7 @@
 // Änderungserkennung: welcher Zellbereich muss nach einer Dokumentänderung neu gerastert werden?
 // Eine Zelle hängt nur von Formen ab, deren (um eine Teilzelle erweitertes) Hüllrechteck sie berührt.
 
+import { expandScene } from "../../core/scene/container";
 import { type Bounds, shapeBounds } from "../../core/scene/geometry";
 import type { SceneDocument, Shape } from "../../core/scene/types";
 import type { CellRegion } from "./fields";
@@ -20,6 +21,8 @@ function rasterKey(s: Shape): string {
  */
 export function changedRegion(prev: SceneDocument | null, next: SceneDocument): CellRegion | "full" | null {
   if (!prev) return "full";
+  prev = expandScene(prev);
+  next = expandScene(next);
   if (
     !same(prev.grid, next.grid) ||
     !same(prev.domain, next.domain) ||

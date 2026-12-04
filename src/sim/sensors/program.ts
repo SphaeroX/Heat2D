@@ -9,12 +9,20 @@
 //   bilinear aus den Flächenflüssen des FV-Schemas (innere Flächen G·ΔT/ℓ, Randflächen A(Tb − T_P) + B).
 //   Im stationären Zustand ist der Flächenfluss einer 1D-Wand überall gleich → Linie misst ihn exakt.
 //   Stützstellen außerhalb des Gebiets zählen nicht.
+//   Seit Task_37 mit allen Übertragungsarten (Aufarbeitung docs/research/Task_37-waermestrom-alle-arten.md):
+//   Wert = Leitung + Enthalpiestrom + Strahlung, die Anteile stehen in `parts` (`sensorParts`).
+//   Enthalpiestrom: dieselbe Mittelpunktregel auf den advektiven Flächenflüssen ρc_p F (T_Fläche − T_ref)
+//   des Schemas (`advectiveFaceFlux`, MUSCL); Strahlung: Σ der Nettoaustausche ℓ_i F_ij (J_i − J_j) aller Paare
+//   von Flächenstücken, deren Verbindungsstrecke (Mittelpunkte) die Linie kreuzt – als Gewichte je Stück
+//   (`rad`), Wert = Σ w_i J_i. Ein geschlossener Linienzug misst damit exakt die Zellbilanz des Schemas.
 // - Bereichsmittel: Σ w_p T_p / Σ w_p mit dem Überlappungsanteil w_p jeder Zelle mit dem Rechteck.
 // - Anemometer (Task_15): u und v je bilinear auf ihrem MAC-Gitter (u an x-Flächen, v an y-Flächen),
 //   Betrag √(u² + v²) in m/s und Richtung atan2(v, u) (Zusatzwert `aux`); ohne Strömungsfeld 0.
 
 import type { SensorGeometry } from "../../core/scene/types";
+import type { RadiationModel } from "../radiation/model";
 import type { Coefficients } from "../ref/coefficients";
+import { advectiveFaceFlux } from "../ref/convection";
 import type { Grid } from "../ref/problem";
 
 /** Sensor-Geometrie ohne ID/Name (auch für Hilfsfühler wie „T unter dem Zeiger“). */
@@ -35,6 +43,73 @@ export interface SensorProgram {
   samples: Uint32Array;
   /** SENSOR_PARAMS Werte je Sensor, Zellkoordinaten (x/dx, y/dy) bzw. SI */
   params: Float64Array;
+  /**
+   * Strahlungsgewichte der Wärmestromsensoren (Task_37, nur mit Strahlungsmodell): Einträge von Sensor k in
+   * [start[k], start[k+1]), je Flächenstück `patch` das Gewicht `weight` in m (Anteil = Σ weight·J).
+   */
+  rad?: RadiationWeights;
+}
+
+export interface RadiationWeights {
+  start: Uint32Array;
+  patch: Uint32Array;
+  weight: Float64Array;
+}
+
+const radCache = new WeakMap<RadiationModel, Map<string, Map<number, number>>>();
+
+/**
+ * Gewichte w_i einer Linie A→B mit Normale n: für jedes Paar (i, j) mit Austausch e = ℓ_i F_ij, dessen
+ * Verbindungsstrecke der Mittelpunkte die Linie kreuzt, w_i += σ e, w_j −= σ e mit σ = sign((P_j − P_i)·n).
+ * Kreuzen heißt: Mittelpunkte auf verschiedenen Seiten der Linie und Linienenden auf verschiedenen Seiten der
+ * Verbindungsgeraden, jeweils mit der Regel „Kreuzprodukt > 0“ → geschlossene Linienzüge zählen jedes Paar
+ * genau einmal, auch durch eine Ecke.
+ */
+export function radiationLineWeights(
+  model: RadiationModel,
+  a: [number, number],
+  b: [number, number],
+  n: [number, number],
+): Map<number, number> {
+  const key = `${a}|${b}|${n}`;
+  let cache = radCache.get(model);
+  if (!cache) {
+    cache = new Map();
+    radCache.set(model, cache);
+  }
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const w = new Map<number, number>();
+  const { vf, patches } = model;
+  const mx = Float64Array.from(patches, (p) => 0.5 * (p.x0 + p.x1));
+  const my = Float64Array.from(patches, (p) => 0.5 * (p.y0 + p.y1));
+  const ex = b[0] - a[0];
+  const ey = b[1] - a[1];
+  const side = Uint8Array.from(patches, (_, i) =>
+    ex * ((my[i] as number) - a[1]) - ey * ((mx[i] as number) - a[0]) > 0 ? 1 : 0,
+  );
+  for (let i = 0; i < vf.n; i++) {
+    for (let k = (vf.rowPtr[i] as number) + 1; k < (vf.rowPtr[i + 1] as number); k++) {
+      const j = vf.col[k] as number;
+      if (j <= i || side[i] === side[j]) continue;
+      const e = vf.exchange[k] as number;
+      if (e === 0) continue;
+      const px = mx[i] as number;
+      const py = my[i] as number;
+      const dx = (mx[j] as number) - px;
+      const dy = (my[j] as number) - py;
+      // Enden der Linie auf verschiedenen Seiten der Verbindungsgeraden (gleiche Regel „> 0“ für jede Ecke →
+      // ein Paar durch eine Ecke eines Linienzugs zählt genau einmal)
+      const sa = dx * (a[1] - py) - dy * (a[0] - px) > 0;
+      const sb = dx * (b[1] - py) - dy * (b[0] - px) > 0;
+      if (sa === sb) continue;
+      const sg = dx * n[0] + dy * n[1] > 0 ? e : -e;
+      w.set(i, (w.get(i) ?? 0) + sg);
+      w.set(j, (w.get(j) ?? 0) - sg);
+    }
+  }
+  cache.set(key, w);
+  return w;
 }
 
 /** Stützstellen einer Linie der Länge L: zwei je kleinster Zellweite (mindestens 1). */
@@ -43,7 +118,11 @@ export function fluxSamples(length: number, grid: Grid): number {
   return Math.max(1, Math.min(MAX_FLUX_SAMPLES, m));
 }
 
-export function compileSensors(sensors: readonly SensorSpec[], grid: Grid): SensorProgram {
+export function compileSensors(
+  sensors: readonly SensorSpec[],
+  grid: Grid,
+  model?: RadiationModel | null,
+): SensorProgram {
   const n = sensors.length;
   const kinds = new Uint32Array(n);
   const samples = new Uint32Array(n);
@@ -82,7 +161,34 @@ export function compileSensors(sensors: readonly SensorSpec[], grid: Grid): Sens
         break;
     }
   });
-  return { grid, count: n, kinds, samples, params };
+  const prog: SensorProgram = { grid, count: n, kinds, samples, params };
+  if (model && model.nx === grid.nx && model.ny === grid.ny) {
+    const start = new Uint32Array(n + 1);
+    const patch: number[] = [];
+    const weight: number[] = [];
+    sensors.forEach((s, k) => {
+      if (s.kind === "heatFlux") {
+        // Enden in m wie oben, ohne Umweg über Zellkoordinaten (Ecken geschlossener Linienzüge bleiben exakt)
+        const nX = Math.cos(s.angle);
+        const nY = Math.sin(s.angle);
+        const h = s.length / 2;
+        const w = radiationLineWeights(
+          model,
+          [s.x + nY * h, s.y - nX * h],
+          [s.x - nY * h, s.y + nX * h],
+          [nX, nY],
+        );
+        for (const [i, v] of w) {
+          if (v === 0) continue;
+          patch.push(i);
+          weight.push(v);
+        }
+      }
+      start[k + 1] = patch.length;
+    });
+    prog.rad = { start, patch: Uint32Array.from(patch), weight: Float64Array.from(weight) };
+  }
+  return prog;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -131,6 +237,22 @@ export function fluxSampler(
     if (j === ny) return -qb("north", i, (ny - 1) * nx + i) / dx;
     return ((c.gy[(j - 1) * nx + i] as number) * (cellT(i, j - 1) - cellT(i, j))) / dx;
   };
+  const { xAt: qxAt, yAt: qyAt } = faceInterpolator(nx, ny, qxFace, qyFace);
+  return { qxAt, qyAt, cellT };
+}
+
+/**
+ * Bilineare Interpolation von Flächengrößen (x-Flächen i = 0…nx in Zeile j, y-Flächen j = 0…ny in Spalte i)
+ * an (fx, fy) in Zellkoordinaten – wie `qx_at`/`qy_at` der GPU.
+ */
+function faceInterpolator(
+  nx: number,
+  ny: number,
+  xFace: (i: number, j: number) => number,
+  yFace: (i: number, j: number) => number,
+): { xAt: (fx: number, fy: number) => number; yAt: (fx: number, fy: number) => number } {
+  const qxFace = xFace;
+  const qyFace = yFace;
   const lerp = (a: number, b: number, t: number) => a + t * (b - a);
   const qxAt = (fx: number, fy: number) => {
     const i0 = clamp(Math.floor(fx), 0, nx - 1);
@@ -158,11 +280,36 @@ export function fluxSampler(
       ty,
     );
   };
-  return { qxAt, qyAt, cellT };
+  return { xAt: qxAt, yAt: qyAt };
 }
 
-/** Sensorwerte mit Zusatzwert je Sensor (Anemometer: Richtung in rad, sonst NaN). */
-export type SensorValues = Float64Array & { aux?: Float64Array };
+/**
+ * Sensorwerte mit Zusatzwert je Sensor (Anemometer: Richtung in rad, sonst NaN) und – seit Task_37 – den
+ * Anteilen der Wärmestromsensoren (je Sensor 3 Werte: Leitung, Enthalpiestrom, Strahlung in W/m; sonst NaN).
+ */
+export type SensorValues = Float64Array & { aux?: Float64Array; parts?: Float64Array };
+
+/** Zusatzanteile der Wärmestromsensoren (Task_37). */
+export interface FluxExtras {
+  /**
+   * Enthalpiestrom: Volumenströme je MAC-Fläche (m²/s, `faceFluxes`), ρc_p des Fluids, Temperatur
+   * einströmenden Fluids und Bezugstemperatur T_ref (K).
+   */
+  advection?: { fu: ArrayLike<number>; fv: ArrayLike<number>; cf: number; tin: number; tRef: number };
+  /** Radiosität J je Flächenstück des Strahlungsmodells, mit dem das Programm übersetzt wurde (W/m²) */
+  radiosity?: ArrayLike<number>;
+}
+
+/** Anteile der Wärmestromsensoren je Sensor (NaN bei anderen Sensoren); undefined ohne Anteile. */
+export function sensorParts(
+  values: Float64Array,
+): { conduction: Float64Array; advection: Float64Array; radiation: Float64Array } | undefined {
+  const p = (values as SensorValues).parts;
+  if (!p) return undefined;
+  const n = p.length / 3;
+  const pick = (d: number) => Float64Array.from({ length: n }, (_, k) => p[3 * k + d] as number);
+  return { conduction: pick(0), advection: pick(1), radiation: pick(2) };
+}
 
 /** Richtungen der Anemometer (rad, gegen +x) eines Auswertungsergebnisses; undefined ohne Zusatzwerte. */
 export function sensorDirections(values: Float64Array): Float64Array | undefined {
@@ -216,12 +363,28 @@ export function evaluateSensorsCpu(
   c: Coefficients,
   T: ArrayLike<number>,
   vel?: { u: ArrayLike<number>; v: ArrayLike<number> },
+  extras?: FluxExtras,
 ): SensorValues {
-  const { nx, ny } = c.grid;
+  const { nx, ny, dx, dy } = c.grid;
   const out: SensorValues = new Float64Array(prog.count);
   const aux = new Float64Array(prog.count).fill(Number.NaN);
   out.aux = aux;
+  const parts = new Float64Array(3 * prog.count).fill(Number.NaN);
+  out.parts = parts;
   const { qxAt, qyAt, cellT } = fluxSampler(c, T);
+  const ad = extras?.advection;
+  let adv: { xAt: (fx: number, fy: number) => number; yAt: (fx: number, fy: number) => number } | null = null;
+  if (ad) {
+    const { hx, hy } = advectiveFaceFlux(nx, ny, T, ad.fu, ad.fv, ad.cf, ad.tin);
+    const shift = ad.cf * ad.tRef;
+    adv = faceInterpolator(
+      nx,
+      ny,
+      (i, j) => (hx(i, j) - shift * (ad.fu[j * (nx + 1) + i] as number)) / dy,
+      (i, j) => (hy(i, j) - shift * (ad.fv[j * nx + i] as number)) / dx,
+    );
+  }
+  const J = extras?.radiosity;
   for (let k = 0; k < prog.count; k++) {
     const o = k * SENSOR_PARAMS;
     const p = prog.params;
@@ -252,6 +415,7 @@ export function evaluateSensorsCpu(
           number,
         ];
         let sum = 0;
+        let sumA = 0;
         let inside = 0;
         for (let s = 0; s < m; s++) {
           const t = (s + 0.5) / m;
@@ -259,9 +423,24 @@ export function evaluateSensorsCpu(
           const fy = ay + t * (by - ay);
           if (fx < 0 || fx > nx || fy < 0 || fy > ny) continue;
           sum += qxAt(fx, fy) * nX + qyAt(fx, fy) * nY;
+          if (adv) sumA += adv.xAt(fx, fy) * nX + adv.yAt(fx, fy) * nY;
           inside++;
         }
-        out[k] = inside > 0 ? sum * ds : Number.NaN;
+        let rad = 0;
+        const rw = prog.rad;
+        if (rw && J)
+          for (let e = rw.start[k] as number; e < (rw.start[k + 1] as number); e++)
+            rad += (rw.weight[e] as number) * (J[rw.patch[e] as number] as number);
+        if (inside === 0) {
+          out[k] = Number.NaN;
+          break;
+        }
+        const cond = sum * ds;
+        const advP = sumA * ds;
+        parts[3 * k] = cond;
+        parts[3 * k + 1] = advP;
+        parts[3 * k + 2] = rad;
+        out[k] = adv || rad !== 0 ? cond + advP + rad : cond;
         break;
       }
       case SENSOR_KIND.areaMean: {

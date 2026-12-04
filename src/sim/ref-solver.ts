@@ -24,6 +24,16 @@ import {
   type TimeScheme,
 } from "./solver";
 
+/** Zustand des f64-Lösers für den Verlauf (Task_26) */
+export interface RefSolverState {
+  T: Float64Array;
+  time: number;
+  steps: number;
+  e0: number;
+  sup: SuppliedEnergy;
+  requested: { dt: number; scheme: TimeScheme } | null;
+}
+
 export class RefHeatSolver implements HeatSolver {
   readonly backend = "cpu" as const;
   readonly tRef: number;
@@ -36,6 +46,9 @@ export class RefHeatSolver implements HeatSolver {
   private _steps = 0;
   private e0 = 0;
   private sup: SuppliedEnergy = emptySupplied();
+  private brushP = 0;
+  private partP = 0;
+  private mechP = 0;
   private tol = DEFAULT_LINEAR_TOL;
 
   constructor(problem: ConductionProblem, opts: HeatSolverOptions = {}) {
@@ -80,19 +93,65 @@ export class RefHeatSolver implements HeatSolver {
     this._time = 0;
     this._steps = 0;
     this.sup = emptySupplied();
+    if (this.c.depth) this.sup.depth = 0;
     this.e0 = storedEnergy(this.c, this.T, this.tRef);
   }
 
   /**
    * Linearisierte Strahlungsquellen je Zelle (Task_16): Q = A (Tb − T) + B in W/m; null = keine. Gilt bis
-   * zum nächsten Aufruf bzw. `setProblem`. Implizite Schritte und „stationär lösen“ kennen den Term nicht.
+   * zum nächsten Aufruf bzw. `setProblem`. Implizite Schritte und „stationär lösen“ nehmen nur den Anteil `Aimp`
+   * (Thermistor, Task_35) in die Matrix, den Rest verzögert.
    */
-  setRadiationSources(rad: { A: Float64Array; Tb: Float64Array; B: Float64Array } | null): void {
+  setRadiationSources(
+    rad: { A: Float64Array; Tb: Float64Array; B: Float64Array; Aimp?: Float64Array } | null,
+  ): void {
     const n = this.T.length;
     if (rad && (rad.A.length !== n || rad.Tb.length !== n || rad.B.length !== n))
       throw new RangeError(`Strahlungsquellen: Länge ≠ ${n}`);
     if (rad) this.c.rad = rad;
     else delete this.c.rad;
+  }
+
+  /** Leistung des Wärmetropfers in den Zellquellen, W/m (Task_35): eigener Bilanzposten, 0 = keiner. */
+  setBrushPower(P: number): void {
+    this.brushP = P;
+  }
+
+  /** Feste Temperaturen einzelner Zellen neu setzen (Zeitprofil, Task_35); andere Zellen ignoriert. */
+  setFixedTemperatures(cells: ArrayLike<number>, values: ArrayLike<number>): void {
+    for (let k = 0; k < cells.length; k++) {
+      const p = cells[k] as number;
+      if (this.c.fixed[p] !== 1) continue;
+      this.c.fixedT[p] = values[k] as number;
+      this.T[p] = values[k] as number;
+    }
+  }
+
+  /**
+   * Leistungen der Partikel in den Zellquellen, W/m (Task_39): Wärmeaustausch und Stoßwärme als eigene
+   * Bilanzposten wie der Wärmetropfer.
+   */
+  setParticlePower(heat: number, mech: number): void {
+    this.partP = heat;
+    this.mechP = mech;
+  }
+
+  private bookBrush(dt: number): void {
+    if (this.brushP !== 0) {
+      const e = dt * this.brushP;
+      this.sup.brush = (this.sup.brush ?? 0) + e;
+      this.sup.radiation = (this.sup.radiation ?? 0) - e;
+    }
+    if (this.partP !== 0) {
+      const e = dt * this.partP;
+      this.sup.particles = (this.sup.particles ?? 0) + e;
+      this.sup.radiation = (this.sup.radiation ?? 0) - e;
+    }
+    if (this.mechP !== 0) {
+      const e = dt * this.mechP;
+      this.sup.mechanical = (this.sup.mechanical ?? 0) + e;
+      this.sup.radiation = (this.sup.radiation ?? 0) - e;
+    }
   }
 
   setProblem(problem: ConductionProblem): void {
@@ -144,7 +203,9 @@ export class RefHeatSolver implements HeatSolver {
         s.source += plan.dt * p.source;
         s.fixed += plan.dt * p.fixed;
         s.radiation = (s.radiation ?? 0) + plan.dt * p.radiation;
+        if (this.c.depth) s.depth = (s.depth ?? 0) + plan.dt * p.depth;
         s.total += plan.dt * p.total;
+        this.bookBrush(plan.dt);
         this._time += plan.dt;
         this._steps++;
       }
@@ -155,6 +216,7 @@ export class RefHeatSolver implements HeatSolver {
       this.T = r.T;
       for (const key of Object.keys(this.sup) as (keyof SuppliedEnergy)[])
         this.sup[key] = (this.sup[key] ?? 0) + (r.supplied[key] ?? 0);
+      this.bookBrush(plan.dt);
       this._time += plan.dt;
       this._steps++;
     }
@@ -204,6 +266,33 @@ export class RefHeatSolver implements HeatSolver {
       }
       throw e;
     }
+  }
+
+  /**
+   * Vollständiger Zustand für den Verlauf (Task_26): Feld, Zeit, Schritte, Bilanzstand und eingestellter
+   * Zeitschritt. Kopie, unabhängig vom weiteren Rechnen; gilt für dasselbe Problem.
+   */
+  captureState(): RefSolverState {
+    return {
+      T: Float64Array.from(this.T),
+      time: this._time,
+      steps: this._steps,
+      e0: this.e0,
+      sup: { ...this.sup },
+      requested: this.requested ? { ...this.requested } : null,
+    };
+  }
+
+  /** Zustand aus `captureState` einsetzen (bitgleiche Fortsetzung, auch in einer anderen Instanz). */
+  restoreState(s: RefSolverState): void {
+    if (s.T.length !== this.T.length)
+      throw new RangeError(`Feldlänge ${s.T.length}, erwartet ${this.T.length}`);
+    this.T = Float64Array.from(s.T);
+    this._time = s.time;
+    this._steps = s.steps;
+    this.e0 = s.e0;
+    this.sup = { ...s.sup };
+    if (s.requested) this.setTimeStep(s.requested.dt, s.requested.scheme);
   }
 
   async readTemperature(): Promise<Float64Array> {

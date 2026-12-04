@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { libraryMaterial } from "../../../../src/core/materials/library";
 import { applyCommand } from "../../../../src/core/scene/commands";
+import { dissolveContainer } from "../../../../src/core/scene/container";
 import exampleText from "../../../../src/core/scene/examples/kupferstab.json?raw";
+import { pathArea, pathFromEllipse, pathFromPolygon, pathFromRect } from "../../../../src/core/scene/path";
 import { parseScene } from "../../../../src/core/scene/serialize";
-import type { SceneDocument, Shape } from "../../../../src/core/scene/types";
+import type { PathNode, SceneDocument, Shape } from "../../../../src/core/scene/types";
 import { GpuHeatSolver } from "../../../../src/sim/gpu/heat-solver";
 import { assembleProblem } from "../../../../src/sim/raster/assemble";
 import { CpuRasterBackend, SceneCompiler, sceneGrid } from "../../../../src/sim/raster/compiler";
@@ -145,6 +147,74 @@ describe("GPU-Rasterung", () => {
     }
   });
 
+  it("Pfadformen (Task_23): Kreise, Ring mit Loch, Kurvenkörper, mehrteilig – GPU = f64-Referenz, Fläche flächentreu", async () => {
+    const r = rng(23);
+    const ring: Shape["geometry"] = {
+      kind: "path",
+      contours: [...pathFromEllipse(0.3, 0.3).contours, ...pathFromEllipse(0.14, 0.14).contours],
+    };
+    const blob: Shape["geometry"] = {
+      kind: "path",
+      contours: [
+        [
+          [-0.1, 0, 0, -0.06, 0, 0.06],
+          [0, 0.12, -0.08, 0, 0.05, 0],
+          [0.12, 0],
+          [0, -0.09, 0.07, 0, -0.04, 0.01],
+        ],
+      ],
+    };
+    const twoParts: Shape["geometry"] = {
+      kind: "path",
+      contours: [
+        pathFromRect(0.08, 0.06).contours[0] as PathNode[],
+        (pathFromEllipse(0.06, 0.1).contours[0] as PathNode[]).map(
+          (n) =>
+            (n.length === 6 ? [n[0] + 0.12, n[1], n[2], n[3], n[4], n[5]] : [n[0] + 0.12, n[1]]) as PathNode,
+        ),
+      ],
+    };
+    const geos = [
+      ring,
+      blob,
+      twoParts,
+      pathFromEllipse(0.2, 0.12),
+      pathFromPolygon([
+        [-0.1, -0.05],
+        [0.1, -0.08],
+        [0.02, 0],
+        [0.05, 0.12],
+      ]),
+    ];
+    const shapes = geos.map((g, t) =>
+      shape(
+        g,
+        { x: 0.15 + 0.7 * r(), y: 0.15 + 0.5 * r(), rotation: 6 * r() },
+        {
+          material: (["copper", "pvc", "steel", "air"] as const)[t % 4],
+          role:
+            t === 1
+              ? { kind: "heater", power: 10 }
+              : t === 3
+                ? { kind: "fixed", temperature: 320 }
+                : { kind: "none" },
+        },
+      ),
+    );
+    const doc = scene({ shapes, grid: { nx: 96, ny: 80 }, domain: { width: 1, height: 0.8 } });
+    const res = compare(await rasterGpu(doc), rasterizeScene(doc));
+    console.log(`GPU↔f64 Pfadformen: ${res.perField.map((v) => v.toFixed(3)).join(" ")}`);
+    expect(res.worst, JSON.stringify(res.perField)).toBeLessThan(1);
+    expect(res.heatIdMismatch).toBe(0);
+    // Kreisring allein: Fläche der Bézier-Kontur, flächentreu gerastert
+    const f = await rasterGpu(
+      scene({ shapes: [shape(ring, { x: 0.5, y: 0.5, rotation: 0.3 })], grid: { nx: 64, ny: 64 } }),
+    );
+    let A = 0;
+    for (let p = 0; p < 64 * 64; p++) A += (f.data[p * FIELD_COUNT + F.SOLID] as number) / (64 * 64);
+    expect(Math.abs(A / pathArea(ring as never) - 1)).toBeLessThan(5e-4);
+  });
+
   it("Flächentreue auf der GPU: Rechteck/Ellipse (≥ 10 Zellen, zufällige Lage) < 0,5 % der analytischen Fläche", async () => {
     const r = rng(8);
     for (let t = 0; t < 10; t++) {
@@ -160,6 +230,75 @@ describe("GPU-Rasterung", () => {
       for (let p = 0; p < 64 * 64; p++) A += (f.data[p * FIELD_COUNT + F.SOLID] as number) / (64 * 64);
       const exact = ell ? (Math.PI * w * h) / 4 : w * h;
       expect(Math.abs(A / exact - 1)).toBeLessThan(5e-3);
+    }
+  });
+
+  // Kanten nicht exakt auf Zellflächen: Polygonkanten auf einer Fläche sind ein Gleichstand, den f32 und f64
+  // verschieden auflösen (offene Flächenanteile, gilt für jedes Polygon, nicht nur Behälter; Task_31 Erkenntnisse).
+  it("Behälter (Task_31): GPU = f64-Referenz, GPU-Behälter bitgleich zu den aufgelösten Einzelformen, inkrementell = vollständig", async () => {
+    const water = { name: "Wasser", k: 0.6, rho: 998, cp: 4184, phase: "fluid" as const };
+    const doc = scene({
+      domain: { width: 0.12, height: 0.12 },
+      grid: { nx: 96, ny: 96 },
+      materials: { ...MAT, water },
+      shapes: [
+        shape(
+          { kind: "rect", width: 0.05, height: 0.035 },
+          { x: 0.035, y: 0.04, rotation: 0.3 },
+          {
+            id: "r",
+            role: { kind: "heater", power: 30 },
+            container: { wallThickness: 0.003, fill: { material: "water", level: 0.6 } },
+          },
+        ),
+        shape(
+          { kind: "ellipse", width: 0.05, height: 0.035 },
+          { x: 0.085, y: 0.04, rotation: 0.7 },
+          {
+            id: "e",
+            material: "steel",
+            container: {
+              wallThickness: 0.003,
+              fill: { material: "water", level: 0.4, role: { kind: "heater", power: 5 } },
+            },
+          },
+        ),
+        shape(
+          { kind: "rect", width: 0.06, height: 0.04 },
+          { x: 0.0603, y: 0.0903 },
+          {
+            id: "o",
+            material: "pvc",
+            container: { wallThickness: 0.004, open: true, fill: { material: "water", level: 0.5 } },
+          },
+        ),
+      ],
+    });
+    const g = await rasterGpu(doc);
+    const res = compare(g, rasterizeScene(doc));
+    expect(res.worst).toBeLessThan(1);
+    expect(res.heatIdMismatch).toBe(0);
+    let flat = doc;
+    for (const id of ["r", "e", "o"]) {
+      const cmd = dissolveContainer(flat, id);
+      if (!cmd) throw new Error("kein Behälter");
+      flat = applyCommand(flat, cmd).doc;
+    }
+    expect((await rasterGpu(flat)).data).toEqual(g.data);
+    // inkrementell: Füllstand und Wand ändern
+    const compiler = new SceneCompiler(gpu);
+    let d = doc;
+    await compiler.compile(d);
+    for (const c of [
+      { wallThickness: 0.003, fill: { material: "water", level: 0.9 } },
+      { wallThickness: 0.005 },
+    ]) {
+      d = applyCommand(d, { type: "updateShape", id: "r", changes: { container: c } }).doc;
+      await compiler.compile(d);
+      const grid = sceneGrid(d);
+      const full = allocateFields(grid);
+      await gpu.rasterize(compileShapes(d, compiler.heaterSlots), grid, fullRegion(grid), full);
+      expect(compiler.fields?.data).toEqual(full.data);
     }
   });
 

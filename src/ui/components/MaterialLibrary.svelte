@@ -3,6 +3,7 @@
 // Stoffwerte mit Quelle je Wert, Zuweisen an ein Teil bzw. den Hintergrund, eigene Materialien der Szene
 // anlegen/bearbeiten/löschen. Jede Änderung ist ein Kommando (onCommand); die Simulation läuft weiter.
 import { onMount } from "svelte";
+import { materialAppearance } from "../../core/materials/appearance";
 import {
   CATEGORIES,
   foldText,
@@ -114,6 +115,11 @@ const flat = $derived<Sel[]>([
 const libSel = $derived(sel.kind === "lib" ? libraryMaterial(sel.id) : undefined);
 const ownSel = $derived(sel.kind === "own" ? doc.materials[sel.key] : undefined);
 const editing = $derived(sel.kind === "new" || sel.kind === "own");
+/** Farbe des bearbeiteten eigenen Materials (Task_25); neue bekommen ihre Farbe beim Übernehmen */
+const draftColor = $derived.by(() => {
+  const cur = sel.kind === "own" ? doc.materials[sel.key] : undefined;
+  return sel.kind === "own" && cur ? materialAppearance(sel.key, cur, doc.materials).color : null;
+});
 const draftValid = $derived(
   !!draft &&
     draft.name.trim().length > 0 &&
@@ -270,6 +276,7 @@ function onKey(e: KeyboardEvent) {
           {#if own.length}
             <div class="lib-group">{t("library.cat.own")}</div>
             {#each own as [key, m] (key)}
+              {@const oc = materialAppearance(key, m, doc.materials).color}
               <div
                 class="list-item"
                 role="option"
@@ -280,7 +287,7 @@ function onKey(e: KeyboardEvent) {
                 ondblclick={assign}
                 onkeydown={() => {}}
               >
-                <span class="swatch own-swatch"></span><span>{m.name}</span>
+                <span class="swatch" style:background={oc} data-color={oc}></span><span>{m.name}</span>
                 <span class="meta">{formatNumber(m.k, locale, kDigits(m.k))}</span>
               </div>
             {/each}
@@ -290,7 +297,7 @@ function onKey(e: KeyboardEvent) {
 
         {#if editing && draft}
           <div class="lib-detail" data-testid="library-edit">
-            <h4><span class="swatch own-swatch"></span>{draft.name || t("library.newName")}</h4>
+            <h4><span class="swatch" class:own-swatch={!draftColor} style:background={draftColor}></span>{draft.name || t("library.newName")}</h4>
             <div class="field-row">
               <span class="label">{t("library.name")}</span>
               <div class="input-wrap">
@@ -330,6 +337,9 @@ function onKey(e: KeyboardEvent) {
               </div>
               <div class="field-row"><span class="label">τ<sub>s</sub></span>
                 <NumberInput value={draft.solarTransmittance} {locale} min={0} max={1} placeholder="0" label={t("library.solarTransmittance")} testid="own-tau" onCommit={(v) => draft && (draft.solarTransmittance = v)} onClear={() => draft && delete draft.solarTransmittance} />
+              </div>
+              <div class="field-row"><span class="label" title={t("library.solarSpecularLong")}>s<sub>s</sub></span>
+                <NumberInput value={draft.solarSpecular} {locale} min={0} max={1} placeholder="0" label={t("library.solarSpecular")} testid="own-specular" onCommit={(v) => draft && (draft.solarSpecular = v)} onClear={() => draft && delete draft.solarSpecular} />
               </div>
             {/if}
             <div class="field-row"><span class="label">{t("library.phase")}</span>

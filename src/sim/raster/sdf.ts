@@ -1,5 +1,5 @@
 // Vorzeichenbehaftete Abstandsfelder (negativ innen) mit äußerer Einheitsnormale, f64-Referenz.
-// Identische Formeln in raster.wgsl. Rechteck und Polygon exakt, Ellipse in erster Ordnung (exakt auf
+// Identische Formeln in raster.wgsl. Rechteck, Polygon und Pfad (auf der Zerlegung) exakt, Ellipse in erster Ordnung (exakt auf
 // dem Rand, Fehler O(d²·Krümmung) daneben) – Aufarbeitung Task_06, Abschnitt 2.
 
 import { KIND, S, SHAPE_STRIDE } from "./shapes";
@@ -100,6 +100,46 @@ function polygonSdf(u: number, v: number, vt: Float64Array, off: number, cnt: nu
   }
 }
 
+/** Pfad (Task_23): Kantenliste aus Punktpaaren (a = 2e, b = 2e + 1), sonst wie `polygonSdf`. */
+function pathSdf(u: number, v: number, vt: Float64Array, off: number, cnt: number, out: SdfOut): void {
+  let best = Number.POSITIVE_INFINITY;
+  let bx = 0;
+  let by = 0;
+  let s = 1;
+  for (let e = 0; e < cnt; e += 2) {
+    const xi = vt[2 * (off + e)] as number;
+    const yi = vt[2 * (off + e) + 1] as number;
+    const xj = vt[2 * (off + e + 1)] as number;
+    const yj = vt[2 * (off + e + 1) + 1] as number;
+    const ex = xj - xi;
+    const ey = yj - yi;
+    const wx = u - xi;
+    const wy = v - yi;
+    const t = Math.min(1, Math.max(0, (wx * ex + wy * ey) / (ex * ex + ey * ey)));
+    const px = wx - ex * t;
+    const py = wy - ey * t;
+    const dd = px * px + py * py;
+    if (dd < best) {
+      best = dd;
+      bx = px;
+      by = py;
+    }
+    const c1 = v >= yi;
+    const c2 = v < yj;
+    const c3 = ex * wy > ey * wx;
+    if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s;
+  }
+  const L = Math.sqrt(best);
+  out.d = s * L;
+  if (L > 0) {
+    out.nx = (s * bx) / L;
+    out.ny = (s * by) / L;
+  } else {
+    out.nx = 1;
+    out.ny = 0;
+  }
+}
+
 /** Abstand und äußere Normale der Form `idx` am Punkt (x, y) in Gebietskoordinaten. */
 export function shapeSdf(
   shapes: Float64Array,
@@ -121,7 +161,9 @@ export function shapeSdf(
   if (kind === KIND.rect) boxSdf(u, v, shapes[o + S.P0] as number, shapes[o + S.P1] as number, out);
   else if (kind === KIND.ellipse)
     ellipseSdf(u, v, shapes[o + S.P0] as number, shapes[o + S.P1] as number, out);
-  else polygonSdf(u, v, vt, shapes[o + S.V_OFF] as number, shapes[o + S.V_CNT] as number, out);
+  else if (kind === KIND.polygon)
+    polygonSdf(u, v, vt, shapes[o + S.V_OFF] as number, shapes[o + S.V_CNT] as number, out);
+  else pathSdf(u, v, vt, shapes[o + S.V_OFF] as number, shapes[o + S.V_CNT] as number, out);
   // Normale zurück in Gebietskoordinaten (R)
   const nx = c * out.nx - s * out.ny;
   const ny = s * out.nx + c * out.ny;

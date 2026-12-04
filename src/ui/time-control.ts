@@ -62,3 +62,5 @@ export class SpeedGovernor {
     this.debt = 0;
   }
 }
+
+export { type ConvectionState, convectionOff, type RuntimeWarning, runtimeWarnings } from "../sim/modes";

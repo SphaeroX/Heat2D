@@ -46,6 +46,17 @@ export class ThermostatController {
     return u;
   }
 
+  /** Reglerzustand für den Verlauf (Task_26) */
+  capture(): { u: number; integral: number; started: boolean } {
+    return { u: this.u, integral: this.integral, started: this.started };
+  }
+
+  restore(s: { u: number; integral: number; started: boolean }): void {
+    this.u = s.u;
+    this.integral = s.integral;
+    this.started = s.started;
+  }
+
   reset(): void {
     this.u = 0;
     this.integral = 0;

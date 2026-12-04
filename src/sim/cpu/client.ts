@@ -9,7 +9,7 @@ import { SingularProblemError } from "../ref/implicit";
 import type { SensorSpec } from "../sensors/program";
 import type { SteadyResult } from "../solver";
 import type { CpuFrame, FrameRequest, SceneInfo } from "./engine";
-import type { FromWorker, ToWorker } from "./protocol";
+import type { FromWorker, HistoryOp, HistoryResult, ToWorker } from "./protocol";
 
 export interface WorkerLike {
   postMessage(msg: ToWorker): void;
@@ -94,6 +94,11 @@ export class CpuClient {
     onProgress?: (progress: number, eta: number) => void,
   ): Promise<SteadyResult> {
     return this.request((id) => ({ type: "steady", id, tol }), onProgress);
+  }
+
+  /** Verlauf (Task_26): Auftrag an den Rechenkern, Antwort mit Übersicht und Eintrag. */
+  history(op: HistoryOp): Promise<HistoryResult> {
+    return this.request((id) => ({ type: "history", id, op }));
   }
 
   mode(mode: AccuracyMode): void {

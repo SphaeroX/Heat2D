@@ -117,6 +117,7 @@ describe("Auflösung relativ zu den kleinsten Körpern", () => {
           const ys = g.points.map((p) => p[1]);
           return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
         }
+        if (g.kind === "path") throw new Error("Probeszene enthält keine Pfadform"); // nur Typeinengung (Task_23)
         return Math.min(g.width, g.height);
       }),
     );

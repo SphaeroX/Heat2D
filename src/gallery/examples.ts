@@ -9,6 +9,7 @@ import kuehlkoerper from "../core/scene/examples/kuehlkoerper-ventilator.json?ra
 import kupferstab from "../core/scene/examples/kupferstab.json?raw";
 import leiterplatte from "../core/scene/examples/leiterplatte-chip.json?raw";
 import loeffel from "../core/scene/examples/loeffel-tee.json?raw";
+import messingtopf from "../core/scene/examples/messingtopf-wasser.json?raw";
 import sonne from "../core/scene/examples/sonne-mauer.json?raw";
 import schild from "../core/scene/examples/strahlungsschild.json?raw";
 import topf from "../core/scene/examples/topf-wasser.json?raw";
@@ -45,6 +46,17 @@ export const GALLERY: readonly GalleryExample[] = [
     text: {
       de: "Ein Heizblock gibt Wärme in einen Kupferstab ab; das PVC ringsum leitet kaum. Isothermen und Wärmestrompfeile zeigen, wie gut Kupfer die Wärme verteilt.",
       en: "A heater feeds heat into a copper rod; the surrounding PVC barely conducts. Isotherms and heat-flow arrows show how well copper spreads heat.",
+    },
+    gpu: false,
+  },
+  {
+    id: "messingtopf",
+    category: "conduction",
+    file: messingtopf,
+    title: { de: "Messingtopf mit Wasser", en: "Brass pot with water" },
+    text: {
+      de: "Ein offener Messingtopf (Behälter mit Wand und Wasserfüllung) steht auf einer 120 °C heißen Kochplatte. Die Messingwand leitet die Wärme schnell nach oben, das Wasser erwärmt sich langsam von unten und vom Rand her – hier ohne Strömung, nur durch Leitung.",
+      en: "An open brass pot (a container with wall and water fill) stands on a 120 °C hot plate. The brass wall carries heat upwards quickly; the water warms slowly from the bottom and the sides – here without flow, by conduction only.",
     },
     gpu: false,
   },

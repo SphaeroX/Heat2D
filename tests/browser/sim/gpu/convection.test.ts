@@ -133,6 +133,47 @@ describe("GPU-Konvektion", () => {
     hs.destroy();
   });
 
+  for (const gravity of [
+    { kind: "uniform" as const, x: 1, y: 0 },
+    { kind: "radial" as const, x: 0.12, y: 0.3 },
+  ])
+    it(`Schwerkraft ${gravity.kind} (Task_32): GPU wie f64 (40 Teilschritte, Einlass/Auslass)`, async () => {
+      const nx = 24;
+      const ny = 16;
+      const bc: Record<Side, FlowSideBc> = {
+        west: { type: "inlet", velocity: 0.03 },
+        east: { type: "outlet" },
+        south: { type: "wall" },
+        north: { type: "wall" },
+      };
+      const { heat, flow, T } = box(nx, ny, bc);
+      const params = { cf: 1200, gBeta: GRAVITY / 293, tb: 288, gravity };
+      const coef = buildCoefficients(heat);
+      const dt = 0.5 * Math.min(0.8 * maxStableDt(coef), 0.05);
+      const geo = buildFlowGeometry(flow);
+      const st: CoupledState = { flow: createFlowState(geo), T: T.slice(), time: 0, steps: 0 };
+      for (let s = 0; s < 40; s++) stepCoupled(coef, flow, geo, st, dt, params);
+      const hs = GpuHeatSolver.create(device, heat, { tRef: 293 });
+      hs.setTemperature(T);
+      const fs = GpuFlowSolver.create(device, flow);
+      fs.setTimeControl({ cfl: 0.5, dtFixed: dt });
+      fs.setPressureSolver({ tol: 1e-7, iterations: 30 });
+      const conv = GpuConvection.create(device, hs, fs, params);
+      conv.step(40);
+      const Tg = await hs.readTemperature();
+      const ug = await fs.readState();
+      const umax = Math.max(maxAbs(st.flow.u), maxAbs(st.flow.v));
+      const dT = maxAbsDiff(Tg, st.T) / (330 - 288);
+      const du = Math.max(maxAbsDiff(ug.u, st.flow.u), maxAbsDiff(ug.v, st.flow.v)) / umax;
+      console.log(`Schwerkraft ${gravity.kind}: T ${dT.toExponential(2)}, u ${du.toExponential(2)}`);
+      expect(umax).toBeGreaterThan(0.01);
+      expect(dT).toBeLessThan(1e-4);
+      expect(du).toBeLessThan(1e-4);
+      conv.destroy();
+      fs.destroy();
+      hs.destroy();
+    });
+
   it("schließt die Energiebilanz in der geschlossenen Box mit Konvektion (< 1e-5)", async () => {
     const nx = 48;
     const ny = 32;

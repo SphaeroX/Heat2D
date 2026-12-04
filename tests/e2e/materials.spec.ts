@@ -63,3 +63,28 @@ test("Bibliotheksmaterial zuweisen bei laufender Simulation; Simulation reagiert
   await expect.poll(() => updates(page)).toBeGreaterThan(u1);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/app-szene-raender.png` });
 });
+
+test("Materialdarstellung (Task_25): Mischung standardmäßig, Ansicht „Material“, Farbwähler; Zeichenzeit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(page.getByTestId("play")).toBeEnabled({ timeout: 30_000 });
+  const layer = page.getByTestId("material-canvas");
+  await expect(layer).toHaveAttribute("data-mode", "blend");
+  // Zeichenzeit der Ebene (letztes Neuzeichnen) im Budget
+  const ms = Number(await layer.getAttribute("data-ms"));
+  console.log(`Materialebene: ${ms.toFixed(2)} ms`);
+  expect(ms).toBeLessThan(16);
+  const b = await page.locator(".ed-field").boundingBox();
+  if (!b) throw new Error("Feld fehlt");
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await page.getByTestId("appearance-swatch").click();
+  await expect(page.getByTestId("color-picker")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/app-materialdarstellung.png` });
+  await page.keyboard.press("Escape");
+  await page.getByTestId("field-material").click();
+  await expect(layer).toHaveAttribute("data-mode", "full");
+  await expect(page.getByTestId("material-legend")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/app-ansicht-material.png` });
+});

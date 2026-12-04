@@ -3,7 +3,7 @@
 // Anzeigeeinheiten (Temperatur links, Leistung rechts, gestrichelt), Downsampling auf die Pixelbreite.
 // Mausrad zoomt die Zeitachse (friert die Ansicht ein), Doppelklick kehrt zu „live“ zurück.
 import type { Sensor } from "../../core/scene/types";
-import { formatNumberLocale } from "../../core/units/units";
+import { formatNumberLocale, type TempUnit } from "../../core/units/units";
 import type { SensorLog } from "../../sim/sensors/log";
 import type { Locale, Translate } from "../i18n/translate";
 import { buildGraph, formatSpan, type GraphRange } from "../measure/graph";
@@ -18,6 +18,7 @@ let {
   range = "all",
   frozen = $bindable(null),
   spark = false,
+  cursor = null,
 }: {
   t: Translate;
   locale: Locale;
@@ -25,12 +26,14 @@ let {
   /** Anstoß zum Neuzeichnen (wächst mit jeder neuen Zeile) */
   revision: number;
   sensors: readonly Sensor[];
-  units: { temperature: "°C" | "K"; power: "W/m" | "W"; depth: number };
+  units: { temperature: TempUnit; power: "W/m" | "W"; depth: number };
   range?: GraphRange;
   /** eingefrorener Zeitraum [t0, t1] (Zoom/Pause); null = live */
   frozen?: [number, number] | null;
   /** Sparkline ohne Achsen (Tablet-Leiste) */
   spark?: boolean;
+  /** gewählter Zeitpunkt im Verlauf (Task_26), s; null = Gegenwart (kein Cursor) */
+  cursor?: number | null;
 } = $props();
 
 let w = $state(0);
@@ -131,6 +134,10 @@ function onWheel(e: WheelEvent) {
         />
       {/each}
       </g>
+      {#if cursor !== null && !model.empty && cursor >= model.t0 && cursor <= model.t1}
+        {@const cx = pad.left + ((cursor - model.t0) / Math.max(1e-12, model.t1 - model.t0)) * Math.max(1, w - pad.left - pad.right)}
+        <line class="graph-cursor" data-testid="graph-cursor" x1={cx} x2={cx} y1={pad.top} y2={h - pad.bottom} />
+      {/if}
     </svg>
   {/if}
 </div>

@@ -4,7 +4,8 @@
 // Bilanzfenster: seit dem letzten Zurücksetzen der Löserbilanz (Reset, Laden, jede Szenenänderung, die
 // das Problem ändert). Alle Größen je Meter Tiefe (J/m bzw. W/m).
 
-import { shapeBounds } from "../core/scene/geometry";
+import { minWallThickness } from "../core/scene/container";
+import { localBox, shapeBounds } from "../core/scene/geometry";
 import type { SceneDocument } from "../core/scene/types";
 import type { EnergyReport } from "./solver";
 
@@ -30,6 +31,15 @@ export interface BalanceSummary {
   relError: number;
   /** Messgrenze (f32-Auflösung von E und E₀) relativ zum Umsatz */
   floor: number;
+  /** Wärmetropfer (Task_35): Netto-Zufuhr im Fenster, J/m (0 ohne), und mittlere Leistung, W/m */
+  brush?: number;
+  brushPower?: number;
+  /** Wärmeverlust in die Tiefe (Task_36): Netto-Zufuhr im Fenster, J/m (≤ 0; fehlt ohne) */
+  depth?: number;
+  /** Wärmeaustausch mit Partikeln (Task_39), J/m; fehlt ohne */
+  particles?: number;
+  /** Stoßwärme der Partikel („mechanische Arbeit“, Task_39), J/m; fehlt ohne */
+  mechanical?: number;
 }
 
 /** Relative Auflösung einer f32-Paarsummen-Reduktion der gespeicherten Energie (Aufarbeitung Task_05, 4.3). */
@@ -37,7 +47,19 @@ export const STORED_ENERGY_RESOLUTION = 1e-6;
 
 export function summarizeBalance(r: EnergyReport): BalanceSummary {
   const s = r.supplied;
-  const terms = [s.west, s.east, s.south, s.north, s.source, s.fixed, s.radiation ?? 0];
+  const terms = [
+    s.west,
+    s.east,
+    s.south,
+    s.north,
+    s.source,
+    s.fixed,
+    s.radiation ?? 0,
+    s.brush ?? 0,
+    s.depth ?? 0,
+    s.particles ?? 0,
+    s.mechanical ?? 0,
+  ];
   let supplied = 0;
   let removed = 0;
   for (const v of terms) {
@@ -64,6 +86,11 @@ export function summarizeBalance(r: EnergyReport): BalanceSummary {
     turnover,
     relError: turnover > 0 ? Math.abs(r.imbalance) / turnover : Number.NaN,
     floor: turnover > 0 ? sigma / turnover : Number.NaN,
+    brush: s.brush ?? 0,
+    brushPower: (s.brush ?? 0) / w,
+    ...(s.depth !== undefined ? { depth: s.depth } : {}),
+    ...(s.particles !== undefined ? { particles: s.particles } : {}),
+    ...(s.mechanical !== undefined ? { mechanical: s.mechanical } : {}),
   };
 }
 
@@ -188,14 +215,13 @@ export function minCellsAcrossBodies(doc: SceneDocument): number | null {
   let min = Number.POSITIVE_INFINITY;
   for (const s of doc.shapes) {
     const g = s.geometry;
-    let ext: number;
-    if (g.kind === "polygon") {
-      const xs = g.points.map((p) => p[0]);
-      const ys = g.points.map((p) => p[1]);
-      ext = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-    } else {
-      ext = Math.min(g.width, g.height);
-    }
+    const box = localBox(g);
+    // Behälter: die dünnste Wand entscheidet (Task_31)
+    const ext = Math.min(
+      box.x1 - box.x0,
+      box.y1 - box.y0,
+      s.container ? minWallThickness(s.container) : Infinity,
+    );
     // Formen ganz außerhalb des Gebiets spielen keine Rolle
     const b = shapeBounds(s);
     if (b.x1 <= 0 || b.y1 <= 0 || b.x0 >= doc.domain.width || b.y0 >= doc.domain.height) continue;

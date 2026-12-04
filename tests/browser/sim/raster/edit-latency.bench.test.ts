@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyCommand } from "../../../../src/core/scene/commands";
 import exampleText from "../../../../src/core/scene/examples/kupferstab.json?raw";
+import { toPath } from "../../../../src/core/scene/path";
 import { parseScene } from "../../../../src/core/scene/serialize";
 import type { SceneDocument } from "../../../../src/core/scene/types";
 import { GpuHeatSolver } from "../../../../src/sim/gpu/heat-solver";
@@ -29,9 +30,15 @@ function withGrid(n: number): SceneDocument {
   return applyCommand(example, { type: "updateScene", changes: { grid: { nx: n, ny: n } } }).doc;
 }
 
-async function measure(n: number, moves: number, partial: boolean) {
+async function measure(n: number, moves: number, partial: boolean, asPath = false) {
   const compiler = new SceneCompiler(raster);
   let doc = withGrid(n);
+  if (asPath) {
+    // Task_23: dieselbe Scheibe als Pfadform (vier Bézierbögen)
+    const g = doc.shapes.find((s) => s.id === "scheibe")?.geometry;
+    if (g)
+      doc = applyCommand(doc, { type: "updateShape", id: "scheibe", changes: { geometry: toPath(g) } }).doc;
+  }
   const first = await compiler.compile(doc);
   const solver = GpuHeatSolver.create(device, first.problem, { tRef: first.tRef });
   solver.setTemperature(first.T0);
@@ -75,5 +82,15 @@ describe("Latenz einer Szenenänderung (Ziehen)", () => {
         if (partial && n === 512 && !software) expect(m.total).toBeLessThan(16);
       }
     }
+  });
+
+  it("Pfadform (Task_23): Ziehen bei 512² mit Teilaktualisierung im Budget", async () => {
+    const software = (await navigator.gpu.requestAdapter())?.info?.isFallbackAdapter ?? false;
+    const m = await measure(512, 15, true, true);
+    console.log(
+      `Änderung 512² Pfadform Teilaktualisierung: gesamt ${m.total.toFixed(1)} ms (Rasterung + Zusammenbau ${m.compile.toFixed(1)} ms)`,
+    );
+    expect(m.total).toBeGreaterThan(0);
+    if (!software) expect(m.total).toBeLessThan(16);
   });
 });

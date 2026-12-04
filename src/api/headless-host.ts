@@ -5,10 +5,13 @@
 import { SceneHistory } from "../core/scene/history";
 import { sceneSensors } from "../core/scene/sensors";
 import type { SceneDocument } from "../core/scene/types";
+import type { TempUnit } from "../core/units/units";
+import { DEFAULT_VIEW_SETTINGS, type ViewSettings } from "../render/view-settings";
 import { CpuEngine, type CpuFrame } from "../sim/cpu/engine";
 import { CPU_MAX_GRID } from "../sim/cpu/limits";
 import type { AccuracyMode } from "../sim/modes";
 import { SensorLog } from "../sim/sensors/log";
+import { logColumns, logRow } from "../sim/sensors/parts";
 import type { SensorSpec } from "../sim/sensors/program";
 import type { SteadyResult } from "../sim/solver";
 import type { HeatApi } from "./api";
@@ -30,6 +33,9 @@ export class HeadlessHost implements ApiHost {
   private frame: CpuFrame | null = null;
   private pending: Promise<unknown> = Promise.resolve();
   private readonly sensorLog = new SensorLog();
+  /** Ansicht und Temperatureinheit (Task_42): ohne Darstellung nur gespeichert */
+  private view: ViewSettings = { ...DEFAULT_VIEW_SETTINGS };
+  private tempUnit: TempUnit = "K";
 
   constructor(doc: SceneDocument) {
     this.history = new SceneHistory(doc);
@@ -52,7 +58,7 @@ export class HeadlessHost implements ApiHost {
       await this.engine.setScene(doc, reset);
       const specs: SensorSpec[] = [...sceneSensors(doc)];
       this.engine.setProbe(specs);
-      this.sensorLog.setColumns(sceneSensors(doc).map((s) => s.id));
+      this.sensorLog.setColumns(logColumns(sceneSensors(doc)));
       if (reset) this.sensorLog.clear();
       this.frame = await this.engine.frame({ steps: 0, arrows: null });
     });
@@ -65,10 +71,13 @@ export class HeadlessHost implements ApiHost {
       while (this.running) {
         await this.pending;
         this.engine.setTimeLimit(this.limit);
-        const f = await this.engine.frame({ steps: STEPS_PER_FRAME, arrows: null });
+        const f = await this.engine.frame({ steps: STEPS_PER_FRAME, arrows: null, brush: this.brush });
         if (!f) break;
         this.frame = f;
-        this.sensorLog.push(f.time, f.sensors);
+        this.sensorLog.push(
+          f.time,
+          logRow(sceneSensors(this.doc()), Object.assign(f.sensors.slice(), { parts: f.sensorParts })),
+        );
         this.api?.onFrame(f.time);
         await new Promise((r) => setTimeout(r, 0));
       }
@@ -94,6 +103,12 @@ export class HeadlessHost implements ApiHost {
     this.apply(doc, true);
     return doc;
   }
+  /** Wärmetropfer (Task_35): gilt für die folgenden Bilder */
+  private brush: { x: number; y: number; radius: number; power: number } | null = null;
+  setBrush(b: { x: number; y: number; radius: number; power: number } | null): void {
+    this.brush = b;
+  }
+
   setRunning(on: boolean): void {
     this.running = on;
     if (on) void this.loop();
@@ -102,7 +117,7 @@ export class HeadlessHost implements ApiHost {
     if (this.running) return;
     this.pending = this.pending.then(async () => {
       this.engine.setTimeLimit(this.limit);
-      const f = await this.engine.frame({ steps: 1, arrows: null });
+      const f = await this.engine.frame({ steps: 1, arrows: null, brush: this.brush });
       if (f) {
         this.frame = f;
         this.api?.onFrame(f.time);
@@ -160,21 +175,43 @@ export class HeadlessHost implements ApiHost {
       energy: f.energy,
       field: { minK: f.field.minK, maxK: f.field.maxK },
       solver: null,
-      sensors: { time: f.time, ids, values: Array.from(f.sensors.slice(0, ids.length)) },
+      sensors: {
+        time: f.time,
+        ids,
+        values: Array.from(f.sensors.slice(0, ids.length)),
+        ...(f.sensorParts ? { parts: Array.from(f.sensorParts.slice(0, 3 * ids.length)) } : {}),
+      },
       flow: null,
       radiation: null,
-      sun: f.sun ? { beta: f.sun.beta, irradiance: f.sun.irradiance, ready: f.sun.ready } : null,
+      sun: f.sun
+        ? {
+            beta: f.sun.beta,
+            irradiance: f.sun.irradiance,
+            ready: f.sun.ready,
+            ...(f.sun.electric !== undefined ? { electric: f.sun.electric } : {}),
+          }
+        : null,
       thermostats: f.thermostats,
+      particles: f.particles ?? null,
     };
   }
   log(): SensorLog | null {
     return this.sensorLog;
   }
-  csvUnits(): { temperature: "°C" | "K"; power: "W/m" | "W" } {
-    return { temperature: "K", power: "W/m" };
+  csvUnits(): { temperature: TempUnit; power: "W/m" | "W" } {
+    return { temperature: this.tempUnit, power: "W/m" };
   }
   locale(): "de" | "en" {
     return "de";
+  }
+  viewSettings(): ViewSettings {
+    return { ...this.view };
+  }
+  setViewSettings(patch: Partial<ViewSettings>): void {
+    this.view = { ...this.view, ...patch };
+  }
+  setTemperatureUnit(u: TempUnit): void {
+    this.tempUnit = u;
   }
   gridLimit(): number | null {
     return CPU_MAX_GRID;

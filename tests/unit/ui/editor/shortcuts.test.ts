@@ -23,6 +23,11 @@ describe("Tastaturkürzel", () => {
     expect(shortcutFor(k("z"))).toEqual({ kind: "tool", tool: "zoom" });
   });
 
+  it("Pfadwerkzeuge (Task_23): B = Spline, F = Freihand", () => {
+    expect(shortcutFor(k("b"))).toEqual({ kind: "tool", tool: "spline" });
+    expect(shortcutFor(k("F"))).toEqual({ kind: "tool", tool: "freehand" });
+  });
+
   it("Bearbeiten: Entf, Strg+Z/Y, Strg+Umschalt+Z, Kopieren/Einfügen/Ausschneiden/Duplizieren, Esc, Enter", () => {
     expect(shortcutFor(k("Delete"))).toEqual({ kind: "delete" });
     expect(shortcutFor(k("Backspace"))).toEqual({ kind: "backspace" });
@@ -84,5 +89,44 @@ describe("Simulierte Zeit", () => {
     expect(k("s")).toEqual({ kind: "sensor" });
     expect(k("S")).toEqual({ kind: "sensor" });
     expect(k("s", { ctrlKey: true })).toEqual({ kind: "save" });
+  });
+});
+
+describe("Materialdarstellung (Task_25)", () => {
+  it("M schaltet die Materialdarstellung; Umschalt+M und Strg+M nicht", () => {
+    const k = (key: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean }> = {}) =>
+      shortcutFor({ key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...mods });
+    expect(k("m")).toEqual({ kind: "materials" });
+    expect(k("M")).toEqual({ kind: "materials" });
+    expect(k("m", { shiftKey: true })).toBeNull();
+    expect(k("m", { ctrlKey: true })).toBeNull();
+  });
+});
+
+describe("Verlauf (Task_26)", () => {
+  it("Komma spult einen Eintrag zurück, Umschalt+Komma zehn; Pfeile bleiben Verschieben (App entscheidet)", () => {
+    const k = (key: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean }> = {}) =>
+      shortcutFor({ key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...mods });
+    expect(k(",")).toEqual({ kind: "history", direction: -1, big: false });
+    expect(k(";", { shiftKey: true })).toEqual({ kind: "history", direction: -1, big: true });
+    expect(k("<", { shiftKey: true })).toEqual({ kind: "history", direction: -1, big: true });
+    expect(k(",", { ctrlKey: true })).toBeNull();
+    expect(k("ArrowLeft")).toEqual({ kind: "nudge", dx: -1, dy: 0 });
+  });
+});
+
+describe("Drehen und Sperren (Task_27)", () => {
+  it("[ / ] drehen um 15°, mit Umschalt bzw. { / } um 1° (auch mit AltGr); Strg+L sperrt", () => {
+    const k = (key: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
+      shortcutFor({ key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...mods });
+    expect(k("[")).toEqual({ kind: "rotate", deg: 15 });
+    expect(k("]")).toEqual({ kind: "rotate", deg: -15 });
+    expect(k("[", { shiftKey: true })).toEqual({ kind: "rotate", deg: 1 });
+    expect(k("{", { shiftKey: true })).toEqual({ kind: "rotate", deg: 1 });
+    expect(k("}", { shiftKey: true })).toEqual({ kind: "rotate", deg: -1 });
+    // AltGr (deutsche Tastatur) meldet Strg+Alt
+    expect(k("[", { ctrlKey: true, altKey: true })).toEqual({ kind: "rotate", deg: 15 });
+    expect(k("l", { ctrlKey: true })).toEqual({ kind: "lock" });
+    expect(k("l")).toBeNull();
   });
 });

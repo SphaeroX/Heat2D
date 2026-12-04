@@ -26,14 +26,17 @@ struct Stage {
   bt: f32,
   /// immer 1.0: undurchsichtiger Faktor, damit der Shader-Compiler TwoSum nicht wegoptimiert
   one: f32,
-  _pad2: f32,
+  /// 1 = Wärmeverlust in die Tiefe aktiv (Task_36): je Zelle ein Eintrag in bnd hinter den Strahlungsquellen
+  depth: u32,
   _pad3: f32,
 }
 
 /// (1/Cap in m·K/J – 0 für feste Zellen, Quelle q·V in W/m, Leitwert Ostfläche, Leitwert Nordfläche in W/(m·K))
 @group(0) @binding(0) var<storage, read> cell: array<vec4f>;
 /// je Randfläche (A, Tb − T_ref, B, Akkumulator J/m); West [0, ny), Ost [ny, 2ny), Süd [2ny, 2ny+nx), Nord;
-/// danach je Zelle die linearisierte Strahlungsquelle im selben Format (Task_16, Index 2(nx+ny) + p)
+/// danach je Zelle die linearisierte Strahlungsquelle im selben Format (Task_16, Index 2(nx+ny) + p),
+/// danach je Zelle der Wärmeverlust in die Tiefe (A = h_V·V, T_∞ − T_ref, 0, Akkumulator; Task_36,
+/// Index 2(nx+ny) + nx·ny + p)
 @group(0) @binding(1) var<storage, read_write> bnd: array<vec4f>;
 
 @group(1) @binding(0) var<storage, read> t0: array<f32>;
@@ -160,6 +163,10 @@ fn stage(@builtin(global_invocation_id) gid: vec3u) {
   // Strahlung (Task_16): Q = A (Tb − θ) + B, nach den Flächen (wie operator.ts)
   if (st.rad != 0u) {
     r = r + boundary(2u * (nx + ny) + p, p, first);
+  }
+  // Wärmeverlust in die Tiefe (Task_36), zuletzt (wie operator.ts)
+  if (st.depth != 0u) {
+    r = r + boundary(2u * (nx + ny) + nx * ny + p, p, first);
   }
   let adv = (st.mode & MODE_ADV) != 0u;
   if (adv) {

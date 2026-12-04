@@ -1,6 +1,7 @@
 // Abgeleitete Kennzahlen für Oberfläche und Kommando-API (Task_18, vorher in App.svelte): Kennzahlen der
 // gekoppelten Strömung (Task_14) und Genauigkeitsampel (Task_09/11). Rein, ohne DOM/GPU.
 
+import { gravityLength, sceneGravity } from "../core/scene/gravity";
 import { sceneSensors } from "../core/scene/sensors";
 import type { SceneDocument } from "../core/scene/types";
 import { type AccuracyVerdict, accuracyVerdict, type BalanceSummary, minCellsAcrossBodies } from "./balance";
@@ -16,7 +17,7 @@ export interface FlowNumbers {
 }
 
 /**
- * Kennzahlen der gekoppelten Strömung: L = Gebietshöhe, ΔT = Feldspanne, U = |u|max, h = Zellweite; null ohne
+ * Kennzahlen der gekoppelten Strömung: L = Ausdehnung in Schwerkraftrichtung (Standard: Gebietshöhe, Task_32), |g|, ΔT = Feldspanne, U = |u|max, h = Zellweite; null ohne
  * gekoppelte Strömung oder bei ungültigem Fluid.
  */
 export function flowNumbers(
@@ -36,10 +37,18 @@ export function flowNumbers(
     if (e instanceof FlowSceneError) return null;
     throw e;
   }
-  const L = doc.domain.height;
+  const grav = sceneGravity(doc);
+  const L = gravityLength(grav, doc.domain);
   const dT = s.field ? s.field.maxK - s.field.minK : 0;
   const h = Math.min(doc.domain.width / doc.grid.nx, doc.domain.height / doc.grid.ny);
-  const regime = classifyRegime({ fluid, L, dT, U: Number.isFinite(f.maxSpeed) ? f.maxSpeed : 0, h });
+  const regime = classifyRegime({
+    fluid,
+    L,
+    dT,
+    U: Number.isFinite(f.maxSpeed) ? f.maxSpeed : 0,
+    h,
+    g: grav.magnitude,
+  });
   const nu = sceneSensors(doc)
     .filter((x) => x.kind === "heatFlux")
     .map((x) => ({

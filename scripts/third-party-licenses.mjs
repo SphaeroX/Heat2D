@@ -70,6 +70,8 @@ Heat2D selbst steht unter der MIT-Lizenz (siehe \`LICENSE\`). Ausgeliefert werde
 
 Hinweis MPL-2.0: \`mediabunny\` (Video-Export) und einige Rust-Crates der Tauri-Hülle (z. B. \`cssparser\`, \`selectors\`) stehen unter der Mozilla Public License 2.0; Heat2D nutzt sie unverändert, der Quelltext ist unter der jeweils angegebenen Adresse verfügbar.
 
+Hinweis Schrift: Die PDF-Berichte betten die Schrift **Roboto** (Regular, Medium; Version 3.016, © The Roboto Project Authors) aus dem Paket \`pdfmake\` ein. Sie steht unter der SIL Open Font License 1.1 (https://openfontlicense.org); „Roboto“ ist eine Marke von Google.
+
 ## Web-App und MCP-Server (npm, ${npmRows.length} Pakete)
 
 ${table(npmRows)}

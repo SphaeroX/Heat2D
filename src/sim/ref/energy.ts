@@ -22,6 +22,8 @@ export interface PowerTerms extends Record<Side, number> {
   fixed: number;
   /** linearisierte Strahlungsquellen der freien Zellen (Task_16) */
   radiation: number;
+  /** Wärmeverlust in die Tiefe (Task_36), 0 ohne */
+  depth: number;
   total: number;
 }
 
@@ -37,6 +39,7 @@ export function powerTerms(c: Coefficients, T: Float64Array): PowerTerms {
     source: 0,
     fixed: 0,
     radiation: 0,
+    depth: 0,
     total: 0,
   };
   for (const side of SIDES) {
@@ -72,7 +75,14 @@ export function powerTerms(c: Coefficients, T: Float64Array): PowerTerms {
         (rad.A[p] as number) * ((rad.Tb[p] as number) - (T[p] as number)) + (rad.B[p] as number);
     }
   }
+  const dl = c.depth;
+  if (dl) {
+    let s = 0;
+    for (let p = 0; p < T.length; p++) if (fixed[p] !== 1) s += dl.Tb - (T[p] as number);
+    terms.depth = dl.A * s;
+  }
   terms.total = terms.boundary + terms.source + terms.fixed + terms.radiation;
+  if (dl) terms.total += terms.depth;
   return terms;
 }
 

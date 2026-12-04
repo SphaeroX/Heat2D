@@ -1,0 +1,18 @@
+{
+  "haus-sonne.json": "084b8bdd",
+  "heizkoerper-fenster.json": "972aed1d",
+  "infrarot-heizung.json": "0fab2498",
+  "iso10211-fall1.json": "1a609dc5",
+  "iso10211-fall2.json": "d3002036",
+  "kanal-hindernis.json": "122736ee",
+  "kuehlkoerper-ventilator.json": "b70a8a84",
+  "kupferstab.json": "5d22ae1c",
+  "leiterplatte-chip.json": "758a408f",
+  "loeffel-tee.json": "78259b8d",
+  "messingtopf-wasser.json": "6e48a8d8",
+  "sonne-mauer.json": "e872d8d4",
+  "strahlungsschild.json": "70bbc0a6",
+  "topf-wasser.json": "0720a936",
+  "waermebruecke-balkon.json": "f74e297c",
+  "zylinder-auftrieb.json": "928472a5"
+}

@@ -3,7 +3,9 @@
 // für die Wärmeleitung. Aufarbeitung: docs/research/Task_16-flaechenstrahlung.md, 3.4 und 5. Kein DOM.
 
 import { materialEmissivity } from "../../core/materials/library";
+import { expandScene } from "../../core/scene/container";
 import { localToWorld, polygonSignedArea } from "../../core/scene/geometry";
+import { flattenPath } from "../../core/scene/path";
 import {
   type Material,
   type RadiationBoundary,
@@ -12,6 +14,7 @@ import {
   SIDES,
   type Side,
 } from "../../core/scene/types";
+import { pathTolerance } from "../raster/shapes";
 import {
   castRays,
   type Domain,
@@ -36,6 +39,8 @@ export interface RadPatch extends PatchGeom {
   /** Zellen der undurchsichtigen Seite und Gewichte (Summe 1); leer bei Randstücken */
   cells: Int32Array;
   weights: Float64Array;
+  /** Form der undurchsichtigen Seite (Index in der expandierten Szene, −1 Hintergrund; Task_40); fehlt bei Randstücken */
+  owner?: number;
 }
 
 /** Randfläche einer undurchsichtigen Randzelle an einer Seite „Umgebung“: q = ε σ (T⁴ − T_sur⁴). */
@@ -53,8 +58,8 @@ export interface RadiationOptions {
 }
 
 interface Outline {
-  /** Ecken gegen den Uhrzeigersinn, Gebietskoordinaten */
-  pts: [number, number][];
+  /** geschlossene Schleifen (Pfad: mehrere, gerade-ungerade), Gebietskoordinaten; Umlaufsinn ohne Bedeutung */
+  loops: [number, number][][];
   shape: Shape;
 }
 
@@ -68,9 +73,20 @@ function ellipsePerimeter(a: number, b: number): number {
   return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
 }
 
-/** Kontur als Polygon (gegen den Uhrzeigersinn); Ellipsen mit Kanten ≤ ¼ Stücklänge, mindestens 64. */
-function outline(s: Shape, patchLength: number): Outline {
+/**
+ * Kontur als Polygon; Ellipsen mit Kanten ≤ ¼ Stücklänge, mindestens 64; Pfade mit derselben flächentreuen
+ * Zerlegung wie die Rasterung (`pathDelta`), eine Schleife je Kontur.
+ */
+function outline(s: Shape, patchLength: number, pathDelta: number): Outline {
   const g = s.geometry;
+  if (g.kind === "path") {
+    const loops = flattenPath(g, pathDelta).map((l) =>
+      Array.from({ length: l.length / 2 }, (_, i) =>
+        localToWorld(s.transform, [l[2 * i] as number, l[2 * i + 1] as number]),
+      ),
+    );
+    return { loops, shape: s };
+  }
   let local: [number, number][];
   if (g.kind === "rect") {
     const w = g.width / 2;
@@ -93,15 +109,18 @@ function outline(s: Shape, patchLength: number): Outline {
     local = g.points.map((p) => [p[0], p[1]] as [number, number]);
     if (polygonSignedArea(local) < 0) local.reverse();
   }
-  return { pts: local.map((p) => localToWorld(s.transform, p)), shape: s };
+  return { loops: [local.map((p) => localToWorld(s.transform, p))], shape: s };
 }
 
-function inPolygon(pts: readonly [number, number][], x: number, y: number): boolean {
+/** Parität über alle Schleifen (gerade-ungerade) */
+function inOutline(o: Outline, x: number, y: number): boolean {
   let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i] as [number, number];
-    const [xj, yj] = pts[j] as [number, number];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  for (const pts of o.loops) {
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i] as [number, number];
+      const [xj, yj] = pts[j] as [number, number];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
   }
   return inside;
 }
@@ -158,15 +177,17 @@ export function sceneSampler(
   doc: SceneDocument,
   patchLength: number,
 ): (x: number, y: number) => MaterialSample {
+  doc = expandScene(doc);
   const W = doc.domain.width;
   const H = doc.domain.height;
-  const outlines = doc.shapes.map((s) => outline(s, patchLength));
+  const pd = pathTolerance(doc);
+  const outlines = doc.shapes.map((s) => outline(s, patchLength, pd));
   const bg = doc.materials[doc.background.material] as Material;
   return (x, y) => {
     if (x < 0 || y < 0 || x > W || y > H) return { m: null, key: "", owner: -2 };
     for (let s = outlines.length - 1; s >= 0; s--) {
       const o = outlines[s] as Outline;
-      if (inPolygon(o.pts, x, y))
+      if (inOutline(o, x, y))
         return { m: doc.materials[o.shape.material] ?? null, key: o.shape.material, owner: s };
     }
     return { m: bg, key: doc.background.material, owner: -1 };
@@ -178,6 +199,7 @@ export function buildPatches(
   doc: SceneDocument,
   opts: RadiationOptions,
 ): { patches: RadPatch[]; exterior: RadExterior[] } {
+  doc = expandScene(doc);
   const settings = doc.radiation;
   if (!settings) return { patches: [], exterior: [] };
   const W = doc.domain.width;
@@ -188,7 +210,7 @@ export function buildPatches(
   const hmin = Math.min(dx, dy);
   const delta = 0.25 * hmin;
   const lp = opts.patchLength;
-  const outlines = doc.shapes.map((s) => outline(s, lp));
+  const outlines = doc.shapes.map((s) => outline(s, lp, pathTolerance(doc)));
   const at = sceneSampler(doc, lp);
   const emissivity = (r: { m: Material | null; key: string }) => materialEmissivity(r.key, r.m as Material);
   const clear = (m: Material | null) => m !== null && m.phase === "fluid";
@@ -213,50 +235,53 @@ export function buildPatches(
 
   const patches: RadPatch[] = [];
   outlines.forEach((o, s) => {
-    const n = o.pts.length;
-    for (let e = 0; e < n; e++) {
-      const a = o.pts[e] as [number, number];
-      const b = o.pts[(e + 1) % n] as [number, number];
-      const c = clip(a[0], a[1], b[0], b[1], W, H);
-      if (!c) continue;
-      const [x0, y0, x1, y1] = c;
-      const elen = Math.hypot(x1 - x0, y1 - y0);
-      // äußere Normale der Kante (Umlauf gegen den Uhrzeigersinn)
-      const nxo = (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const nyo = -(b[0] - a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const pieces = Math.max(1, Math.ceil(elen / lp - 1e-9));
-      for (let k = 0; k < pieces; k++) {
-        const px0 = x0 + ((x1 - x0) * k) / pieces;
-        const py0 = y0 + ((y1 - y0) * k) / pieces;
-        const px1 = x0 + ((x1 - x0) * (k + 1)) / pieces;
-        const py1 = y0 + ((y1 - y0) * (k + 1)) / pieces;
-        const mx = (px0 + px1) / 2;
-        const my = (py0 + py1) / 2;
-        const inner = at(mx - nxo * delta, my - nyo * delta);
-        const outer = at(mx + nxo * delta, my + nyo * delta);
-        if (clear(inner.m) === clear(outer.m)) continue;
-        if (inner.owner !== s && outer.owner !== s) continue;
-        const outward = clear(outer.m);
-        const nX = outward ? nxo : -nxo;
-        const nY = outward ? nyo : -nyo;
-        const solid = outward ? inner : outer;
-        const w = weightsAlong(px0, py0, px1, py1, -nX * 0.5 * hmin, -nY * 0.5 * hmin);
-        patches.push({
-          x0: px0,
-          y0: py0,
-          x1: px1,
-          y1: py1,
-          nx: nX,
-          ny: nY,
-          length: Math.hypot(px1 - px0, py1 - py0),
-          side: null,
-          kind: "surface",
-          material: solid.key,
-          eps: emissivity(solid),
-          tFixed: Number.NaN,
-          cells: w.cells,
-          weights: w.weights,
-        });
+    for (const pts of o.loops) {
+      const n = pts.length;
+      for (let e = 0; e < n; e++) {
+        const a = pts[e] as [number, number];
+        const b = pts[(e + 1) % n] as [number, number];
+        const c = clip(a[0], a[1], b[0], b[1], W, H);
+        if (!c) continue;
+        const [x0, y0, x1, y1] = c;
+        const elen = Math.hypot(x1 - x0, y1 - y0);
+        // äußere Normale der Kante (Umlauf gegen den Uhrzeigersinn)
+        const nxo = (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const nyo = -(b[0] - a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const pieces = Math.max(1, Math.ceil(elen / lp - 1e-9));
+        for (let k = 0; k < pieces; k++) {
+          const px0 = x0 + ((x1 - x0) * k) / pieces;
+          const py0 = y0 + ((y1 - y0) * k) / pieces;
+          const px1 = x0 + ((x1 - x0) * (k + 1)) / pieces;
+          const py1 = y0 + ((y1 - y0) * (k + 1)) / pieces;
+          const mx = (px0 + px1) / 2;
+          const my = (py0 + py1) / 2;
+          const inner = at(mx - nxo * delta, my - nyo * delta);
+          const outer = at(mx + nxo * delta, my + nyo * delta);
+          if (clear(inner.m) === clear(outer.m)) continue;
+          if (inner.owner !== s && outer.owner !== s) continue;
+          const outward = clear(outer.m);
+          const nX = outward ? nxo : -nxo;
+          const nY = outward ? nyo : -nyo;
+          const solid = outward ? inner : outer;
+          const w = weightsAlong(px0, py0, px1, py1, -nX * 0.5 * hmin, -nY * 0.5 * hmin);
+          patches.push({
+            x0: px0,
+            y0: py0,
+            x1: px1,
+            y1: py1,
+            nx: nX,
+            ny: nY,
+            length: Math.hypot(px1 - px0, py1 - py0),
+            side: null,
+            kind: "surface",
+            material: solid.key,
+            eps: emissivity(solid),
+            tFixed: Number.NaN,
+            cells: w.cells,
+            weights: w.weights,
+            owner: solid.owner,
+          });
+        }
       }
     }
   });
@@ -460,6 +485,7 @@ export function radiationDtLimitAt(model: RadiationModel, rhoCp: ArrayLike<numbe
 
 /** Höchste Temperatur, die die Szene vorgibt (Anfang, feste Körper, Strahlungsumgebung, Ränder), K. */
 export function sceneMaxTemperature(doc: SceneDocument): number {
+  doc = expandScene(doc);
   let t = doc.initialTemperature;
   for (const s of doc.shapes) {
     if (s.initialTemperature !== undefined) t = Math.max(t, s.initialTemperature);

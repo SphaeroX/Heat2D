@@ -43,6 +43,8 @@ export function classifyRegime(o: {
   dT: number;
   U: number;
   h: number;
+  /** |g|, m/s² (Task_32; fehlt: Normfallbeschleunigung) */
+  g?: number;
 }): RegimeResult {
   const { fluid: f, L, h } = o;
   const dT = Math.max(0, o.dT);
@@ -50,7 +52,7 @@ export function classifyRegime(o: {
   const nu = f.mu / f.rho;
   const alpha = f.k / (f.rho * f.cp);
   const pr = nu / alpha;
-  const ra = (GRAVITY * f.beta * dT * L ** 3) / (nu * alpha);
+  const ra = ((o.g ?? GRAVITY) * f.beta * dT * L ** 3) / (nu * alpha);
   const re = (U * L) / nu;
   const gr = ra / pr;
   const dTh = ra > 0 ? L * ra ** -0.25 : Number.POSITIVE_INFINITY;

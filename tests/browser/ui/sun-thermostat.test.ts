@@ -99,4 +99,29 @@ describe("Sonne und Thermostat in der App", () => {
     await waitFor(() => /W\/m²|Horizont/.test(q(el, "sun-status")?.textContent ?? ""), 60_000);
     await waitFor(() => q(el, "thermostats") !== null, 60_000);
   }, 90_000);
+
+  // Task_26 (Research 3.3): GPU-Laufzeit wie der CPU-Rechenkern – Reset setzt die Regler zurück, ein
+  // Einzelschritt nimmt denselben Weg wie ein Bild (dynamische Quellen: Sonne, Thermostate, Strahlung)
+  it("GPU: Reset setzt die Regler zurück, Einzelschritt rechnet die dynamischen Quellen", async () => {
+    const el = start();
+    await waitFor(() => runtime !== null);
+    await loadExample(el);
+    const rt = runtime as SimRuntime;
+    const inner = rt as unknown as { ctlTime: number; bank: { capture(): unknown } };
+    await waitFor(() => Number.isFinite(inner.ctlTime) && rt.simTime > 0, 60_000);
+    rt.setRunning(false);
+    rt.reset();
+    expect(Number.isNaN(inner.ctlTime)).toBe(true);
+    // wie ThermostatBank.reset(): Regler nicht gestartet, Stellgrößen geregelter Quellen 0
+    const st = inner.bank.capture() as { u: Float64Array; ctl: ({ started: boolean } | null)[] };
+    st.ctl.forEach((c, i) => {
+      if (!c) return;
+      expect(c.started).toBe(false);
+      expect(st.u[i]).toBe(0);
+    });
+    const t0 = rt.simTime;
+    rt.stepOnce();
+    await waitFor(() => rt.simTime > t0);
+    expect(Number.isFinite(inner.ctlTime)).toBe(true);
+  }, 90_000);
 });

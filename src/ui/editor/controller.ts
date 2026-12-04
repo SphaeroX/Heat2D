@@ -2,10 +2,28 @@
 // Bildschirmpunkte im Feld-Viewport; Ausgaben gehen an den Host: Live-Vorschau des Dokuments während
 // einer Geste (ohne Historie), genau ein Kommando beim Loslassen, Auswahl und Ansicht.
 
-import { applyCommand, type Command } from "../../core/scene/commands";
-import { isSimplePolygon, type Point } from "../../core/scene/geometry";
+import { annotationBox, nextAnnotationId, sceneAnnotations } from "../../core/scene/annotations";
+import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
+import { pathFromWorldContours } from "../../core/scene/create";
+import { strokeToPath } from "../../core/scene/fit";
+import { isSimplePolygon, localToWorld, type Point } from "../../core/scene/geometry";
+import { lockViolation, shapeLock } from "../../core/scene/lock";
+import { edgeSegment, fanDirection, pickOutlet } from "../../core/scene/outlet";
+import { cubicPoint, type PathGeometry, segmentsOf, toPath, validatePath } from "../../core/scene/path";
+import { flipShape, pivotSnapPoints, rotateAbout, selectionPivot, snapAngle } from "../../core/scene/rotate";
 import { nextSensorId, sceneSensors } from "../../core/scene/sensors";
-import type { SceneDocument, Sensor, SensorGeometry, SensorKind, Shape } from "../../core/scene/types";
+import type {
+  Annotation,
+  Geometry,
+  PathNode,
+  SceneDocument,
+  Sensor,
+  SensorGeometry,
+  SensorKind,
+  Shape,
+  ShapeLock,
+} from "../../core/scene/types";
+import { deleteNode, insertNode, moveHandle, moveNode, toggleSegment } from "./node-ops";
 import {
   containsPoint,
   HANDLES,
@@ -17,23 +35,38 @@ import {
   type Placement,
   polygonFromPoints,
   resizeShape,
-  rotateShape,
   type ShapeKind,
   shapeFromDrag,
+  worldToLocal,
 } from "./shape-ops";
 import { snap, snapStep } from "./units";
 import { panBy, screenToWorld, type View, worldToScreen, zoomAt } from "./viewport";
 
-export type Tool = "select" | "rect" | "ellipse" | "polygon" | SensorKind | "hand" | "zoom";
+export type Tool =
+  | "select"
+  | "rect"
+  | "ellipse"
+  | "polygon"
+  | "spline"
+  | "freehand"
+  | SensorKind
+  | "heat"
+  | "text"
+  | "hand"
+  | "zoom";
 export const TOOLS: readonly Tool[] = [
   "select",
   "rect",
   "ellipse",
   "polygon",
+  "spline",
+  "freehand",
   "thermometer",
   "heatFlux",
   "areaMean",
   "anemometer",
+  "heat",
+  "text",
   "hand",
   "zoom",
 ];
@@ -72,6 +105,27 @@ export interface EditorHost {
   selectSensor?(id: string | null): void;
   /** Name (sprachabhängig) eines neuen Sensors */
   newSensorName?(kind: SensorKind, id: string): string;
+  /** ausgewähltes Feldobjekt (Task_34; schließt Form- und Sensorauswahl aus) */
+  selectedAnnotation?(): string | null;
+  selectAnnotation?(id: string | null): void;
+  /** Vorgabetext (sprachabhängig) eines neuen Textfelds */
+  newText?(): string;
+  /** Wärmetropfer (Task_35): Weltposition, Umschalt = kühlen; null = losgelassen */
+  heatBrush?(b: { at: Point; cool: boolean } | null): void;
+  /** Radius des Wärmetropfers, m (für den Kreis im Overlay) */
+  brushRadius?(): number;
+  /** Mehrfachauswahl (Task_23): alle ausgewählten Formen, die primäre zuletzt */
+  selection?(): readonly string[];
+  setSelection?(ids: readonly string[]): void;
+  /** Hinweis an den Nutzer (i18n-Schlüssel ohne Präfix, z. B. "freehand.selfIntersection") */
+  notify?(key: string): void;
+}
+
+/** Knoten im Bildschirm: Lage und (falls gekrümmt) Griffenden. */
+export interface OverlayNode {
+  at: [number, number];
+  in: [number, number] | null;
+  out: [number, number] | null;
 }
 
 /** Overlay-Zustand für die Darstellung (Bildschirm-Pixel bzw. m für Maße). */
@@ -80,23 +134,57 @@ export interface EditorOverlay {
   dims: { w: number; h: number; at: [number, number] } | null;
   /** offenes Polygon: gesetzte Punkte und Gummiband zum Zeiger (Bildschirm) */
   polygon: { points: [number, number][]; rubber: [number, number] | null; canClose: boolean } | null;
+  /** offener Spline: SVG-Pfad (Bildschirm) inkl. Gummiband, Knoten mit Griffen */
+  spline: { d: string; nodes: OverlayNode[]; canClose: boolean } | null;
+  /** laufender Freihandstrich (Bildschirm) */
+  stroke: [number, number][] | null;
+  /** Knotenmodus: Knoten der Form (Bildschirm), aktiver Knoten bzw. aktive Kante */
+  nodes: { points: OverlayNode[]; active: number | null; activeSegment: number | null } | null;
+  /** Drehpunkt der Auswahl (Bildschirm); null, wenn nichts drehbar ausgewählt ist (Task_27) */
+  pivot: [number, number] | null;
+  /** Winkel-Chip beim Drehen: resultierende Drehung der primären Form (°) an der Zeigerposition */
+  angle: { deg: number; at: [number, number] } | null;
+  /** Sperrstufen der primären Form (null ohne Auswahl) */
+  locked: Required<ShapeLock> | null;
+  /**
+   * Modus „Austrittsfläche wählen“ (Task_30): Kante unter dem Zeiger (Bildschirm) bzw. bei Ellipse/Kurve
+   * Randpunkt und Richtung (Bildschirmwinkel, rad, y nach unten); null außerhalb des Modus.
+   */
+  outlet: {
+    edge: [[number, number], [number, number]] | null;
+    at: [number, number] | null;
+    dir: number | null;
+  } | null;
+  /** Wärmetropfer (Task_35): Mittelpunkt und Radius (Bildschirm), kühlen; null ohne gedrückten Tropfer */
+  brush: { at: [number, number]; r: number; cool: boolean } | null;
 }
 
 type Gesture =
   | {
       kind: "pending";
       start: [number, number];
-      target: "move" | "draw" | "pan" | "zoom" | "sensor" | "moveSensor";
+      target: "move" | "draw" | "pan" | "zoom" | "sensor" | "moveSensor" | "text" | "moveAnnot";
       id?: string;
     }
   | { kind: "sensorDraw"; sensor: SensorKind; a: Point }
   | { kind: "sensorMove"; id: string; start: Point; orig: Sensor }
+  | { kind: "annotMove"; id: string; start: Point; orig: Annotation }
   | { kind: "draw"; shape: "rect" | "ellipse"; a: Point }
   | { kind: "move"; id: string; start: Point; orig: Shape }
   | { kind: "resize"; id: string; handle: Handle; orig: Shape }
-  | { kind: "rotate"; id: string; start: Point; orig: Shape }
+  | { kind: "rotate"; origs: Shape[]; pivot: Point; start: Point }
+  | { kind: "twist"; origs: Shape[]; pivot: Point; a0: number }
+  | { kind: "pivot"; id: string }
   | { kind: "pan"; last: [number, number] }
-  | { kind: "pinch" };
+  | { kind: "pinch" }
+  | { kind: "splineNode"; at: Point; start: [number, number]; out: Point | null }
+  | { kind: "freehand"; pts: [number, number][]; type: PointerInput["type"] }
+  | { kind: "brush"; at: [number, number]; cool: boolean }
+  | { kind: "nodePending"; start: [number, number]; target: NodeTarget }
+  | { kind: "nodeDrag"; target: NodeTarget; orig: Shape; valid: Geometry | null };
+
+/** Ziel im Knotenmodus: Kontur ci, Knoten ni, Knoten selbst oder einer seiner Griffe. */
+type NodeTarget = { ci: number; ni: number; part: "node" | "in" | "out" };
 
 /** Bewegung (px), ab der aus einem Klick eine Ziehgeste wird. */
 const DRAG_PX = { mouse: 3, pen: 3, touch: 6 } as const;
@@ -108,11 +196,18 @@ const ROTATE_PX = { mouse: 14, pen: 16, touch: 22 } as const;
 const CLOSE_PX = { mouse: 8, pen: 10, touch: 22 } as const;
 /** Drehung mit Umschalt rastet auf 15°. */
 const ROTATE_STEP = Math.PI / 12;
+/** Abstand des Drehgriffs über der oberen Kante der Auswahl (px, Design „Drehen und Sperren“). */
+export const ROTATE_HANDLE_PX = 24;
+/** Trefferradius des Drehpunkt-Markers (px); Touch kleiner als ein Griff, damit Verschieben möglich bleibt. */
+const PIVOT_PX = { mouse: 6, pen: 8, touch: 12 } as const;
 const WHEEL_ZOOM = 0.0015;
 /** Trefferradius eines Sensor-Pins (px): Pin 14 px; Touch halbe --touch-target. */
 const SENSOR_PX = { mouse: 8, pen: 10, touch: 22 } as const;
 /** Standardgrößen per Klick gesetzter Sensoren (Bildschirm-px): Linienlänge, Rechteckkante. */
 const SENSOR_DEFAULT_PX = { heatFlux: 60, areaMean: 40 } as const;
+/** Texthöhe eines per Klick gesetzten Textfelds (Bildschirm-px) und Trefferzugabe um Feldobjekte (px). */
+const TEXT_DEFAULT_PX = 16;
+const ANNOT_PX = { mouse: 2, pen: 4, touch: 12 } as const;
 const CLICK_ZOOM = 2;
 
 const dist = (a: readonly number[], b: readonly number[]) =>
@@ -130,6 +225,28 @@ export class EditorController {
   private readonly pointers = new Map<number, [number, number]>();
   private pinchStart: { d: number; mid: [number, number]; view: View } | null = null;
   private readonly listeners = new Set<() => void>();
+  /** offener Spline: Knoten in Welt (Griffe relativ) */
+  private spl: PathNode[] = [];
+  private splPointer: Point | null = null;
+  /** Knotenmodus: Form-ID, aktiver Knoten bzw. aktive Kante (Kontur, Index) */
+  private nodeId: string | null = null;
+  private activeNode: [number, number] | null = null;
+  private activeSeg: [number, number] | null = null;
+  /** eigener Drehpunkt (Welt) der ausgewählten Form; gilt, solange sie allein ausgewählt ist */
+  private pivotAt: { id: string; at: Point } | null = null;
+  /** Winkel-Chip während einer Drehgeste */
+  private angleChip: EditorOverlay["angle"] = null;
+  /** Modus „Austrittsfläche wählen“ (Task_30): Form-ID und Hervorhebung unter dem Zeiger */
+  private outletId: string | null = null;
+  private outletHover: {
+    edge: [[number, number], [number, number]] | null;
+    at: [number, number] | null;
+    dir: number | null;
+  } = {
+    edge: null,
+    at: null,
+    dir: null,
+  };
 
   constructor(private readonly host: EditorHost) {}
 
@@ -163,12 +280,241 @@ export class EditorController {
             canClose: this.poly.length >= 3,
           }
         : null;
-    return { dims: this.dims, polygon };
+    const g = this.gesture;
+    return {
+      dims: this.dims,
+      polygon,
+      spline: this.splineOverlay(),
+      stroke: g?.kind === "freehand" ? g.pts.slice() : null,
+      nodes: this.nodesOverlay(),
+      pivot: this.pivotScreen(),
+      angle: this.angleChip,
+      locked: this.selectedShape() ? shapeLock(this.selectedShape() as Shape) : null,
+      outlet: this.outletId ? { ...this.outletHover } : null,
+      brush:
+        g?.kind === "brush"
+          ? { at: [g.at[0], g.at[1]], r: (this.host.brushRadius?.() ?? 0) * v.scale, cool: g.cool }
+          : null,
+    };
   }
 
-  /** Läuft gerade eine Geste oder ein offenes Polygon? */
+  // ---- Austrittsfläche (Task_30) ----
+
+  /** Modus „Austrittsfläche wählen“ für den ausgewählten Ventilator an/aus. @returns true, wenn aktiv */
+  setOutletPick(on: boolean): boolean {
+    const s = this.selectedShape();
+    const next = on && s?.role.kind === "fan" ? s.id : null;
+    if (next) this.cancel();
+    this.outletId = next;
+    this.outletHover = { edge: null, at: null, dir: null };
+    this.changed();
+    return next !== null;
+  }
+
+  get outletPickActive(): boolean {
+    return this.outletId !== null;
+  }
+
+  private outletShape(): Shape | null {
+    const id = this.outletId;
+    return id ? (this.host.doc().shapes.find((s) => s.id === id) ?? null) : null;
+  }
+
+  /** Austrittsfläche unter dem Zeiger (Kante oder Richtung); `inside`: Klick im Inneren zählt */
+  private outletAt(s: Shape, p: PointerInput, inside: boolean) {
+    const v = this.host.view();
+    return pickOutlet(s, screenToWorld(v, [p.x, p.y]), HANDLE_PX[p.type] / v.scale, {
+      inside,
+      snap: p.shift ? "step15" : "axes",
+    });
+  }
+
+  private setOutlet(s: Shape, p: PointerInput, inside: boolean): boolean {
+    const o = this.outletAt(s, p, inside);
+    if (!o || s.role.kind !== "fan") return false;
+    this.host.commit({ type: "updateShape", id: s.id, changes: { role: { ...s.role, outlet: o } } });
+    return true;
+  }
+
+  private outletHoverAt(p: PointerInput): void {
+    const s = this.outletShape();
+    const v = this.host.view();
+    const o = s ? this.outletAt(s, p, true) : null;
+    if (!s || !o) this.outletHover = { edge: null, at: null, dir: null };
+    else if ("edge" in o) {
+      const seg = edgeSegment(s.geometry, o.edge);
+      this.outletHover = {
+        edge: seg
+          ? [
+              worldToScreen(v, localToWorld(s.transform, seg[0])),
+              worldToScreen(v, localToWorld(s.transform, seg[1])),
+            ]
+          : null,
+        at: null,
+        dir: null,
+      };
+    } else {
+      const probe: Shape = s.role.kind === "fan" ? { ...s, role: { ...s.role, outlet: o } } : s;
+      this.outletHover = { edge: null, at: [p.x, p.y], dir: -fanDirection(probe) };
+    }
+    this.changed();
+  }
+
+  // ---- Drehen und Sperren (Task_27) ----
+
+  /** ausgewählte Formen (primäre zuletzt) */
+  private selectedShapes(): Shape[] {
+    const doc = this.host.doc();
+    const ids = this.host.selection?.() ?? (this.host.selected() ? [this.host.selected() as string] : []);
+    return ids.map((id) => doc.shapes.find((s) => s.id === id)).filter((s): s is Shape => !!s);
+  }
+
+  /** Drehpunkt der Auswahl (Welt): eigener Marker bei Einzelauswahl, sonst Position bzw. Hüllenmitte */
+  pivot(): Point | null {
+    const shapes = this.selectedShapes();
+    if (shapes.length === 0) return null;
+    const s = shapes[0] as Shape;
+    if (shapes.length === 1 && this.pivotAt?.id === s.id && !shapeLock(s).position) return this.pivotAt.at;
+    return selectionPivot(shapes);
+  }
+
+  private pivotScreen(): [number, number] | null {
+    if (this.nodeId) return null;
+    const shapes = this.selectedShapes();
+    if (shapes.length === 0 || shapes.some((s) => shapeLock(s).rotation)) return null;
+    const p = this.pivot();
+    return p ? worldToScreen(this.host.view(), p) : null;
+  }
+
+  /** Sperre verletzt? Dann Hinweis und true. */
+  private blocked(shape: Shape, next: Placement): boolean {
+    const v = lockViolation(shape, next);
+    if (!v) return false;
+    this.host.notify?.("lock.locked");
+    return true;
+  }
+
+  /** Kommando für neue Lagen mehrerer Formen (eine Form: ein Kommando, sonst ein Stapel). */
+  private placementsCommand(items: { shape: Shape; pl: Placement }[]): Command | null {
+    const cmds: Command[] = [];
+    for (const { shape: s, pl } of items) {
+      const geo = pl.geometry !== s.geometry;
+      const t = pl.transform;
+      const o = s.transform;
+      const moved = t.x !== o.x || t.y !== o.y || t.rotation !== o.rotation;
+      if (geo || pl.role)
+        cmds.push({
+          type: "updateShape",
+          id: s.id,
+          changes: { ...(geo ? { geometry: pl.geometry } : {}), ...(pl.role ? { role: pl.role } : {}) },
+        });
+      if (moved) cmds.push({ type: "transformShape", id: s.id, transform: { ...t } });
+    }
+    if (cmds.length === 0) return null;
+    return cmds.length === 1 ? (cmds[0] as Command) : { type: "batch", commands: cmds };
+  }
+
+  /** Dreht die Auswahl um den Drehpunkt (Tastatur, Menü). @returns true bei einer Änderung */
+  rotateSelection(angle: number): boolean {
+    const shapes = this.selectedShapes();
+    const pivot = this.pivot();
+    if (shapes.length === 0 || !pivot || this.nodeId) return false;
+    const items = shapes.map((s) => ({ shape: s, pl: rotateAbout(s, pivot, angle) }));
+    if (items.some((it) => this.blocked(it.shape, it.pl))) return false;
+    const cmd = this.placementsCommand(items);
+    if (!cmd) return false;
+    this.host.commit(cmd);
+    this.changed();
+    return true;
+  }
+
+  /** Spiegelt die Auswahl an der Achse durch den Drehpunkt („h“ links ↔ rechts, „v“ oben ↔ unten). */
+  flipSelection(axis: "h" | "v"): boolean {
+    const shapes = this.selectedShapes();
+    const pivot = this.pivot();
+    if (shapes.length === 0 || !pivot || this.nodeId) return false;
+    const items = shapes.map((s) => ({ shape: s, pl: flipShape(s, axis, pivot) }));
+    // Spiegeln ändert Umriss und Drehung: Größe und Drehung dürfen nicht gesperrt sein
+    if (
+      shapes.some((s) => shapeLock(s).size || shapeLock(s).rotation) ||
+      items.some((it) => this.blocked(it.shape, it.pl))
+    ) {
+      this.host.notify?.("lock.locked");
+      return false;
+    }
+    const cmd = this.placementsCommand(items);
+    if (!cmd) return false;
+    this.host.commit(cmd);
+    this.changed();
+    return true;
+  }
+
+  /** Drehpunkt-Marker unter dem Zeiger? */
+  /**
+   * Drehpunkt-Marker unter dem Zeiger? Am Standardort (Lage der Form) nur mit Alt – sonst verschiebt Ziehen
+   * an der Mitte die Form wie bisher; ein schon versetzter Marker lässt sich direkt ziehen.
+   */
+  private pivotHit(p: PointerInput): boolean {
+    const ps = this.pivotScreen();
+    if (!ps || this.selectedShapes().length !== 1) return false;
+    const s = this.selectedShapes()[0] as Shape;
+    if (shapeLock(s).position) return false;
+    if (this.pivotAt?.id !== s.id && !p.alt) return false;
+    return dist(ps, [p.x, p.y]) <= PIVOT_PX[p.type];
+  }
+
+  /** Drehgriff (Stiel über der oberen Kante) unter dem Zeiger? */
+  private rotateHandleHit(p: PointerInput): boolean {
+    const s = this.selectedShape();
+    if (!s || this.nodeId || shapeLock(s).rotation) return false;
+    const v = this.host.view();
+    const t = handlePoints(s).t;
+    const up: Point = [-Math.sin(s.transform.rotation), Math.cos(s.transform.rotation)];
+    const k = ROTATE_HANDLE_PX / v.scale;
+    const hp = worldToScreen(v, [t[0] + up[0] * k, t[1] + up[1] * k]);
+    return dist(hp, [p.x, p.y]) <= HANDLE_PX[p.type];
+  }
+
+  private startRotate(start: Point): void {
+    const origs = this.selectedShapes();
+    const pivot = this.pivot();
+    if (origs.length === 0 || !pivot) return;
+    this.gesture = { kind: "rotate", origs, pivot, start };
+  }
+
+  /** Vorschau einer Drehung der Auswahl um `delta` (rad); Umschalt rastet die primäre Drehung auf 15°. */
+  private previewRotation(
+    origs: Shape[],
+    pivot: Point,
+    delta: number,
+    shift: boolean,
+    at: [number, number],
+  ): void {
+    const prim = origs.at(-1) as Shape;
+    let d = delta;
+    if (shift) d = snapAngle(prim.transform.rotation + delta, ROTATE_STEP) - prim.transform.rotation;
+    const items = origs.map((s) => ({ shape: s, pl: rotateAbout(s, pivot, d) }));
+    if (items.some((it) => lockViolation(it.shape, it.pl))) return;
+    const cmd = this.placementsCommand(items);
+    const r = (items.at(-1) as { pl: Placement }).pl.transform.rotation;
+    this.angleChip = { deg: (r * 180) / Math.PI, at };
+    if (cmd) this.showPreview(cmd);
+    else {
+      this.lastDoc = this.host.doc();
+      this.host.preview(this.lastDoc);
+    }
+    this.changed();
+  }
+
+  /** Läuft gerade eine Geste, ein offenes Polygon/Spline oder der Knotenmodus? */
   get busy(): boolean {
-    return this.gesture !== null || this.poly.length > 0;
+    return (
+      this.gesture !== null ||
+      this.poly.length > 0 ||
+      this.spl.length > 0 ||
+      this.nodeId !== null ||
+      this.outletId !== null
+    );
   }
 
   private world(p: { x: number; y: number }, snapOn: boolean): [number, number] {
@@ -188,17 +534,19 @@ export class EditorController {
   private handleAt(p: PointerInput): { handle: Handle; rotate: boolean } | null {
     const s = this.selectedShape();
     if (!s) return null;
+    const lock = shapeLock(s);
+    if (this.rotateHandleHit(p)) return { handle: "t", rotate: true };
     const v = this.host.view();
     const hp = handlePoints(s);
     const r = HANDLE_PX[p.type];
     let best: { handle: Handle; d: number } | null = null;
-    for (const h of HANDLES) {
+    for (const h of lock.size ? [] : HANDLES) {
       const d = dist(worldToScreen(v, hp[h]), [p.x, p.y]);
       if (d <= r && (!best || d < best.d)) best = { handle: h, d };
     }
     if (best) return { handle: best.handle, rotate: false };
     const inside = containsPoint(s, screenToWorld(v, [p.x, p.y]));
-    if (inside) return null;
+    if (inside || lock.rotation) return null;
     for (const h of ["tl", "tr", "br", "bl"] as const) {
       if (dist(worldToScreen(v, hp[h]), [p.x, p.y]) <= r + ROTATE_PX[p.type])
         return { handle: h, rotate: true };
@@ -208,6 +556,7 @@ export class EditorController {
 
   /** CSS-Cursor für die Zeigerposition (Hover). */
   cursorAt(p: PointerInput): string {
+    if (this.outletId) return "crosshair";
     switch (this._tool) {
       case "hand":
         return this.gesture?.kind === "pan" ? "grabbing" : "grab";
@@ -216,13 +565,20 @@ export class EditorController {
       case "rect":
       case "ellipse":
       case "polygon":
+      case "spline":
+      case "freehand":
       case "thermometer":
       case "heatFlux":
       case "areaMean":
       case "anemometer":
+      case "heat":
         return "crosshair";
+      case "text":
+        return "text";
       case "select": {
-        if (this.sensorAt(p)) return "move";
+        if (this.nodeId) return this.nodeTargetAt(p) ? "move" : this.segmentAt(p) ? "copy" : "default";
+        if (this.sensorAt(p) || this.annotationAt(p, false)) return "move";
+        if (this.pivotHit(p)) return "crosshair";
         const h = this.handleAt(p);
         if (h?.rotate) return "grab";
         if (h) {
@@ -257,6 +613,12 @@ export class EditorController {
       // zweiter Finger: laufende Geste verwerfen, Pinch/Schwenken beginnen
       this.abortGesture();
       const [a, b] = [...this.pointers.values()] as [[number, number], [number, number]];
+      // beide Finger auf der ausgewählten Form: Form drehen statt Ansicht zoomen (Task_27)
+      const twist = this.twistStart(a, b);
+      if (twist) {
+        this.gesture = twist;
+        return;
+      }
       this.pinchStart = {
         d: Math.max(1, dist(a, b)),
         mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
@@ -267,6 +629,15 @@ export class EditorController {
     }
     if (this.pointers.size > 1) return;
     const start: [number, number] = [p.x, p.y];
+    if (this.outletId) {
+      // Modus „Austrittsfläche wählen“: ein Klick setzt die Fläche (oder bricht außerhalb ab), dann Ende
+      const s = this.outletShape();
+      if (s) this.setOutlet(s, p, true);
+      this.outletId = null;
+      this.outletHover = { edge: null, at: null, dir: null };
+      this.changed();
+      return;
+    }
     switch (this._tool) {
       case "hand":
         this.gesture = { kind: "pan", last: start };
@@ -281,15 +652,36 @@ export class EditorController {
       case "polygon":
         this.polygonClick(p);
         return;
+      case "spline": {
+        const at = this.world(p, !p.alt);
+        this.gesture = { kind: "splineNode", at, start, out: null };
+        return;
+      }
+      case "freehand":
+        this.gesture = { kind: "freehand", pts: [start], type: p.type };
+        this.changed();
+        return;
       case "thermometer":
       case "heatFlux":
       case "areaMean":
       case "anemometer":
         this.gesture = { kind: "pending", start, target: "sensor" };
         return;
+      case "text":
+        this.gesture = { kind: "pending", start, target: "text" };
+        return;
+      case "heat":
+        this.gesture = { kind: "brush", at: start, cool: !!p.shift };
+        this.host.heatBrush?.({ at: screenToWorld(this.host.view(), start), cool: !!p.shift });
+        this.changed();
+        return;
       case "select": {
+        if (this.nodeId) {
+          if (this.nodeDown(p)) return;
+        }
         const hitS = this.sensorAt(p);
         if (hitS) {
+          this.clearAnnotation();
           if (hitS !== this.host.selectedSensor?.()) {
             this.host.selectSensor?.(hitS);
             this.changed();
@@ -297,21 +689,54 @@ export class EditorController {
           this.gesture = { kind: "pending", start, target: "moveSensor", id: hitS };
           return;
         }
+        if (this.pivotHit(p)) {
+          const s = this.selectedShape() as Shape;
+          this.gesture = { kind: "pivot", id: s.id };
+          return;
+        }
+        // Alt-Klick auf eine Kante des ausgewählten Ventilators: Austrittsfläche direkt setzen (Task_30)
+        if (p.alt) {
+          const s = this.selectedShape();
+          if (s?.role.kind === "fan" && this.setOutlet(s, p, false)) {
+            this.changed();
+            return;
+          }
+        }
         const h = this.handleAt(p);
         const s = this.selectedShape();
         if (h && s) {
-          this.gesture = h.rotate
-            ? { kind: "rotate", id: s.id, start: screenToWorld(this.host.view(), start), orig: s }
-            : { kind: "resize", id: s.id, handle: h.handle, orig: s };
+          if (h.rotate) this.startRotate(screenToWorld(this.host.view(), start));
+          else this.gesture = { kind: "resize", id: s.id, handle: h.handle, orig: s };
+          return;
+        }
+        const front = this.annotationAt(p, false);
+        if (front) {
+          this.pickAnnotation(front, start);
           return;
         }
         const tol = HANDLE_PX[p.type] / 4 / this.host.view().scale;
         const id = hitShape(this.host.doc(), screenToWorld(this.host.view(), start), tol);
+        // Hintergrundbilder verdecken die Formen nicht: nur ohne Formtreffer
+        const back = id ? null : this.annotationAt(p, true);
+        if (back) {
+          this.pickAnnotation(back, start);
+          return;
+        }
+        this.clearAnnotation();
         if (this.host.selectedSensor?.()) {
           this.host.selectSensor?.(null);
           this.changed();
         }
-        if (id !== this.host.selected()) {
+        if (p.shift && id && this.host.setSelection) {
+          const cur =
+            this.host.selection?.() ?? (this.host.selected() ? [this.host.selected() as string] : []);
+          const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+          this.host.setSelection(next);
+          this.gesture = null;
+          this.changed();
+          return;
+        }
+        if (id !== this.host.selected() || (this.host.selection?.().length ?? 1) > 1) {
           this.host.select(id);
           this.changed();
         }
@@ -324,6 +749,10 @@ export class EditorController {
   move(p: PointerInput): void {
     if (this.pointers.has(p.id)) this.pointers.set(p.id, [p.x, p.y]);
     const g = this.gesture;
+    if (this.outletId && !g) {
+      this.outletHoverAt(p);
+      return;
+    }
     if (this._tool === "polygon" && !g) {
       this.polyType = p.type;
       this.polyPointer = [p.x, p.y];
@@ -331,9 +760,56 @@ export class EditorController {
       this.changed();
       return;
     }
+    if (this._tool === "spline" && !g) {
+      this.splPointer = this.world(p, !p.alt);
+      this.changed();
+      return;
+    }
     if (!g) return;
+    if (g.kind === "freehand") {
+      g.pts.push([p.x, p.y]);
+      this.changed();
+      return;
+    }
+    if (g.kind === "brush") {
+      g.at = [p.x, p.y];
+      this.host.heatBrush?.({ at: screenToWorld(this.host.view(), g.at), cool: g.cool });
+      this.changed();
+      return;
+    }
+    if (g.kind === "splineNode") {
+      if (!g.out && dist(g.start, [p.x, p.y]) < DRAG_PX[p.type]) return;
+      const w = this.world(p, false);
+      g.out = [w[0] - g.at[0], w[1] - g.at[1]];
+      this.splPointer = null;
+      this.changed();
+      return;
+    }
+    if (g.kind === "nodePending") {
+      if (dist(g.start, [p.x, p.y]) < DRAG_PX[p.type]) return;
+      const s = this.nodeShape();
+      if (!s) return;
+      this.gesture = { kind: "nodeDrag", target: g.target, orig: s, valid: null };
+    }
+    const ng = this.gesture;
+    if (ng?.kind === "nodeDrag") {
+      this.nodeDragMove(ng, p);
+      return;
+    }
     if (g.kind === "pinch") {
       this.pinchMove();
+      return;
+    }
+    if (g.kind === "twist") {
+      if (this.pointers.size < 2) return;
+      const [a, b] = [...this.pointers.values()] as [[number, number], [number, number]];
+      // Bildschirm y nach unten: Weltwinkel = −Bildschirmwinkel
+      const delta = -(Math.atan2(b[1] - a[1], b[0] - a[0]) - g.a0);
+      this.previewRotation(g.origs, g.pivot, delta, false, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      return;
+    }
+    if (g.kind === "pivot") {
+      this.pivotMove(g.id, p);
       return;
     }
     if (g.kind === "pending") {
@@ -408,15 +884,27 @@ export class EditorController {
         });
         return;
       }
-      case "rotate": {
-        const pl = rotateShape(cur.orig, cur.start, screenToWorld(this.host.view(), [p.x, p.y]), {
-          ...(p.shift ? { step: ROTATE_STEP } : {}),
-        });
+      case "annotMove": {
+        const w = screenToWorld(this.host.view(), [p.x, p.y]);
+        let dx = w[0] - cur.start[0];
+        let dy = w[1] - cur.start[1];
+        if (snapOn) {
+          const st = snapStep(this.host.view().scale);
+          dx = snap(dx, st);
+          dy = snap(dy, st);
+        }
         this.showPreview({
-          type: "transformShape",
+          type: "updateAnnotation",
           id: cur.id,
-          transform: { rotation: pl.transform.rotation },
+          changes: annotationOffset(cur.orig, dx, dy),
         });
+        return;
+      }
+      case "rotate": {
+        const w = screenToWorld(this.host.view(), [p.x, p.y]);
+        const a0 = Math.atan2(cur.start[1] - cur.pivot[1], cur.start[0] - cur.pivot[0]);
+        const a1 = Math.atan2(w[1] - cur.pivot[1], w[0] - cur.pivot[0]);
+        this.previewRotation(cur.origs, cur.pivot, a1 - a0, !!p.shift, [p.x, p.y]);
         return;
       }
     }
@@ -426,6 +914,12 @@ export class EditorController {
     this.pointers.delete(p.id);
     const g = this.gesture;
     if (!g) return;
+    if (g.kind === "brush") {
+      this.gesture = null;
+      this.host.heatBrush?.(null);
+      this.changed();
+      return;
+    }
     if (g.kind === "pinch") {
       if (this.pointers.size === 0) {
         this.gesture = null;
@@ -433,9 +927,54 @@ export class EditorController {
       }
       return;
     }
+    if (g.kind === "twist") {
+      if (this.pointers.size > 0) return;
+      this.gesture = null;
+      this.angleChip = null;
+      this.host.preview(null);
+      const last = this.lastDoc;
+      this.lastDoc = null;
+      const cmd = last ? this.rotationCommand(g.origs, last) : null;
+      if (cmd) this.host.commit(cmd);
+      this.changed();
+      return;
+    }
+    if (g.kind === "pivot") {
+      this.gesture = null;
+      this.changed();
+      return;
+    }
+    if (g.kind === "splineNode") {
+      this.gesture = null;
+      this.splineUp(g, p);
+      return;
+    }
+    if (g.kind === "freehand") {
+      this.gesture = null;
+      g.pts.push([p.x, p.y]);
+      this.finishFreehand(g.pts, g.type);
+      return;
+    }
+    if (g.kind === "nodePending") {
+      this.gesture = null;
+      this.changed();
+      return;
+    }
+    if (g.kind === "nodeDrag") {
+      this.gesture = null;
+      this.host.preview(null);
+      if (g.valid) this.commitNodeGeometry(g.orig, g.valid);
+      this.changed();
+      return;
+    }
     if (g.kind === "pending" && g.target === "sensor" && isSensorTool(this._tool)) {
       this.gesture = null;
       this.placeSensor(this._tool, this.world(p, !p.alt));
+      return;
+    }
+    if (g.kind === "pending" && g.target === "text") {
+      this.gesture = null;
+      this.placeText(this.world(p, !p.alt));
       return;
     }
     if (g.kind === "pending" && g.target === "zoom") {
@@ -446,6 +985,7 @@ export class EditorController {
     const last = this.lastDoc;
     this.lastDoc = null;
     this.dims = null;
+    this.angleChip = null;
     if (g.kind === "pending" || g.kind === "pan") {
       this.changed();
       return;
@@ -471,9 +1011,16 @@ export class EditorController {
   /** Bricht die laufende Geste bzw. das offene Polygon ab. @returns true, wenn etwas abgebrochen wurde */
   cancel(): boolean {
     const had = this.busy;
+    this.outletId = null;
+    this.outletHover = { edge: null, at: null, dir: null };
     this.abortGesture();
     this.poly = [];
     this.polyPointer = null;
+    this.spl = [];
+    this.splPointer = null;
+    this.nodeId = null;
+    this.activeNode = null;
+    this.activeSeg = null;
     this.pointers.clear();
     this.pinchStart = null;
     if (had) this.changed();
@@ -483,8 +1030,19 @@ export class EditorController {
   private abortGesture(): void {
     const g = this.gesture;
     this.gesture = null;
+    if (g?.kind === "brush") this.host.heatBrush?.(null);
     this.dims = null;
-    if (this.lastDoc || this.poly.length > 0 || (g && g.kind !== "pending" && g.kind !== "pan")) {
+    this.angleChip = null;
+    if (
+      this.lastDoc ||
+      this.poly.length > 0 ||
+      (g &&
+        g.kind !== "pending" &&
+        g.kind !== "pan" &&
+        g.kind !== "freehand" &&
+        g.kind !== "splineNode" &&
+        g.kind !== "brush")
+    ) {
       this.host.preview(null);
     }
     this.lastDoc = null;
@@ -497,17 +1055,35 @@ export class EditorController {
 
   /** Doppelklick/Doppeltipp: Polygon schließen bzw. Form auswählen. @returns ID der Form unter dem Zeiger */
   doubleClick(p: PointerInput): string | null {
-    if (this._tool === "polygon") {
+    if (this._tool === "polygon" || this._tool === "spline") {
       this.finishPolygon();
       return null;
     }
+    if (this._tool === "select" && this.nodeId) {
+      if (this.nodeTargetAt(p)) return this.nodeId;
+      const seg = this.segmentAt(p);
+      if (seg) {
+        const s = this.nodeShape() as Shape;
+        const g = insertNode(toPath(s.geometry), seg.ci, seg.si, seg.t);
+        this.commitNodeGeometry(s, g);
+        this.activeNode = [seg.ci, seg.si + 1];
+        this.activeSeg = null;
+        this.changed();
+        return this.nodeId;
+      }
+    }
     const id = hitShape(this.host.doc(), screenToWorld(this.host.view(), [p.x, p.y]));
     if (id) this.host.select(id);
+    if (id && this._tool === "select") {
+      const s = this.host.doc().shapes.find((x) => x.id === id);
+      if (s && (s.geometry.kind === "polygon" || s.geometry.kind === "path")) this.editNodes(id);
+    }
     return id;
   }
 
-  /** Schließt das offene Polygon (Enter). @returns true, wenn eine Form entstanden ist */
+  /** Schließt das offene Polygon bzw. den offenen Spline (Enter). @returns true, wenn eine Form entstanden ist */
   finishPolygon(): boolean {
+    if (this._tool === "spline") return this.finishSpline();
     const pts = this.poly;
     if (pts.length < 3 || !isSimplePolygon(pts)) return false;
     const pl = polygonFromPoints(pts);
@@ -528,8 +1104,13 @@ export class EditorController {
     return true;
   }
 
-  /** Entfernt den letzten Polygonpunkt (Rücktaste). @returns true, wenn ein Polygon offen war */
+  /** Entfernt den letzten Polygonpunkt bzw. Splineknoten (Rücktaste). @returns true, wenn eines offen war */
   removeLastPoint(): boolean {
+    if (this.spl.length > 0) {
+      this.spl = this.spl.slice(0, -1);
+      this.changed();
+      return true;
+    }
     if (this.poly.length === 0) return false;
     this.poly = this.poly.slice(0, -1);
     if (this.poly.length === 0) this.host.preview(null);
@@ -593,6 +1174,11 @@ export class EditorController {
       }
       case "move": {
         const s = this.host.doc().shapes.find((x) => x.id === g.id);
+        if (s && shapeLock(s).position) {
+          this.host.notify?.("lock.locked");
+          this.gesture = null;
+          return;
+        }
         this.gesture = s ? { kind: "move", id: s.id, start: screenToWorld(v, g.start), orig: s } : null;
         return;
       }
@@ -610,6 +1196,14 @@ export class EditorController {
         this.gesture = s ? { kind: "sensorMove", id: s.id, start: screenToWorld(v, g.start), orig: s } : null;
         return;
       }
+      case "moveAnnot": {
+        const a = sceneAnnotations(this.host.doc()).find((x) => x.id === g.id);
+        this.gesture = a ? { kind: "annotMove", id: a.id, start: screenToWorld(v, g.start), orig: a } : null;
+        return;
+      }
+      case "text":
+        // Ziehen mit dem Text-Werkzeug: Setzpunkt beim Loslassen
+        return;
       case "pan":
         this.gesture = { kind: "pan", last: g.start };
         return;
@@ -618,6 +1212,51 @@ export class EditorController {
         this.gesture = { kind: "pan", last: g.start };
         return;
     }
+  }
+
+  /** Kommando für die Drehung aus dem letzten Vorschaustand (eine Undo-Stufe). */
+  private rotationCommand(origs: Shape[], last: SceneDocument): Command | null {
+    const items = origs.flatMap((o) => {
+      const s = last.shapes.find((x) => x.id === o.id);
+      return s ? [{ shape: o, pl: { geometry: o.geometry, transform: s.transform } }] : [];
+    });
+    return this.placementsCommand(items);
+  }
+
+  /** Zwei Finger auf der ausgewählten, drehbaren Form → Drehgeste. */
+  private twistStart(a: [number, number], b: [number, number]): Extract<Gesture, { kind: "twist" }> | null {
+    if (this._tool !== "select" || this.nodeId) return null;
+    const s = this.selectedShape();
+    const pivot = this.pivot();
+    if (!s || !pivot || shapeLock(s).rotation) return null;
+    const v = this.host.view();
+    const tol = HANDLE_PX.touch / v.scale;
+    if (!containsPoint(s, screenToWorld(v, a), tol) || !containsPoint(s, screenToWorld(v, b), tol))
+      return null;
+    return { kind: "twist", origs: this.selectedShapes(), pivot, a0: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+  }
+
+  /** Drehpunkt-Marker ziehen: rastet auf Mitte, Ecken, Kantenmitten (Griffradius), sonst aufs Gitter. */
+  private pivotMove(id: string, p: PointerInput): void {
+    const s = this.host.doc().shapes.find((x) => x.id === id);
+    if (!s) return;
+    const v = this.host.view();
+    let at: Point = screenToWorld(v, [p.x, p.y]);
+    let best: number = HANDLE_PX[p.type];
+    let snapped = false;
+    // Mitte, Ecken und Kantenmitten rasten immer (Alt greift den Marker, Task_27); Alt schaltet nur das
+    // Fangraster aus
+    for (const q of pivotSnapPoints(s)) {
+      const d = dist(worldToScreen(v, q), [p.x, p.y]);
+      if (d <= best) {
+        best = d;
+        at = q;
+        snapped = true;
+      }
+    }
+    if (!snapped && !p.alt) at = this.world(p, true);
+    this.pivotAt = { id, at };
+    this.changed();
   }
 
   private pinchMove(): void {
@@ -637,7 +1276,7 @@ export class EditorController {
 
   private setDims(pl: Placement, p: PointerInput): void {
     const g = pl.geometry;
-    if (g.kind === "polygon") return;
+    if (g.kind === "polygon" || g.kind === "path") return;
     this.dims = { w: g.width, h: g.height, at: [p.x, p.y] };
     this.changed();
   }
@@ -676,8 +1315,9 @@ export class EditorController {
         const s = last.shapes[last.shapes.length - 1];
         return s ? { type: "addShape", shape: s } : null;
       }
-      case "move":
-      case "rotate": {
+      case "rotate":
+        return this.rotationCommand(g.origs, last);
+      case "move": {
         const s = last.shapes.find((x) => x.id === g.id);
         if (!s) return null;
         const t = s.transform;
@@ -698,9 +1338,78 @@ export class EditorController {
         if (!s || (s.x === g.orig.x && s.y === g.orig.y)) return null;
         return { type: "updateSensor", id: g.id, changes: { x: s.x, y: s.y } };
       }
+      case "annotMove": {
+        const a = sceneAnnotations(last).find((x) => x.id === g.id);
+        if (!a) return null;
+        const changes =
+          a.kind === "label" && g.orig.kind === "label"
+            ? { dx: a.dx ?? 0, dy: a.dy ?? 0 }
+            : a.kind !== "label"
+              ? { x: a.x, y: a.y }
+              : null;
+        if (!changes || JSON.stringify(a) === JSON.stringify(g.orig)) return null;
+        return { type: "updateAnnotation", id: g.id, changes };
+      }
       default:
         return null;
     }
+  }
+
+  /**
+   * Feldobjekt unter dem Zeiger (das zuletzt angelegte gewinnt): `back` = nur Hintergrundbilder, sonst alle
+   * übrigen; Beschriftungen ohne Form zählen nicht.
+   */
+  annotationAt(p: PointerInput, back: boolean): string | null {
+    const doc = this.host.doc();
+    const w = screenToWorld(this.host.view(), [p.x, p.y]);
+    const tol = ANNOT_PX[p.type] / this.host.view().scale;
+    const list = sceneAnnotations(doc);
+    for (let k = list.length - 1; k >= 0; k--) {
+      const a = list[k] as Annotation;
+      if ((a.kind === "image" && a.layer === "back") !== back) continue;
+      const b = annotationBox(doc, a);
+      if (b && w[0] >= b.x0 - tol && w[0] <= b.x1 + tol && w[1] >= b.y0 - tol && w[1] <= b.y1 + tol)
+        return a.id;
+    }
+    return null;
+  }
+
+  private pickAnnotation(id: string, start: [number, number]): void {
+    if (this.host.selectedSensor?.()) this.host.selectSensor?.(null);
+    if (this.host.selected()) this.host.select(null);
+    if (id !== this.host.selectedAnnotation?.()) {
+      this.host.selectAnnotation?.(id);
+      this.changed();
+    }
+    this.gesture = { kind: "pending", start, target: "moveAnnot", id };
+  }
+
+  private clearAnnotation(): void {
+    if (this.host.selectedAnnotation?.()) {
+      this.host.selectAnnotation?.(null);
+      this.changed();
+    }
+  }
+
+  /** Klick mit dem Werkzeug „Text“: Textfeld (16 px hoch) am Punkt setzen und auswählen. */
+  private placeText(at: Point): void {
+    const doc = this.host.doc();
+    const annotation: Annotation = {
+      id: nextAnnotationId(doc),
+      kind: "text",
+      text: this.host.newText?.() ?? "Text",
+      x: at[0],
+      y: at[1],
+      size: TEXT_DEFAULT_PX / this.host.view().scale,
+    };
+    this.host.preview(null);
+    this.lastDoc = null;
+    this.host.commit({ type: "addAnnotation", annotation });
+    if (this.host.selected()) this.host.select(null);
+    if (this.host.selectedSensor?.()) this.host.selectSensor?.(null);
+    this.host.selectAnnotation?.(annotation.id);
+    this._tool = "select";
+    this.changed();
   }
 
   /** Sensor, dessen Pin unter dem Zeiger liegt (der zuletzt gezeichnete gewinnt), sonst null. */
@@ -746,6 +1455,290 @@ export class EditorController {
     this.changed();
   }
 
+  // ---------- Spline (Zeichenstift-Konvention: Klick = Ecke, Ziehen = glatter Knoten) ----------
+
+  private splineUp(g: Extract<Gesture, { kind: "splineNode" }>, p: PointerInput): void {
+    const v = this.host.view();
+    const first = this.spl[0];
+    if (
+      !g.out &&
+      first &&
+      this.spl.length >= 2 &&
+      dist(worldToScreen(v, [first[0], first[1]]), [p.x, p.y]) <= CLOSE_PX[p.type]
+    ) {
+      if (this.finishSpline()) return;
+    }
+    const lastN = this.spl[this.spl.length - 1];
+    if (!g.out && lastN && dist(worldToScreen(v, [lastN[0], lastN[1]]), worldToScreen(v, g.at)) < 1) return;
+    const o = g.out;
+    this.spl = [...this.spl, o ? [g.at[0], g.at[1], -o[0], -o[1], o[0], o[1]] : [g.at[0], g.at[1]]];
+    this.splPointer = null;
+    this.changed();
+  }
+
+  private finishSpline(): boolean {
+    const nodes = this.spl;
+    if (nodes.length < 2) return false;
+    const pl = pathFromWorldContours([nodes]);
+    if (validatePath(pl.geometry as PathGeometry) !== null) {
+      this.host.notify?.("spline.invalid");
+      return false;
+    }
+    return this.commitNewShape("path", pl, () => {
+      this.spl = [];
+      this.splPointer = null;
+    });
+  }
+
+  private commitNewShape(kind: ShapeKind, pl: Placement, reset: () => void): boolean {
+    const cmd = this.addCommand(kind, pl);
+    try {
+      applyCommand(this.host.doc(), cmd);
+    } catch {
+      return false;
+    }
+    reset();
+    this.host.preview(null);
+    this.host.commit(cmd);
+    if (cmd.type === "addShape") this.host.select(cmd.shape.id);
+    this._tool = "select";
+    this.changed();
+    return true;
+  }
+
+  private splineOverlay(): EditorOverlay["spline"] {
+    if (this.spl.length === 0) return null;
+    const v = this.host.view();
+    const g = this.gesture;
+    const nodes = this.spl.slice();
+    if (g?.kind === "splineNode") {
+      const o = g.out;
+      nodes.push(o ? [g.at[0], g.at[1], -o[0], -o[1], o[0], o[1]] : [g.at[0], g.at[1]]);
+    } else if (this.splPointer) nodes.push([this.splPointer[0], this.splPointer[1]]);
+    const toS = (x: number, y: number) => worldToScreen(v, [x, y]);
+    const ov = nodes.map((n) => overlayNode(n, toS));
+    let d = "";
+    nodes.forEach((n, i) => {
+      const [x, y] = toS(n[0], n[1]);
+      if (i === 0) {
+        d = `M${x} ${y}`;
+        return;
+      }
+      const a = nodes[i - 1] as PathNode;
+      const c1 = toS(a[0] + (a[4] ?? 0), a[1] + (a[5] ?? 0));
+      const c2 = toS(n[0] + (n[2] ?? 0), n[1] + (n[3] ?? 0));
+      d += ` C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x} ${y}`;
+    });
+    return { d, nodes: ov.slice(0, this.spl.length), canClose: this.spl.length >= 2 };
+  }
+
+  // ---------- Freihand ----------
+
+  private finishFreehand(pts: [number, number][], type: PointerInput["type"]): void {
+    const v = this.host.view();
+    const res = strokeToPath(pts, { toWorld: (q) => screenToWorld(v, q), closePx: CLOSE_PX[type] * 1.5 });
+    if ("error" in res) {
+      this.host.notify?.(`freehand.${res.error}`);
+      this.changed();
+      return;
+    }
+    if (!this.commitNewShape("path", res, () => {})) this.changed();
+  }
+
+  // ---------- Knotenmodus ----------
+
+  /** ID der Form im Knotenmodus (null = aus). */
+  get nodeEditId(): string | null {
+    return this.nodeId;
+  }
+
+  /** Knotenmodus für ein Polygon bzw. eine Pfadform öffnen. */
+  editNodes(id: string): boolean {
+    const s = this.host.doc().shapes.find((x) => x.id === id);
+    if (!s || (s.geometry.kind !== "polygon" && s.geometry.kind !== "path")) return false;
+    // Knotenbearbeitung ändert den Umriss: nicht bei gesperrter Größe (Task_27)
+    if (shapeLock(s).size) {
+      this.host.notify?.("lock.locked");
+      return false;
+    }
+    if (this._tool !== "select") this.setTool("select");
+    this.nodeId = id;
+    this.activeNode = null;
+    this.activeSeg = null;
+    if (this.host.selected() !== id) this.host.select(id);
+    this.changed();
+    return true;
+  }
+
+  private nodeShape(): Shape | null {
+    const id = this.nodeId;
+    const s = id ? this.host.doc().shapes.find((x) => x.id === id) : undefined;
+    if (!s || (s.geometry.kind !== "polygon" && s.geometry.kind !== "path")) {
+      this.nodeId = null;
+      return null;
+    }
+    return s;
+  }
+
+  private nodesOverlay(): EditorOverlay["nodes"] {
+    const s0 = this.nodeShape();
+    if (!s0) return null;
+    // während des Ziehens zeigt das Overlay den Vorschaustand
+    const g = this.gesture;
+    const s = g?.kind === "nodeDrag" && g.valid ? { ...s0, geometry: g.valid } : s0;
+    const v = this.host.view();
+    const toS = (x: number, y: number) => worldToScreen(v, localToWorld(s.transform, [x, y]));
+    const pg = toPath(s.geometry);
+    const points: OverlayNode[] = [];
+    let active: number | null = null;
+    let activeSegment: number | null = null;
+    pg.contours.forEach((c, ci) => {
+      c.forEach((n, ni) => {
+        if (this.activeNode?.[0] === ci && this.activeNode[1] === ni) active = points.length;
+        if (this.activeSeg?.[0] === ci && this.activeSeg[1] === ni) activeSegment = points.length;
+        points.push(overlayNode(n, toS));
+      });
+    });
+    return { points, active, activeSegment };
+  }
+
+  /** Knoten bzw. Griff unter dem Zeiger (Griffe zuerst). */
+  private nodeTargetAt(p: PointerInput): NodeTarget | null {
+    const s = this.nodeShape();
+    if (!s) return null;
+    const v = this.host.view();
+    const r = HANDLE_PX[p.type];
+    const toS = (x: number, y: number) => worldToScreen(v, localToWorld(s.transform, [x, y]));
+    let best: { t: NodeTarget; d: number } | null = null;
+    const pg = toPath(s.geometry);
+    for (const part of ["in", "out", "node"] as const) {
+      pg.contours.forEach((c, ci) => {
+        c.forEach((n, ni) => {
+          const ov = overlayNode(n, toS);
+          const q = part === "node" ? ov.at : ov[part];
+          if (!q) return;
+          const d = dist(q, [p.x, p.y]);
+          if (d <= r && (!best || d < best.d)) best = { t: { ci, ni, part }, d };
+        });
+      });
+      if (best) return (best as { t: NodeTarget }).t;
+    }
+    return null;
+  }
+
+  /** Kante unter dem Zeiger: Kontur, Segment, Parameter t des nächsten Punkts. */
+  private segmentAt(p: PointerInput): { ci: number; si: number; t: number } | null {
+    const s = this.nodeShape();
+    if (!s) return null;
+    const v = this.host.view();
+    const r = HANDLE_PX[p.type];
+    let best: { ci: number; si: number; t: number; d: number } | null = null;
+    toPath(s.geometry).contours.forEach((c, ci) => {
+      segmentsOf(c).forEach((seg, si) => {
+        for (let k = 0; k <= 64; k++) {
+          const t = k / 64;
+          const q = worldToScreen(v, localToWorld(s.transform, cubicPoint(seg, t)));
+          const d = dist(q, [p.x, p.y]);
+          if (d <= r && (!best || d < best.d)) best = { ci, si, t, d };
+        }
+      });
+    });
+    if (!best) return null;
+    const b = best as { ci: number; si: number; t: number };
+    // Endpunkte gehören zum Knoten, nicht zur Kante
+    return b.t > 0 && b.t < 1 ? { ci: b.ci, si: b.si, t: b.t } : null;
+  }
+
+  /** Zeiger-Druck im Knotenmodus. @returns true, wenn er dort verarbeitet wurde */
+  private nodeDown(p: PointerInput): boolean {
+    const start: [number, number] = [p.x, p.y];
+    const t = this.nodeTargetAt(p);
+    if (t) {
+      this.activeNode = [t.ci, t.ni];
+      this.activeSeg = null;
+      this.gesture = { kind: "nodePending", start, target: t };
+      this.changed();
+      return true;
+    }
+    const seg = this.segmentAt(p);
+    if (seg) {
+      this.activeSeg = [seg.ci, seg.si];
+      this.activeNode = null;
+      this.gesture = null;
+      this.changed();
+      return true;
+    }
+    const s = this.nodeShape();
+    if (s && containsPoint(s, screenToWorld(this.host.view(), start))) {
+      this.activeNode = null;
+      this.activeSeg = null;
+      return false;
+    }
+    // Klick daneben beendet den Knotenmodus
+    this.nodeId = null;
+    this.activeNode = null;
+    this.activeSeg = null;
+    this.changed();
+    return false;
+  }
+
+  private nodeDragMove(g: Extract<Gesture, { kind: "nodeDrag" }>, p: PointerInput): void {
+    const w = this.world(p, !p.alt && g.target.part === "node");
+    const local = worldToLocal(g.orig.transform, w);
+    const pg = toPath(g.orig.geometry);
+    const { ci, ni, part } = g.target;
+    const next =
+      part === "node"
+        ? moveNode(pg, ci, ni, local)
+        : moveHandle(pg, ci, ni, part, local, { free: p.alt === true });
+    if (validatePath(next) !== null) return; // letzter gültiger Stand bleibt
+    const geo = fromPath(next, g.orig.geometry);
+    g.valid = geo;
+    this.showPreview({ type: "updateShape", id: g.orig.id, changes: { geometry: geo } });
+    this.changed();
+  }
+
+  private commitNodeGeometry(orig: Shape, pg: PathGeometry | Geometry): boolean {
+    const p = pg.kind === "path" ? pg : toPath(pg);
+    if (validatePath(p) !== null) return false;
+    const geo = fromPath(p, orig.geometry);
+    const cmd: Command = { type: "updateShape", id: orig.id, changes: { geometry: geo } };
+    try {
+      applyCommand(this.host.doc(), cmd);
+    } catch {
+      return false;
+    }
+    this.host.commit(cmd);
+    return true;
+  }
+
+  /** Aktiven Knoten löschen (Entf im Knotenmodus). */
+  deleteActiveNode(): boolean {
+    const s = this.nodeShape();
+    const a = this.activeNode;
+    if (!s || !a) return false;
+    const g = deleteNode(toPath(s.geometry), a[0], a[1]);
+    if (!g || !this.commitNodeGeometry(s, g)) return false;
+    this.activeNode = null;
+    this.changed();
+    return true;
+  }
+
+  /** Aktive Kante gerade ↔ gekrümmt. */
+  toggleActiveSegment(): boolean {
+    const s = this.nodeShape();
+    const a = this.activeSeg;
+    if (!s || !a) return false;
+    const ok = this.commitNodeGeometry(s, toggleSegment(toPath(s.geometry), a[0], a[1]));
+    this.changed();
+    return ok;
+  }
+
+  /** Aktiver Knoten bzw. aktive Kante im Knotenmodus (für den Inspector). */
+  get nodeSelection(): { node: [number, number] | null; segment: [number, number] | null } {
+    return { node: this.activeNode, segment: this.activeSeg };
+  }
+
   /** Zeigertyp des offenen Polygons (für Trefferradien in der Darstellung). */
   get polygonPointerType(): PointerInput["type"] {
     return this.polyType;
@@ -769,6 +1762,11 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
  * Sensor aus einer Ziehgeste a → b: Thermometer am Endpunkt; Wärmestromlinie von a nach b mit der Normalen
  * rechts der Zugrichtung (nach oben ziehen → Fluss nach +x); Bereichsmittel als Rechteck a–b.
  */
+/** Verschiebung eines Feldobjekts: Beschriftung über den Versatz zur Form, sonst über die Lage. */
+function annotationOffset(a: Annotation, dx: number, dy: number): AnnotationChanges {
+  return a.kind === "label" ? { dx: (a.dx ?? 0) + dx, dy: (a.dy ?? 0) + dy } : { x: a.x + dx, y: a.y + dy };
+}
+
 export function sensorFromDrag(kind: SensorKind, a: Point, b: Point, minSize: number): SensorGeometry {
   if (kind === "thermometer") return { kind, x: b[0], y: b[1] };
   const dx = b[0] - a[0];
@@ -791,4 +1789,26 @@ export function sensorFromDrag(kind: SensorKind, a: Point, b: Point, minSize: nu
     width: Math.max(minSize, Math.abs(dx)),
     height: Math.max(minSize, Math.abs(dy)),
   };
+}
+
+function overlayNode(n: PathNode, toS: (x: number, y: number) => [number, number]): OverlayNode {
+  const at = toS(n[0], n[1]);
+  if (n.length < 6) return { at, in: null, out: null };
+  const ix = n[2] as number;
+  const iy = n[3] as number;
+  const ox = n[4] as number;
+  const oy = n[5] as number;
+  return {
+    at,
+    in: ix !== 0 || iy !== 0 ? toS(n[0] + ix, n[1] + iy) : null,
+    out: ox !== 0 || oy !== 0 ? toS(n[0] + ox, n[1] + oy) : null,
+  };
+}
+
+/** Pfad zurück in die Ausgangsart: ein Polygon bleibt Polygon, solange alle Kanten gerade sind. */
+function fromPath(p: PathGeometry, orig: Geometry): Geometry {
+  if (orig.kind !== "polygon" || p.contours.length !== 1) return p;
+  const c = p.contours[0] as readonly PathNode[];
+  const straight = c.every((n) => n.length < 6 || (n[2] === 0 && n[3] === 0 && n[4] === 0 && n[5] === 0));
+  return straight ? { kind: "polygon", points: c.map((n) => [n[0], n[1]] as [number, number]) } : p;
 }

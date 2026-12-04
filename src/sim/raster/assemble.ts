@@ -1,8 +1,10 @@
 // Gerasterte Felder → Leitungsproblem (Task_04-Schema mit Halbzellen-Leitfähigkeiten), Anfangsfeld und
 // Bericht über die Wärmequellen. Läuft in f64 auf der CPU, auch wenn die Felder von der GPU kommen.
 
+import { expandScene } from "../../core/scene/container";
+import { depthLossHv, profileValue } from "../../core/scene/depth-loss";
 import { shapeBounds } from "../../core/scene/geometry";
-import type { SceneDocument, Shape } from "../../core/scene/types";
+import type { BoundarySpec, SceneDocument, Shape } from "../../core/scene/types";
 import {
   type BoundaryCondition,
   type ConductionProblem,
@@ -47,6 +49,7 @@ export function assembleProblem(
   fields: RasterFields,
   heaterSlots: Map<string, number> = defaultHeaterSlots(doc),
 ): AssembledScene {
+  doc = expandScene(doc);
   const { nx, ny, dx, dy } = fields.grid;
   const n = nx * ny;
   const V = dx * dy;
@@ -112,8 +115,23 @@ export function assembleProblem(
     injected[h] = (injected[h] as number) + qp * V;
   }
   const bc = {} as Record<Side, BoundaryCondition>;
-  for (const side of ["west", "east", "south", "north"] as const) bc[side] = { ...doc.boundary[side] };
-  const problem = createProblem({ nx, ny, dx, dy, k, kHalf, rhoCp, q, fixed, fixedT, bc });
+  for (const side of ["west", "east", "south", "north"] as const)
+    bc[side] = boundaryCondition(doc.boundary[side], side, { nx, ny, dx, dy });
+  const hv = depthLossHv(doc);
+  const problem = createProblem({
+    nx,
+    ny,
+    dx,
+    dy,
+    k,
+    kHalf,
+    rhoCp,
+    q,
+    fixed,
+    fixedT,
+    bc,
+    ...(hv > 0 ? { depthLoss: { hv, Tinf: doc.depthLoss?.Tinf as number } } : {}),
+  });
   return {
     problem,
     T0,
@@ -126,6 +144,23 @@ export function assembleProblem(
       injected: injected[idx] as number,
     })),
   };
+}
+
+/**
+ * Randbedingung des Problems aus der Szene; ein Randprofil (Task_36) wird an den Flächenmitten
+ * s = (f + ½)·Flächenlänge ausgewertet (West/Ost: s = y, Süd/Nord: s = x).
+ */
+export function boundaryCondition(spec: BoundarySpec, side: Side, grid: Grid): BoundaryCondition {
+  if (spec.type !== "dirichlet" || !spec.profile) {
+    if (spec.type === "dirichlet") return { type: "dirichlet", T: spec.T };
+    return { ...spec };
+  }
+  const vertical = side === "west" || side === "east";
+  const len = vertical ? grid.ny : grid.nx;
+  const ell = vertical ? grid.dy : grid.dx;
+  const T = new Float64Array(len);
+  for (let f = 0; f < len; f++) T[f] = profileValue(spec.profile, (f + 0.5) * ell);
+  return { type: "dirichlet", T };
 }
 
 /** Zellbereich (halboffen) des Hüllrechtecks einer Form mit einer Zelle Rand (wie `changedRegion`). */
@@ -165,6 +200,7 @@ export function assembleRegion(
   target: AssembledScene,
   region: CellRegion | null,
 ): CellRegion | null {
+  doc = expandScene(doc);
   const grid = fields.grid;
   const { nx } = grid;
   const V = grid.dx * grid.dy;

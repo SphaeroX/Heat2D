@@ -5,18 +5,25 @@ import { drawOverlay2d, fieldToRgba } from "../render/field-2d";
 import { type ArrowWindow, arrowMaxCssPx, arrowWindow, type FieldViewRect } from "../render/scale";
 import { CpuClient } from "../sim/cpu/client";
 import type { CpuFrame } from "../sim/cpu/engine";
+import type { HeatBrush } from "../sim/dynamics";
+import type { HistoryThumb } from "../sim/history/journal";
+import { emptyHistoryInfo, type HistoryEntryInfo } from "../sim/history/ring";
 import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SensorLog } from "../sim/sensors/log";
+import { logColumns, logRow } from "../sim/sensors/parts";
 import type { SensorSpec } from "../sim/sensors/program";
 import type { SteadyResult } from "../sim/solver";
 import { adaptStepsPerFrame } from "./frame-budget";
-import type { FieldSnapshot, Runtime } from "./runtime";
+import { HistoryController, type HistoryTarget } from "./history-control";
+import type { FieldSnapshot, RadiationGeometry, Runtime, ViewData } from "./runtime";
 import { FRAME_BUDGET_MS, type OverlayLayout, type RuntimeStats, type SensorReading } from "./sim-runtime";
 import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
 import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
 
 const STATS_INTERVAL_MS = 500;
+/** Standardbudget des Verlaufs im CPU-Modus (Task_26) */
+export const CPU_HISTORY_BUDGET = 64 * 2 ** 20;
 
 /**
  * Laufzeit des CPU-Modus (Task_12): Szene, Schritte, Sensoren, Bilanz und Feldstatistik rechnet der
@@ -66,6 +73,7 @@ export class CpuRuntime implements Runtime {
   private fieldStats: FieldStats | null = null;
   private steadyState: { progress: number; eta: number } | null = null;
   private steadyBusy = false;
+  private brush: HeatBrush | null = null;
   private cancelRequested = false;
   private winStart = 0;
   private winSteps = 0;
@@ -78,6 +86,11 @@ export class CpuRuntime implements Runtime {
   private image: ImageData | null = null;
   private lut: { name: ColormapName; data: Uint8Array } | null = null;
   private destroyed = false;
+  private readonly history: HistoryController;
+  onHistoryRewind: ((time: number) => void) | null = null;
+  onSceneState: ((doc: SceneDocument) => void) | null = null;
+  /** Szenen der Szenenstände (Task_43): Nummer aus dem Rechenkern → Dokument */
+  private readonly sceneDocs = new Map<number, SceneDocument>();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -88,6 +101,8 @@ export class CpuRuntime implements Runtime {
       overlayCanvas?: HTMLCanvasElement | null;
       visual?: Visual;
       mode?: AccuracyMode;
+      /** Speicherbudget des Verlaufs in Byte (Task_26; Standard 64 MiB, 0 = aus) */
+      historyBudget?: number;
       /** Worker-Verbindung (Standard: neuer Modul-Worker) */
       client?: CpuClient;
     },
@@ -106,6 +121,15 @@ export class CpuRuntime implements Runtime {
     this.client = opts.client ?? CpuClient.create();
     this.client.onError = (e) => this.onError(e);
     this.client.mode(this.modeCfg.mode);
+    this.history = new HistoryController((op) => this.client.history(op), {
+      onRewind: (t) => {
+        this.log.truncateAfter(t);
+        this.logRev++;
+        this.onHistoryRewind?.(t);
+      },
+      onChange: () => this.emit(),
+    });
+    void this.history.init(opts.historyBudget ?? CPU_HISTORY_BUDGET).catch(() => undefined);
     this.sendProbe();
     this.resetWindow();
     void this.pump();
@@ -141,9 +165,18 @@ export class CpuRuntime implements Runtime {
         if (this.grid?.nx !== info.grid.nx || this.grid?.ny !== info.grid.ny) this.fieldStats = null;
         this.grid = info.grid;
         this.heaters = info.heaters;
-        const ids = sceneSensors(doc).map((s) => s.id);
+        const ids = logColumns(sceneSensors(doc));
         if (ids.join() !== this.log.columns.join()) this.log.setColumns(ids);
         this.sendProbe();
+        this.sceneDocs.set(info.scene, doc);
+        // Szenenstände (Task_43, Variante B): Laden leert; eine Bearbeitung legt einen Schlüssel mit der neuen
+        // Szene an (ein neues Gitter hat der Rechenkern schon geleert)
+        if (reset) void this.history.clear().catch(() => undefined);
+        else if (info.physicsChanged) {
+          if (this.history.info.entries.length > 0) void this.history.capture().catch(() => undefined);
+          else void this.history.refresh().catch(() => undefined);
+          this.pruneSceneDocs(info.scene);
+        }
         if (info.physicsChanged) {
           this.updates++;
           if (Number.isFinite(this.requestedAt)) this.latency = performance.now() - this.requestedAt;
@@ -161,6 +194,7 @@ export class CpuRuntime implements Runtime {
 
   setScene(doc: SceneDocument): void {
     if (doc === this.scene) return;
+    if (this.history.rewound) void this.history.resume();
     this.scene = doc;
     if (!Number.isFinite(this.requestedAt)) this.requestedAt = performance.now();
     void this.pump();
@@ -232,6 +266,7 @@ export class CpuRuntime implements Runtime {
     if (mode === this.modeCfg.mode) return;
     this.modeCfg = MODES[mode];
     this.client.mode(mode);
+    void this.history.clear();
     this.needData = true;
     this.resetWindow();
     this.emit();
@@ -241,6 +276,7 @@ export class CpuRuntime implements Runtime {
   setTimeMode(m: TimeMode): void {
     if (m === this.timeMode) return;
     this.timeMode = m;
+    void this.history.clear();
     this.emit();
   }
 
@@ -254,6 +290,10 @@ export class CpuRuntime implements Runtime {
   }
 
   setRunning(running: boolean): void {
+    if (running !== this.running) {
+      if (running) void this.history.resume();
+      else void this.history.pause();
+    }
     this.running = running;
     this.lastSendAt = Number.NaN;
     this.resetWindow();
@@ -268,13 +308,58 @@ export class CpuRuntime implements Runtime {
 
   reset(): void {
     this.client.reset();
+    void this.history.clear();
     this.needData = true;
     this.resetWindow();
   }
 
   stepOnce(): void {
+    if (this.history.rewound) void this.history.resume();
+    this.history.markDirty();
     this.stepPending++;
     this.needData = true;
+  }
+
+  async historySeek(target: HistoryTarget): Promise<HistoryEntryInfo | null> {
+    if (this.running || this.steadyBusy) return null;
+    await this.inflight;
+    const e = await this.history.seek(target);
+    if (e) this.arrived(e);
+    return e;
+  }
+
+  async historyStep(direction: -1 | 1, big = false): Promise<HistoryEntryInfo | null> {
+    if (this.running || this.steadyBusy) return null;
+    await this.inflight;
+    const e = await this.history.step(direction, big);
+    if (e) this.arrived(e);
+    return e;
+  }
+
+  historyThumb(entry: number, max = 64): Promise<HistoryThumb | null> {
+    return this.history.thumb(entry, max);
+  }
+
+  /** nach dem Spulen: Szenenstand des Eintrags übernehmen (der Rechenkern rechnet schon damit) */
+  private arrived(e: HistoryEntryInfo): void {
+    this.needData = true;
+    const d = e.scene !== undefined ? this.sceneDocs.get(e.scene) : undefined;
+    if (d && d !== this.scene) {
+      this.scene = d;
+      this.applied = d;
+      this.sendProbe();
+      this.onSceneState?.(d);
+    }
+  }
+
+  /** nur Szenen behalten, auf die noch ein Eintrag verweist (und die aktuelle) */
+  private pruneSceneDocs(current: number): void {
+    const used = new Set(this.history.info.entries.map((x) => x.scene));
+    for (const k of [...this.sceneDocs.keys()]) if (k !== current && !used.has(k)) this.sceneDocs.delete(k);
+  }
+
+  setHistoryBudget(bytes: number): void {
+    void this.history.setBudget(bytes);
   }
 
   injectBalanceErrorForTest(_rel: number): boolean {
@@ -337,7 +422,7 @@ export class CpuRuntime implements Runtime {
     this.needData = false;
     const sentAt = this.frameNo;
     this.inflight = this.client
-      .frame({ steps, arrows: this.arrowRequest() })
+      .frame({ steps, arrows: this.arrowRequest(), brush: this.brush })
       .then((f) => {
         if (!f || this.destroyed) return;
         this.receive(f, steps, sentAt);
@@ -357,19 +442,24 @@ export class CpuRuntime implements Runtime {
     // Sensoren (letzter Eintrag: Fühler unter dem Zeiger)
     const doc = this.applied;
     if (doc) {
-      const ids = sceneSensors(doc).map((s) => s.id);
+      const sensors = sceneSensors(doc);
+      const ids = sensors.map((s) => s.id);
       if (f.sensors.length === ids.length + 1) {
         const values = f.sensors.slice(0, ids.length);
         const pt = f.sensors[ids.length] as number;
         this.pointerT = this.pointer && Number.isFinite(pt) ? pt : null;
-        this.reading = { time: f.time, ids, values };
-        if (ids.length > 0) {
-          this.log.push(f.time, values);
+        const parts = f.sensorParts?.slice(0, 3 * ids.length);
+        this.reading = { time: f.time, ids, values, ...(parts ? { parts } : {}) };
+        // neben der Gegenwart (gespult) bleibt der Sensorverlauf unverändert (Task_26)
+        if (ids.length > 0 && !this.history.rewound) {
+          this.log.push(f.time, logRow(sensors, Object.assign(values.slice(), { parts })));
           this.logRev++;
         }
       }
     }
     this.lag = this.frameNo - sentAt;
+    if (steps > 0 && this.running)
+      void this.history.afterFrame(Number.isFinite(this.fps) && this.fps > 0 ? 1 / this.fps : 1 / 60);
     this.fieldStats = { minK: f.field.minK, maxK: f.field.maxK, qMax: f.field.qMax };
     const now = performance.now();
     this.winSteps += steps;
@@ -390,6 +480,18 @@ export class CpuRuntime implements Runtime {
   async readField(): Promise<FieldSnapshot | null> {
     const f = this.drawn;
     return f ? { nx: f.nx, ny: f.ny, tRef: f.tRef, theta: f.theta.slice() } : null;
+  }
+
+  /** Zusatzansichten (Task_33): im CPU-Modus nur das Feld (kein ρc_p, keine Koeffizienten, keine Strömung). */
+  async readViewData(_o: { flux: boolean; flow: boolean }): Promise<ViewData | null> {
+    const f = await this.readField();
+    if (!f) return null;
+    const d = this.scene.domain;
+    return { ...f, dx: d.width / f.nx, dy: d.height / f.ny, rhoCp: null, flux: null, flow: null };
+  }
+
+  radiationGeometry(): RadiationGeometry | null {
+    return null;
   }
 
   private colorLut(name: ColormapName): Uint8Array {
@@ -464,6 +566,11 @@ export class CpuRuntime implements Runtime {
     });
   }
 
+  /** Wärmetropfer (Task_35): gilt für die Schritte der folgenden Bilder; null = loslassen. */
+  setBrush(b: HeatBrush | null): void {
+    this.brush = b;
+  }
+
   async solveSteady(): Promise<SteadyResult | null> {
     if (this.steadyBusy || this.sending || !this.applied || this.applied !== this.scene) return null;
     this.steadyBusy = true;
@@ -482,6 +589,7 @@ export class CpuRuntime implements Runtime {
         return { ...r, converged: false, cancelled: true };
       }
       this.resetWindow();
+      if (r.converged) void this.history.capture("steady");
       return r;
     } finally {
       this.steadyBusy = false;
@@ -543,6 +651,9 @@ export class CpuRuntime implements Runtime {
         : null,
       sun: f?.sun ?? null,
       thermostats: f?.thermostats ?? [],
+      history: this.history?.info ?? emptyHistoryInfo(),
+      historyDiscarded: this.history?.discarded ?? 0,
+      particles: f?.particles ?? null,
     });
   }
 

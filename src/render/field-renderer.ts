@@ -23,6 +23,8 @@ export class FieldRenderer {
   private bindGroups: GPUBindGroup[] = [];
   private range: [number, number] = [0, 1];
   private colormap: ColormapName | null = null;
+  private scale: GPUBuffer;
+  private energy: { shift: number } | null = null;
 
   private constructor(device: GPUDevice, format: GPUTextureFormat, colormap: ColormapName) {
     this.device = device;
@@ -36,8 +38,13 @@ export class FieldRenderer {
     });
     this.params = device.createBuffer({
       label: "field-render-params",
-      size: 16,
+      size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.scale = device.createBuffer({
+      label: "field-render-scale",
+      size: 16,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
     this.lut = device.createTexture({
       label: "field-lut",
@@ -64,7 +71,33 @@ export class FieldRenderer {
     return new FieldRenderer(device, format, colormap);
   }
 
+  /**
+   * Wärmeenergie (Task_33): Farbe aus (Feld − shift)·ρc_p je Zelle statt aus dem Feld; null schaltet zurück.
+   * `rhoCp` zeilenweise wie das Feld.
+   */
+  setEnergy(e: { rhoCp: ArrayLike<number>; shift: number } | null): void {
+    if (e) {
+      const n = Math.max(4, e.rhoCp.length);
+      if (this.scale.size < n * 4) {
+        this.scale.destroy();
+        this.scale = this.device.createBuffer({
+          label: "field-render-scale",
+          size: n * 4,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        });
+        if (this.field) this.rebind(this.field);
+      }
+      this.device.queue.writeBuffer(this.scale, 0, Float32Array.from(e.rhoCp));
+    }
+    this.energy = e ? { shift: e.shift } : null;
+    this.writeParams();
+  }
+
   setField(field: FieldSource): void {
+    this.rebind(field);
+  }
+
+  private rebind(field: FieldSource): void {
     this.field = field;
     const layout = this.pipeline.getBindGroupLayout(0);
     this.bindGroups = field.buffers.map((buffer) =>
@@ -74,6 +107,7 @@ export class FieldRenderer {
           { binding: 0, resource: { buffer: this.params } },
           { binding: 1, resource: { buffer } },
           { binding: 2, resource: this.lut.createView() },
+          { binding: 3, resource: { buffer: this.scale } },
         ],
       }),
     );
@@ -88,9 +122,11 @@ export class FieldRenderer {
 
   private writeParams(): void {
     if (!this.field) return;
-    const p = new ArrayBuffer(16);
+    const p = new ArrayBuffer(32);
     new Uint32Array(p, 0, 2).set([this.field.nx, this.field.ny]);
     new Float32Array(p, 8, 2).set(this.range);
+    new Uint32Array(p, 16, 1).set([this.energy ? 1 : 0]);
+    new Float32Array(p, 20, 1).set([this.energy?.shift ?? 0]);
     this.device.queue.writeBuffer(this.params, 0, p);
   }
 
@@ -110,5 +146,6 @@ export class FieldRenderer {
   destroy(): void {
     this.params.destroy();
     this.lut.destroy();
+    this.scale.destroy();
   }
 }

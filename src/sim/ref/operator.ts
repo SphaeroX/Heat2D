@@ -13,6 +13,7 @@ export function netHeatInflow(
   const { gx, gy, source } = c;
   const { west, east, south, north } = c.sides;
   const rad = c.rad;
+  const dl = c.depth;
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const p = j * nx + i;
@@ -32,13 +33,15 @@ export function netHeatInflow(
       else r += (north.A[i] ?? 0) * ((north.Tb[i] ?? 0) - tp) + (north.B[i] ?? 0);
       // Strahlung (Task_16), nach den Flächen
       if (rad) r += (rad.A[p] as number) * ((rad.Tb[p] as number) - tp) + (rad.B[p] as number);
+      // Wärmeverlust in die Tiefe (Task_36), zuletzt
+      if (dl) r += dl.A * (dl.Tb - tp);
       out[p] = r;
     }
   }
   return out;
 }
 
-/** Diagonalsumme D_p = Σ Flächenleitwerte + Σ A_b einer Zelle, W/(m·K). */
+/** Diagonalsumme D_p = Σ Flächenleitwerte + Σ A_b (+ A des Tiefenverlusts, Task_36) einer Zelle, W/(m·K). */
 export function diagonal(c: Coefficients, out = new Float64Array(c.cap.length)): Float64Array {
   const { nx, ny } = c.grid;
   const { gx, gy } = c;
@@ -51,6 +54,7 @@ export function diagonal(c: Coefficients, out = new Float64Array(c.cap.length)):
       d += i < nx - 1 ? (gx[j * (nx - 1) + i] ?? 0) : (east.A[j] ?? 0);
       d += j > 0 ? (gy[p - nx] ?? 0) : (south.A[i] ?? 0);
       d += j < ny - 1 ? (gy[p] ?? 0) : (north.A[i] ?? 0);
+      if (c.depth) d += c.depth.A;
       out[p] = d;
     }
   }

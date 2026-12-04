@@ -46,6 +46,11 @@ export interface ConductionProblem {
   /** feste Temperatur, K (nur wo fixed = 1) */
   fixedT: Float64Array;
   bc: Record<Side, BoundaryCondition>;
+  /**
+   * Wärmeverlust in die Tiefe (Task_36, optional): Quelle −h_V (T − T_∞) je Volumen in jeder freien Zelle,
+   * h_V = 2 h_z / d in W/(m³·K) (Vorder- und Rückseite eines Schnitts der Dicke d).
+   */
+  depthLoss?: { hv: number; Tinf: number };
 }
 
 export interface ProblemInit {
@@ -61,6 +66,7 @@ export interface ProblemInit {
   fixedT?: number | Float64Array;
   /** fehlende Seiten sind adiabat */
   bc?: Partial<Record<Side, BoundaryCondition>>;
+  depthLoss?: { hv: number; Tinf: number };
 }
 
 /** Anzahl der Randflächen einer Seite. */
@@ -130,6 +136,9 @@ export function validateProblem(pr: ConductionProblem): void {
       }
     }
   }
+  const dl = pr.depthLoss;
+  if (dl && !(dl.hv >= 0 && Number.isFinite(dl.hv) && Number.isFinite(dl.Tinf)))
+    throw new RangeError(`depthLoss: h_V = ${dl.hv}, T_∞ = ${dl.Tinf} ungültig`);
   for (const side of SIDES) {
     const b = pr.bc[side];
     const len = sideLength(pr.grid, side);
@@ -179,6 +188,7 @@ export function createProblem(init: ProblemInit): ConductionProblem {
       south: init.bc?.south ?? adiabatic,
       north: init.bc?.north ?? adiabatic,
     },
+    ...(init.depthLoss ? { depthLoss: { ...init.depthLoss } } : {}),
   };
   validateProblem(pr);
   return pr;

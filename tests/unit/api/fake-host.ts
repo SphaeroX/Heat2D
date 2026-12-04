@@ -1,8 +1,12 @@
 // Testhost der Kommando-API: Historie und Laufzeitzustand im Speicher (keine Rechnung). Zeichnet die Aufrufe
 // auf, damit Tests prüfen können, dass ein API-Kommando dieselbe Wirkung hat wie die Bedienaktion.
+
 import type { ApiHost, ApiSpeed, ApiStats, ApiTimeMode } from "../../../src/api/host";
 import { SceneHistory } from "../../../src/core/scene/history";
 import type { SceneDocument } from "../../../src/core/scene/types";
+import type { TempUnit } from "../../../src/core/units/units";
+import { DEFAULT_VIEW_SETTINGS, type ViewSettings } from "../../../src/render/view-settings";
+import type { HistoryEntryInfo, HistoryInfo } from "../../../src/sim/history/ring";
 import type { AccuracyMode } from "../../../src/sim/modes";
 import { SensorLog } from "../../../src/sim/sensors/log";
 import type { SteadyResult } from "../../../src/sim/solver";
@@ -24,6 +28,40 @@ export function fixtureScene(): SceneDocument {
       ],
     }),
     sensors: [{ id: "T1", name: "Mitte", kind: "thermometer", x: 0.1, y: 0.05 }],
+    // Task_34: ein Text und ein Bild für die Beispiele von label.* und image.*
+    annotations: [
+      { id: "N1", kind: "text", text: "Probe", x: 0.02, y: 0.09, size: 0.005 },
+      { id: "N2", kind: "image", src: "clipart:sun", x: 0.17, y: 0.08, width: 0.02, height: 0.02 },
+    ],
+    // Task_41: ein Verschatter für die Beispiele von shade.*
+    sunShades: [
+      {
+        id: "V1",
+        name: "Wolke",
+        kind: "cloud",
+        x: 0.1,
+        y: 0.09,
+        width: 0.05,
+        height: 0.02,
+        transmittance: 0.3,
+      },
+    ],
+    // Task_38: ein Partikel und eine Quelle für die Beispiele von particle.* und feeder.*
+    particles: [{ id: "P1", name: "Kugel", x: 0.15, y: 0.07, diameter: 0.002, density: 7800 }],
+    particleFeeders: [
+      {
+        id: "F1",
+        name: "Quelle",
+        x: 0.1,
+        y: 0.09,
+        width: 0.02,
+        angle: -Math.PI / 2,
+        rate: 10,
+        speed: 0,
+        diameter: 0.001,
+        density: 1000,
+      },
+    ],
   };
 }
 
@@ -127,14 +165,77 @@ export class FakeHost implements ApiHost {
   log(): SensorLog | null {
     return this.sensorLog;
   }
-  csvUnits(): { temperature: "°C" | "K"; power: "W/m" | "W" } {
-    return { temperature: "°C", power: "W/m" };
+  tempUnit: TempUnit = "°C";
+  csvUnits(): { temperature: TempUnit; power: "W/m" | "W" } {
+    return { temperature: this.tempUnit, power: "W/m" };
+  }
+  /** Ansicht (Task_42) */
+  view: ViewSettings = { ...DEFAULT_VIEW_SETTINGS };
+  viewSettings(): ViewSettings {
+    return { ...this.view };
+  }
+  setViewSettings(patch: Partial<ViewSettings>): void {
+    this.view = { ...this.view, ...patch };
+  }
+  setTemperatureUnit(u: TempUnit): void {
+    this.tempUnit = u;
   }
   locale(): "de" | "en" {
     return "de";
   }
   gridLimit(): number | null {
     return null;
+  }
+  /** Wärmetropfer (Task_35) */
+  brush: { x: number; y: number; radius: number; power: number } | null = null;
+  setBrush(b: { x: number; y: number; radius: number; power: number } | null): void {
+    this.brush = b;
+  }
+  materialsShown = true;
+  setMaterialsVisible(on: boolean): void {
+    this.materialsShown = on;
+  }
+  materialsVisible(): boolean {
+    return this.materialsShown;
+  }
+  /** Verlauf (Task_26): drei Einträge, Spulen setzt die simulierte Zeit */
+  histEntries = [
+    { id: 1, time: 5, stepCount: 16 },
+    { id: 2, time: 10, stepCount: 32 },
+    { id: 3, time: 12.5, stepCount: 40 },
+  ];
+  histCursor: number | null = null;
+  historyInfo(): HistoryInfo {
+    const last = this.histEntries.at(-1);
+    return {
+      supported: true,
+      entries: this.histEntries,
+      cursor: this.histCursor,
+      head: last?.id ?? null,
+      span: (last?.time ?? 0) - (this.histEntries[0]?.time ?? 0),
+      usedBytes: 3 * 1024,
+      budgetBytes: 64 * 1024,
+      interval: 12,
+    };
+  }
+  private histGo(e: HistoryEntryInfo | undefined): HistoryEntryInfo | null {
+    if (!e || this.running) return null;
+    this.histCursor = e.id === this.histEntries.at(-1)?.id ? null : e.id;
+    if (this.current) this.current = { ...this.current, simTime: e.time, stepCount: e.stepCount };
+    return e;
+  }
+  async historySeek(t: { entry: number } | { time: number }): Promise<HistoryEntryInfo | null> {
+    if ("entry" in t) return this.histGo(this.histEntries.find((e) => e.id === t.entry));
+    let best: HistoryEntryInfo | undefined;
+    for (const e of this.histEntries)
+      if (!best || Math.abs(e.time - t.time) < Math.abs(best.time - t.time)) best = e;
+    return this.histGo(best);
+  }
+  async historyStep(direction: -1 | 1, big = false): Promise<HistoryEntryInfo | null> {
+    const list = this.histEntries;
+    const i = list.findIndex((e) => e.id === (this.histCursor ?? list.at(-1)?.id));
+    const j = Math.min(list.length - 1, Math.max(0, i + direction * (big ? 10 : 1)));
+    return j === i ? null : this.histGo(list[j]);
   }
   async image(maxSize: number) {
     // 1 × 1 px PNG (schwarz) als Platzhalter

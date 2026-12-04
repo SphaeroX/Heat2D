@@ -4,6 +4,9 @@
 
 import type { Command } from "../core/scene/commands";
 import type { SceneDocument } from "../core/scene/types";
+import type { TempUnit } from "../core/units/units";
+import type { ViewSettings } from "../render/view-settings";
+import type { HistoryEntryInfo, HistoryInfo } from "../sim/history/ring";
 import type { AccuracyMode } from "../sim/modes";
 import type { SensorLog } from "../sim/sensors/log";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
@@ -23,6 +26,8 @@ export type ApiSpeed = 1 | 10 | 100 | 1000 | "max";
 export type ApiTimeMode = "transient" | "conduction";
 
 /** Laufzeitzustand (Teilmenge von `RuntimeStats`). */
+import type { ReportFigure, ReportModel } from "../report/model";
+
 export interface ApiStats {
   backend: "gpu" | "cpu";
   running: boolean;
@@ -35,7 +40,13 @@ export interface ApiStats {
   energy: EnergyReport | null;
   field: { minK: number; maxK: number } | null;
   solver: { solves: number; maxDelta: number; failed: number } | null;
-  sensors: { time: number; ids: readonly string[]; values: ArrayLike<number> } | null;
+  /** `parts`: je Sensor Leitung, Enthalpiestrom, Strahlung (W/m) der Wärmestromsensoren, sonst NaN (Task_37) */
+  sensors: {
+    time: number;
+    ids: readonly string[];
+    values: ArrayLike<number>;
+    parts?: ArrayLike<number>;
+  } | null;
   flow: {
     coupled: boolean;
     dt: number;
@@ -46,8 +57,27 @@ export interface ApiStats {
     frozen: boolean;
   } | null;
   radiation: { active: boolean; computing: boolean; patches: number; error: string | null } | null;
-  sun: { beta: number; irradiance: number; ready: boolean } | null;
+  /** `electric`: elektrische Leistung der Photovoltaik, W/m (Task_40; fehlt ohne) */
+  sun: { beta: number; irradiance: number; ready: boolean; electric?: number } | null;
   thermostats: readonly { shape: string; sensor: string; output: number }[];
+  /** Partikel (Task_38): IDs und je Partikel x, y, vx, vy, d, Art (0 frei, 1 vorgegeben) */
+  particles?: {
+    ids: readonly string[];
+    data: ArrayLike<number>;
+    /** Temperatur je Partikel, K (NaN = ohne; Task_39) */
+    T?: ArrayLike<number>;
+    /** Energiestand der Kopplung, J/m (Task_39) */
+    energy?: { internal: number; heat: number; mech: number; pending: number };
+  } | null;
+}
+
+export interface ReportExtras {
+  figures: ReportFigure[];
+  shareUrl: string | null;
+  steady: SteadyResult | null;
+  adapter: string | null;
+  /** Bild der Momentaufnahme (Statistik und Verlauf zum selben Zeitpunkt wie das Bild) */
+  stats?: ApiStats | null;
 }
 
 export interface ApiHost {
@@ -79,7 +109,7 @@ export interface ApiHost {
   /** Sensorverlauf (null ohne Laufzeit) */
   log(): SensorLog | null;
   /** Anzeigeeinheiten für CSV */
-  csvUnits(): { temperature: "°C" | "K"; power: "W/m" | "W" };
+  csvUnits(): { temperature: TempUnit; power: "W/m" | "W" };
   /** Sprache für Bibliotheksnamen */
   locale(): "de" | "en";
   /** Gittergrenze des Rechenwerks (CPU-Modus 256, sonst null) */
@@ -89,4 +119,27 @@ export interface ApiHost {
    * gerade kein Feld vorliegt. Fehlt die Methode, gibt es keinen Bildexport.
    */
   image?(maxSize: number): Promise<ApiImage | null>;
+  /** Wärmetropfer (Task_35) für die folgenden Schritte (nur bei laufender Simulation wirksam); null = aus */
+  setBrush?(b: { x: number; y: number; radius: number; power: number } | null): void;
+  /** Ansichtseinstellungen (Task_42, view.get/view.set); fehlt: nicht unterstützt */
+  viewSettings?(): ViewSettings;
+  setViewSettings?(patch: Partial<ViewSettings>): void;
+  /** Temperatureinheit der Anzeige (Task_42); fehlt: nicht änderbar */
+  setTemperatureUnit?(u: TempUnit): void;
+  /** Materialdarstellung auf dem Feld (Task_25, Browser-Einstellung); fehlt: nicht unterstützt */
+  setMaterialsVisible?(on: boolean): void;
+  materialsVisible?(): boolean;
+  /** Verlauf (Task_26); fehlt: nicht unterstützt. Spulen nur angehalten (sonst null). */
+  historyInfo?(): HistoryInfo;
+  historySeek?(target: { entry: number } | { time: number }): Promise<HistoryEntryInfo | null>;
+  historyStep?(direction: -1 | 1, big?: boolean): Promise<HistoryEntryInfo | null>;
+  /**
+   * Bericht (Task_29): Teile der Momentaufnahme, die nur die App hat (Bilder, Teilen-Link, letztes
+   * „Stationär lösen“, GPU-Adapter). Fehlt die Methode: ohne Bilder und Link.
+   */
+  reportExtras?(): Promise<ReportExtras>;
+  /** PDF aus dem Berichtsmodell (lädt pdfmake und Schrift); fehlt: kein PDF in dieser Umgebung */
+  reportPdf?(model: ReportModel): Promise<Uint8Array>;
+  /** Datei herunterladen (App: Download-Ordner); fehlt: nicht unterstützt */
+  download?(fileName: string, mimeType: string, bytes: Uint8Array): void;
 }

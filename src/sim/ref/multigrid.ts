@@ -77,6 +77,8 @@ export function fineLevel(c: Coefficients): MgLevel {
       if (active[p]) s0[p] = (s0[p] as number) + (A[s] as number);
     }
   }
+  // Tiefenverlust (Task_36): Kopplung jeder freien Zelle an T_∞ wie an eine feste Zelle
+  if (c.depth) for (let p = 0; p < n; p++) if (active[p]) s0[p] = (s0[p] as number) + c.depth.A;
   return { nx, ny, cap, s0, wx, wy, active };
 }
 

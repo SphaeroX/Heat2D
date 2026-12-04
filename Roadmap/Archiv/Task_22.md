@@ -81,17 +81,15 @@ Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergrei
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-**Stand vor der Archivierung (offen):** alle automatischen Tests grün (Suite, E2E 19/19 inkl. PWA, Desktop-Rauchtest). Offen sind nur Punkte, die der Nutzer erbringen muss: (1) Installer auf einem frischen Windows 11 ohne Zusatzinstallationen prüfen, (2) Release freigeben (Veröffentlichung auf GitHub Pages ist beauftragt), (3) Sichtprüfung der delegierten Design-Ergänzungen, (4) Signaturweg.
+**Archiviert am 2026-12-03 auf Entscheidung des Nutzers, Nutzerprüfungen bleiben offen (siehe `Roadmap/README.md`):** alle automatischen Tests grün (Suite, E2E 19/19 inkl. PWA, Desktop-Rauchtest). Offen sind nur Punkte, die der Nutzer erbringen muss: (1) Installer auf einem frischen Windows 11 ohne Zusatzinstallationen prüfen, (2) Release freigeben (Veröffentlichung auf GitHub Pages ist beauftragt), (3) Sichtprüfung der delegierten Design-Ergänzungen, (4) Signaturweg.
 
 - **Umgesetzt (und Abweichungen vom Plan):** PWA (Manifest, Service Worker, Offline, Update-Hinweis), GitHub-Workflows (CI, Pages), Tauri-2-Hülle mit Installer und Rauchtest, Version 1.0.0, Changelog, README, Kurzanleitung DE/EN, Drittlizenzen. Abweichungen: MCP-Server auf dem Desktop als eigener Node-Prozess statt Sidecar; Dateizugriff über die File System Access API von WebView2 statt Tauri-Plugins; unsigniert.
 - **Learnings & Stolpersteine:** (1) `vite-plugin-pwa` fügt den Manifest-Link selbst ein; ohne `clientsClaim` kontrolliert der erste Service Worker die offene Seite nicht (offline erst nach zweitem Besuch). (2) Das virtuelle Modul `virtual:pwa-register` existiert nur mit dem Plugin – im Vitest-Browserprojekt per Alias auf einen Stub, sonst scheitert der Import jeder Datei, die `App.svelte` lädt. (3) Git Bash wandelt Umgebungsvariablen wie `/Heat2D/` in Windows-Pfade um (`MSYS_NO_PATHCONV=1`); `vite preview` braucht denselben `HEAT2D_BASE` wie der Build. (4) Während `tauri build` läuft, nicht in `dist/` bauen – die Assets werden beim Rust-Kompilieren eingebettet. (5) Release-Builds haben kein Konsolenfenster: Rauchtest-Bericht in eine Datei statt nach stdout. (6) Zeitbenchmarks und knappe Standard-Timeouts (z. B. `two-bodies.test.ts`, 5 s) verfehlen unter Volllast gelegentlich – einzeln wiederholen.

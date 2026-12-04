@@ -2,8 +2,10 @@
 // Bereich wie die Anzeige, ein Pixel je Zelle, bei großen Gittern verkleinert. Browser (OffscreenCanvas).
 
 import type { ApiImage } from "../api/host";
+import type { SceneDocument } from "../core/scene/types";
 import { buildLut, COLORMAPS, type ColormapName } from "../render/colormap";
 import { fieldToRgba } from "../render/field-2d";
+import { drawMaterialOver, type MaterialLayerMode } from "../render/material-layer";
 import type { ColorRange, LegendModel } from "../render/scale";
 import type { FieldSnapshot } from "./runtime";
 
@@ -57,7 +59,8 @@ export const LEGEND_WIDTH = 132;
 
 /**
  * PNG des Felds mit Legende rechts (Task_20): Feld auf `fieldSize` px (längere Seite) skaliert, Farbskala mit
- * Ticks in der Anzeigeeinheit, Einheit oben, Isothermen-Abstand unten.
+ * Ticks in der Anzeigeeinheit, Einheit oben, Isothermen-Abstand unten. Mit `materials` liegt die
+ * Materialebene (Task_25) wie in der Anzeige über dem Feld.
  */
 export async function fieldPngWithLegend(
   f: FieldSnapshot,
@@ -65,6 +68,15 @@ export async function fieldPngWithLegend(
   legend: LegendModel,
   style: LegendStyle,
   fieldSize = 1024,
+  materials: { doc: SceneDocument; mode: MaterialLayerMode } | null = null,
+  /**
+   * Zusatzansichten (Task_33): Titel der Skala statt „T K/°C“ (z. B. Energiedichte) und Zeichnung über dem Feld;
+   * `draw` erhält Feldbreite, -höhe und den oberen Rand des Felds im Bild (px).
+   */
+  extra: {
+    title?: string;
+    draw?: (ctx: OffscreenCanvasRenderingContext2D, fw: number, fh: number, oy: number) => void;
+  } | null = null,
 ): Promise<{ blob: Blob; width: number; height: number; field: { width: number; height: number } }> {
   const s = fieldSize / Math.max(f.nx, f.ny);
   const fw = Math.max(1, Math.round(f.nx * s));
@@ -83,6 +95,8 @@ export async function fieldPngWithLegend(
   c.fillRect(0, 0, W, H);
   c.imageSmoothingQuality = "high";
   c.drawImage(src, 0, (H - fh) / 2, fw, fh);
+  if (materials) drawMaterialOver(c, materials.doc, materials.mode, fw, fh, 0, (H - fh) / 2);
+  extra?.draw?.(c, fw, fh, (H - fh) / 2);
   // Farbskala: Maximum oben
   const top = 36;
   const bottom = H - 36;
@@ -99,7 +113,7 @@ export async function fieldPngWithLegend(
   c.font = style.font;
   c.textBaseline = "middle";
   c.fillStyle = style.text;
-  c.fillText(legend.unit === "K" ? "T K" : "T °C", x0, top - 16);
+  c.fillText(extra?.title ?? `T ${legend.unit}`, x0, top - 16);
   for (const tk of legend.ticks) {
     const y = bottom - tk.pos * (bottom - top);
     c.fillStyle = style.muted;

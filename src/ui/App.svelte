@@ -1,22 +1,48 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
 import { HeatApi } from "../api/api";
-import type { ApiHost } from "../api/host";
+import type { ApiHost, ApiStats } from "../api/host";
 import { type LinkStatus, McpLink } from "../api/mcp-link";
 import { MCP_DEFAULT_PORT } from "../api/mcp-protocol";
+import { renderReport, reportInputFromHost } from "../api/report";
 import { ScriptHost } from "../api/script/host";
 import { workerConnector } from "../api/script/worker-connector";
+import { sceneAnnotations, shareableScene } from "../core/scene/annotations";
+import { BooleanError, booleanShapes, splitShape } from "../core/scene/boolean";
 import { applyCommand, type Command } from "../core/scene/commands";
 import sunExampleScene from "../core/scene/examples/haus-sonne.json?raw";
 import flowExampleScene from "../core/scene/examples/kanal-hindernis.json?raw";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import { SceneHistory } from "../core/scene/history";
+import { isLocked, shapeLock, toggleLock } from "../core/scene/lock";
+import { newFeeder, newParticle } from "../core/scene/particles";
+import { toPath } from "../core/scene/path";
 import { nextSensorId, sceneSensors } from "../core/scene/sensors";
 import { parseScene } from "../core/scene/serialize";
-import { decodeShareFragment, type EmbedOptions, embedOptionsFromUrl, shareUrl } from "../core/scene/share";
-import { type SceneDocument, type SensorKind, type Shape, sceneDepth } from "../core/scene/types";
-import { COLORMAP_NAMES, colormapGradient } from "../render/colormap";
-import { autoIsoStep, type ColorRange, legendModel } from "../render/scale";
+import { newShade } from "../core/scene/shades";
+import {
+  decodeShareFragment,
+  type EmbedOptions,
+  embedOptionsFromUrl,
+  materialsFromUrl,
+  shareUrl,
+} from "../core/scene/share";
+import {
+  type Annotation,
+  type SceneDocument,
+  type SensorKind,
+  type Shape,
+  sceneDepth,
+} from "../core/scene/types";
+import { toUnit } from "../core/units/units";
+import { GALLERY } from "../gallery/examples";
+import { type Lesson, lessonFromUrl, lessonStepIndex } from "../gallery/lessons";
+import { drawAnnotations, drawClock } from "../render/annotation-draw";
+import { colormapGradient, FIELD_COLORMAP_NAMES } from "../render/colormap";
+import { autoIsoStep, type ColorRange, legendModel, speedLegendModel, tempScale } from "../render/scale";
+import { drawPrimitives, overlayPrimitives, type ViewOverlayModel } from "../render/view-draw";
+import { reportPdf } from "../report/format/pdf-render";
+import { parseReportSettings, REPORT_SETTINGS_KEY, serializeReportSettings } from "../report/options";
 import {
   type AccuracyVerdict,
   accuracyVerdict,
@@ -31,26 +57,33 @@ import {
   fitGridForCpu,
   type GridSize,
 } from "../sim/cpu/limits";
+import { sunNow } from "../sim/dynamics";
 import { fieldCsv, fieldVtk } from "../sim/field-export";
 import { FlowSceneError, sceneFluid } from "../sim/flow-scene";
 import type { NavigatorLike } from "../sim/gpu/detect";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
+import { historyPositions } from "../sim/history/journal";
+import { emptyHistoryInfo } from "../sim/history/ring";
 import { accuracyOf, flowNumbers as flowNumbersOf } from "../sim/metrics";
 import { type AccuracyMode, MODES } from "../sim/modes";
 import { SingularProblemError } from "../sim/ref/implicit";
 import type { RegimeResult } from "../sim/regime";
 import { sensorCsv } from "../sim/sensors/csv";
 import { SensorLog } from "../sim/sensors/log";
+import { partsById } from "../sim/sensors/parts";
 import type { SteadyResult } from "../sim/solver";
 import FieldView from "./components/FieldView.svelte";
 import GalleryDialog from "./components/GalleryDialog.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
 import Legend from "./components/Legend.svelte";
+import LessonBar from "./components/LessonBar.svelte";
+import MaterialLegend from "./components/MaterialLegend.svelte";
 import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import McpDialog from "./components/McpDialog.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
+import ReportDialog from "./components/ReportDialog.svelte";
 import ScriptConsole from "./components/ScriptConsole.svelte";
 import Select from "./components/Select.svelte";
 import SensorGraph from "./components/SensorGraph.svelte";
@@ -61,11 +94,13 @@ import Switch from "./components/Switch.svelte";
 import TimeControls, { type Timing } from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
+import TransformAllDialog from "./components/TransformAllDialog.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
 import { CpuRuntime } from "./cpu-runtime";
 import { desktopSmoke } from "./desktop";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
 import { downloadBlob, downloadText } from "./download";
+import { clipartAnnotation, graphAnnotation, imageAnnotation, readImageFile } from "./editor/annotations";
 import {
   EditorController,
   type EditorHost,
@@ -75,19 +110,33 @@ import {
 } from "./editor/controller";
 import { type EditorLayout, layoutFor } from "./editor/layout";
 import type { MaterialTarget } from "./editor/materials";
-import { nextShapeId, type ShapeKind } from "./editor/shape-ops";
+import { autoSmooth } from "./editor/node-ops";
+import { hitShape, nextShapeId, type ShapeAction, type ShapeKind } from "./editor/shape-ops";
 import { shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
 import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
 import { fieldPng, fieldPngWithLegend } from "./field-image";
 import { type GpuState, gpuMessage } from "./gpu-state";
-import { formatInteger, formatNumber, formatQuantity, formatScientific } from "./i18n/format";
+import {
+  defaultHistoryMiB,
+  HISTORY_OPTIONS_MIB,
+  HISTORY_STORAGE_KEY,
+  type HistorySetting,
+  historyBudgetBytes,
+  parseHistorySetting,
+} from "./history-settings";
+import { videoPositions } from "./history-thumb";
+import type { MessageKey } from "./i18n/de";
+import { formatInteger, formatNumber, formatQuantity, formatScientific, formatSimTime } from "./i18n/format";
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
-import { formatPercent, formatSensorValue, type MeasureUnits } from "./measure/format";
+import { labelsNeedTemperature, labelTexts, shapeMeanTemperatures } from "./label-values";
+import { formatPercent, formatPower, formatSensorValue, type MeasureUnits } from "./measure/format";
 import { seriesColor } from "./measure/graph";
 import { loadMode, saveMode } from "./mode-setting";
 import { type PwaHandle, registerPwa } from "./pwa";
-import type { Runtime } from "./runtime";
+import { reportFigure } from "./report-figures";
+import { saveReportFile } from "./report-save";
+import type { Runtime, ViewData } from "./runtime";
 import { openSceneFile, saveSceneFile, sceneFileName } from "./scene-file";
 import { type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
@@ -98,14 +147,17 @@ import {
   type ThemePreference,
 } from "./theme/theme";
 import {
+  convectionOff,
   parseSpeedSetting,
   parseTimeMode,
   type SpeedSetting,
   TIME_SETTINGS_STORAGE_KEY,
   type TimeMode,
 } from "./time-control";
-import { recordCanvas, videoExtension, videoMimeType } from "./video";
+import { recordCanvas, recordFrames, videoExtension, videoMimeType } from "./video";
+import { buildOverlayModel, energyLegendUnit, energyOf, pointerReadout } from "./view-overlay";
 import {
+  type ExtraView,
   parseViewSettings,
   resolveVisual,
   serializeViewSettings,
@@ -201,6 +253,11 @@ function setUnits(u: DisplayUnits) {
 }
 /** Ansichtseinstellungen der Feldvisualisierung (Task_10) – Einstellung, nicht Teil der Szene */
 let viewSettings = $state<ViewSettings>(parseViewSettings(read(VIEW_SETTINGS_STORAGE_KEY)));
+// Einbettung (Task_25): `materials=0|1` gibt die Materialdarstellung vor (nicht gespeichert)
+untrack(() => {
+  const m = embed.embed ? materialsFromUrl(globalThis.location?.href ?? "") : null;
+  if (m !== null) viewSettings = { ...viewSettings, materials: m };
+});
 function updateView(p: Partial<ViewSettings>) {
   viewSettings = { ...viewSettings, ...p };
   write(VIEW_SETTINGS_STORAGE_KEY, serializeViewSettings(viewSettings));
@@ -250,14 +307,25 @@ let canUndo = $state(false);
 let canRedo = $state(false);
 let fileError = $state<{ title: string; text: string } | null>(null);
 let selectedId = $state<string | null>(null);
+/** Mehrfachauswahl (Task_23): alle ausgewählten Formen, die primäre (selectedId) zuletzt */
+let selection = $state<string[]>([]);
+/** Hinweis zu Formoperationen (i18n-Schlüssel unter "notice.") */
+let shapeNotice = $state<string | null>(null);
+let shapeNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 let selectedSensorId = $state<string | null>(null);
+/** ausgewähltes Feldobjekt (Task_34; schließt Form- und Sensorauswahl aus) */
+let selectedAnnotationId = $state<string | null>(null);
 let tab = $state<"object" | "scene">("scene");
 history.subscribe((d) => {
   doc = d;
   canUndo = history.canUndo;
   canRedo = history.canRedo;
   if (selectedId && !d.shapes.some((s) => s.id === selectedId)) selectedId = null;
+  if (selection.some((id) => !d.shapes.some((s) => s.id === id)))
+    selection = selection.filter((id) => d.shapes.some((s) => s.id === id));
   if (selectedSensorId && !sceneSensors(d).some((s) => s.id === selectedSensorId)) selectedSensorId = null;
+  if (selectedAnnotationId && !sceneAnnotations(d).some((a) => a.id === selectedAnnotationId))
+    selectedAnnotationId = null;
 });
 
 let gpu = $state<GpuState>({ kind: "pending" });
@@ -302,7 +370,61 @@ let stats = $state<RuntimeStats>({
   radiation: null,
   sun: null,
   thermostats: [],
+  history: emptyHistoryInfo(),
+  historyDiscarded: 0,
 });
+// Verlauf (Task_26): Speicherbudget als Browser-Einstellung, Vorgabe nach Gerät
+let historySetting = $state<HistorySetting | null>(parseHistorySetting(read(HISTORY_STORAGE_KEY)));
+const historyDevice = $derived({
+  cpu: !!cpu,
+  small: coarse || ((nav as { deviceMemory?: number } | undefined)?.deviceMemory ?? 8) <= 4,
+});
+const historyBudget = $derived(historyBudgetBytes(historySetting, historyDevice));
+function setHistorySetting(v: string) {
+  historySetting = v === "default" ? null : parseHistorySetting(v);
+  write(HISTORY_STORAGE_KEY, historySetting === null ? "" : String(historySetting));
+}
+const historyOptions = $derived([
+  { value: "default", label: t("history.budgetDefault", { n: defaultHistoryMiB(historyDevice) }) },
+  ...HISTORY_OPTIONS_MIB.map((n) => ({ value: String(n), label: `${n} MiB` })),
+  { value: "off", label: t("history.budgetOff") },
+]);
+/** Zeitpunkt des gewählten Verlaufseintrags (Graph-Cursor), null = Gegenwart */
+const historyCursorTime = $derived.by(() => {
+  const h = stats.history;
+  if (h.cursor === null) return null;
+  return h.entries.find((e) => e.id === h.cursor)?.time ?? null;
+});
+/** Hinweis „Zukunft verworfen“ (Task_26) */
+let discardToast = $state<{ time: number } | null>(null);
+let discardTimer: ReturnType<typeof setTimeout> | undefined;
+function onHistoryRewind(time: number) {
+  api.onTimeRewind(time);
+  discardToast = { time };
+  clearTimeout(discardTimer);
+  discardTimer = setTimeout(() => (discardToast = null), 6000);
+}
+const historyControl = $derived({
+  info: stats.history,
+  onSeek: (entry: number, frame: number) => void runtime?.historySeek({ entry, frame }),
+  onStep: (d: -1 | 1) => void runtime?.historyStep(d),
+  onThumb: (entry: number) => runtime?.historyThumb(entry, 96) ?? Promise.resolve(null),
+  colormap: viewSettings.colormap,
+});
+/**
+ * Szenenstand (Task_43, Variante B): Spulen über eine Bearbeitung hinweg setzt den Editor auf die Szene des
+ * Eintrags – ein Bearbeitungsschritt (Rückgängig stellt den neueren Stand wieder her)
+ */
+/** Video aus dem Verlauf läuft: Szenenstände nicht in den Editor übernehmen (keine Bearbeitungsschritte) */
+let historyVideoBusy = false;
+function onSceneState(d: SceneDocument) {
+  if (d === history.doc || historyVideoBusy) return;
+  try {
+    history.execute({ type: "replaceScene", doc: d });
+  } catch (e) {
+    console.warn("Szenenstand nicht übernommen", e);
+  }
+}
 let canvas = $state<HTMLCanvasElement | null>(null);
 let overlayCanvas = $state<HTMLCanvasElement | null>(null);
 let runtime = $state.raw<Runtime | null>(null);
@@ -324,6 +446,13 @@ const fit = $derived(
 let custom = $state.raw<View | null>(null);
 const view = $derived(custom ?? fit);
 let pointer = $state<[number, number] | null>(null);
+/** Material unter dem Zeiger (Task_25): oberste Form, sonst Hintergrund */
+const pointerMaterial = $derived.by(() => {
+  if (!pointer) return "";
+  const id = hitShape(shown, pointer);
+  const key = (id && shown.shapes.find((s) => s.id === id)?.material) || shown.background.material;
+  return shown.materials[key]?.name ?? "";
+});
 let bottomCollapsed = $state(false);
 /** Tablet: offene Panels (Rail bzw. Dock) */
 let panel = $state<"props" | "readings" | "view" | null>(null);
@@ -377,7 +506,7 @@ function fitForBackend(d: SceneDocument): SceneDocument {
 }
 // Feldvisualisierung: Bereich, Isothermen und Pfeilreferenz aus Einstellung + Feldstatistik
 const colormapOptions = $derived(
-  COLORMAP_NAMES.map((c) => ({
+  FIELD_COLORMAP_NAMES.map((c) => ({
     value: c,
     label: t(`view.cmap.${c}`),
     swatch: colormapGradient(c, "to right"),
@@ -427,21 +556,150 @@ const flowUnavailable = $derived(
       ? stats.flow.error
       : t("flow.waiting"),
 );
+/** Zusatzansichten (Task_33): Energiebereich und datenabhängige Overlays, alle 400 ms aus der Laufzeit */
+let energyRng = $state.raw<{ min: number; max: number } | null>(null);
+let viewDyn = $state.raw<Pick<ViewOverlayModel, "fluxLines" | "velocity" | "viewFactors" | "sunRays">>({
+  fluxLines: null,
+  velocity: null,
+  viewFactors: null,
+  sunRays: null,
+});
 const visual = $derived.by(() => {
   const v = resolveVisual(
-    viewSettings,
+    // Energie braucht ρc_p der GPU-Laufzeit; im CPU-Modus bleibt die Temperatur (Task_33)
+    cpu && viewSettings.field === "energy" ? { ...viewSettings, field: "temperature" } : viewSettings,
     units.temperature,
     stats.field,
     lastAuto,
     shown.initialTemperature,
     flowView,
+    energyRng,
   );
   return v;
+});
+const overlayModel = $derived.by((): ViewOverlayModel | null => {
+  const x = visual.extras;
+  if (!x.fluxLines && !x.velocityArrows && !x.rulers && !x.grid && !x.viewFactors && !x.sunRays) return null;
+  return { domain: shown.domain, ...viewDyn, grid: x.grid ? snapStep(view.scale) : null, rulers: x.rulers };
+});
+/** Zusatzansichten, die gerade nicht gehen (Task_33), mit Grund */
+const extrasBlocked = $derived.by(() => {
+  const b: Partial<Record<ExtraView, string>> = {};
+  if (cpu) {
+    b.fluxLines = t("view.extra.cpu");
+    b.viewFactors = t("view.extra.cpu");
+    b.sunRays = t("view.extra.cpu");
+  } else {
+    if (visual.field === "speed" || visual.field === "vorticity") b.fluxLines = t("view.extra.heatField");
+    if (!shown.radiation) b.viewFactors = t("view.extra.noRadiation");
+    if (!shown.sun) b.sunRays = t("view.extra.noSun");
+  }
+  if (!flowView) b.velocityArrows = shown.flow ? flowUnavailable : t("view.extra.noFlow");
+  return b;
+});
+/** stabiler Schlüssel: `visual` entsteht je Bild neu, der Abfrager startet nur bei geänderten Schaltern neu */
+const extrasKey = $derived(JSON.stringify(visual.extras));
+/** Feldleser (Task_33): solange der Zeiger über dem Feld ist, auch Energie, |u| und |q| abfragen */
+const hovering = $derived(pointer !== null);
+const flowOn = $derived(!!flowView);
+let viewData = $state.raw<ViewData | null>(null);
+const readout = $derived(
+  pointer && viewData ? pointerReadout(viewData, pointer, shown.initialTemperature) : null,
+);
+const pointerExtra = $derived.by(() => {
+  const r = readout;
+  const out: { id: string; text: string }[] = [];
+  if (!r) return out;
+  if (r.energy !== null && Number.isFinite(r.energy)) {
+    const u = energyLegendUnit(r.energy);
+    out.push({
+      id: "energy",
+      text: `${t("view.pointerEnergy")} ${formatNumber(r.energy * u.factor, locale, 1)} ${u.unit}`,
+    });
+  }
+  if (r.speed !== null && Number.isFinite(r.speed))
+    out.push({
+      id: "speed",
+      text: `${t("view.pointerSpeed")} ${formatSensorValue("anemometer", r.speed, measureUnits, locale)}`,
+    });
+  if (r.flux !== null && Number.isFinite(r.flux)) {
+    const k = r.flux >= 1e4;
+    out.push({
+      id: "flux",
+      text: `${t("view.pointerFlux")} ${formatNumber(k ? r.flux / 1e3 : r.flux, locale, k ? 1 : 0)} ${k ? "kW/m²" : "W/m²"}`,
+    });
+  }
+  return out;
+});
+$effect(() => {
+  const rt = runtime;
+  const x = JSON.parse(extrasKey) as typeof visual.extras;
+  const hover = hovering;
+  const wantFlux = (x.fluxLines || hover) && !cpu;
+  const wantFlow = x.velocityArrows || (hover && flowOn);
+  const needs = x.energy || x.fluxLines || x.velocityArrows || x.viewFactors || x.sunRays || hover;
+  if (!rt || !needs) {
+    viewDyn = { fluxLines: null, velocity: null, viewFactors: null, sunRays: null };
+    viewData = null;
+    if (!x.energy) energyRng = null;
+    return;
+  }
+  let busy = false;
+  let alive = true;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const doc = untrack(() => shown);
+      const scale = untrack(() => view.scale);
+      const data =
+        x.energy || x.fluxLines || x.velocityArrows || hover
+          ? await rt.readViewData({ flux: wantFlux, flow: wantFlow })
+          : null;
+      if (!alive) return;
+      viewData = data;
+      const sun = x.sunRays
+        ? sunNow(
+            doc,
+            untrack(() => stats.simTime),
+          )
+        : null;
+      const m = buildOverlayModel({
+        domain: doc.domain,
+        extras: x,
+        data,
+        rad: x.viewFactors || x.sunRays ? rt.radiationGeometry() : null,
+        sunBeta: sun ? sun.beta : null,
+        gridStep: null,
+        pxPerM: scale,
+      });
+      viewDyn = {
+        fluxLines: m.fluxLines,
+        velocity: m.velocity,
+        viewFactors: m.viewFactors,
+        sunRays: m.sunRays,
+      };
+      if (x.energy && data) energyRng = energyOf(data, doc.initialTemperature)?.range ?? null;
+    } catch {
+      // Löser während des Lesens gewechselt (Szene geladen, Gitter geändert): nächster Takt liest neu
+    } finally {
+      busy = false;
+    }
+  };
+  void tick();
+  const id = setInterval(tick, 400);
+  return () => {
+    alive = false;
+    clearInterval(id);
+  };
 });
 $effect(() => {
   if (viewSettings.rangeMode === "auto") lastAuto = visual.range;
 });
-const isoAutoStep = $derived(autoIsoStep(visual.range.min, visual.range.max));
+const isoAutoStep = $derived.by(() => {
+  const f = tempScale(units.temperature).factor;
+  return autoIsoStep(visual.range.min * f, visual.range.max * f) / f;
+});
 $effect(() => {
   const v = visual;
   runtime?.setVisual(v);
@@ -460,10 +718,17 @@ let clipboard: Shape | null = null;
 /** leerer Verlauf, solange keine Laufzeit besteht */
 const emptyLog = new SensorLog(8);
 let tool = $state<Tool>("select");
-const KIND_NAME: Record<ShapeKind, "shape.rect" | "shape.ellipse" | "shape.polygon"> = {
+/** Wärmetropfer (Task_35): Radius 0 = 5 % der kürzeren Gebietsseite; Leistung W/m */
+let brushSettings = $state({ radius: 0, power: 200 });
+const brushRadius = () =>
+  brushSettings.radius > 0
+    ? brushSettings.radius
+    : 0.05 * Math.min(history.doc.domain.width, history.doc.domain.height);
+const KIND_NAME: Record<ShapeKind, "shape.rect" | "shape.ellipse" | "shape.polygon" | "shape.path"> = {
   rect: "shape.rect",
   ellipse: "shape.ellipse",
   polygon: "shape.polygon",
+  path: "shape.path",
 };
 function defaultMaterial(d: SceneDocument): string {
   const sel = d.shapes.find((s) => s.id === selectedId);
@@ -493,17 +758,56 @@ const host: EditorHost = {
   selected: () => selectedId,
   select: (id) => {
     selectedId = id;
-    if (id) selectedSensorId = null;
-    tab = id || selectedSensorId ? "object" : "scene";
+    selection = id ? [id] : [];
+    if (id) {
+      selectedSensorId = null;
+      selectedAnnotationId = null;
+    }
+    tab = id || selectedSensorId || selectedAnnotationId ? "object" : "scene";
   },
+  selection: () => selection,
+  setSelection: (ids) => {
+    selection = [...ids];
+    selectedId = ids[ids.length - 1] ?? null;
+    if (selectedId) {
+      selectedSensorId = null;
+      selectedAnnotationId = null;
+    }
+    tab = selectedId || selectedSensorId || selectedAnnotationId ? "object" : "scene";
+  },
+  notify: (key) => showShapeNotice(key),
   selectedSensor: () => selectedSensorId,
   selectSensor: (id) => {
     selectedSensorId = id;
     if (id) {
       selectedId = null;
+      selectedAnnotationId = null;
       tab = "object";
-    } else if (!selectedId) tab = "scene";
+    } else if (!selectedId && !selectedAnnotationId) tab = "scene";
   },
+  selectedAnnotation: () => selectedAnnotationId,
+  selectAnnotation: (id) => {
+    selectedAnnotationId = id;
+    if (id) {
+      selectedId = null;
+      selection = [];
+      selectedSensorId = null;
+      tab = "object";
+    } else if (!selectedId && !selectedSensorId) tab = "scene";
+  },
+  newText: () => t("annot.newText"),
+  heatBrush: (b) =>
+    runtime?.setBrush(
+      b
+        ? {
+            x: b.at[0],
+            y: b.at[1],
+            radius: brushRadius(),
+            power: b.cool ? -brushSettings.power : brushSettings.power,
+          }
+        : null,
+    ),
+  brushRadius: () => brushRadius(),
   newSensorName: (kind, id) => `${t(SENSOR_NAME[kind])} ${id.slice(1)}`,
   newShapeDefaults: (kind) => {
     const n = history.doc.shapes.filter((s) => s.geometry.kind === kind).length + 1;
@@ -560,6 +864,58 @@ const apiHost: ApiHost = {
   csvUnits: () => ({ temperature: units.temperature, power: units.power }),
   locale: () => locale,
   gridLimit: () => (cpu ? CPU_MAX_GRID : null),
+  setMaterialsVisible: (on) => updateView({ materials: on }),
+  setBrush: (b) => runtime?.setBrush(b),
+  materialsVisible: () => viewSettings.materials,
+  viewSettings: () => ({ ...viewSettings }),
+  setViewSettings: (p) => updateView(p),
+  setTemperatureUnit: (u) => setUnits({ ...units, temperature: u }),
+  historyInfo: () => $state.snapshot(stats.history) as RuntimeStats["history"],
+  historySeek: async (target) => (await runtime?.historySeek(target)) ?? null,
+  historyStep: async (d, big) => (await runtime?.historyStep(d, big)) ?? null,
+  reportExtras: async () => {
+    const rt = runtime;
+    const snap = rt ? ($state.snapshot(stats) as ApiStats) : null;
+    const f = rt ? await rt.readField() : null;
+    const v = untrack(() => visual);
+    const figures =
+      f && snap
+        ? [
+            await reportFigure(
+              f,
+              { colormap: v.colormap, range: v.range, isoStepK: v.isotherms?.stepK ?? null },
+              {
+                time: snap.simTime,
+                unit: units.temperature,
+                locale,
+                scaleName: v.colormap,
+                materials:
+                  v.materialLayer === "off" ? null : { doc: untrack(() => shown), mode: v.materialLayer },
+              },
+            ),
+          ]
+        : [];
+    let share: string | null = null;
+    try {
+      share = await makeShareUrl(null);
+    } catch {
+      share = null; // Szene zu groß für einen Link: sie liegt dem Bericht ohnehin bei
+    }
+    const st = lastSteady;
+    const steady = st && st.doc === history.doc && snap && st.time === snap.simTime ? st.result : null;
+    return {
+      figures,
+      shareUrl: share,
+      steady,
+      adapter:
+        gpu.kind === "ok"
+          ? `${gpu.summary.vendor} ${gpu.summary.architecture} ${gpu.summary.description}`.trim()
+          : null,
+      stats: snap,
+    };
+  },
+  reportPdf: (m) => reportPdf(m),
+  download: (name, mime, bytes) => downloadBlob(name, new Blob([bytes as BlobPart], { type: mime })),
   image: async (maxSize) => {
     const f = await runtime?.readField();
     const v = untrack(() => visual);
@@ -620,6 +976,35 @@ onMount(() => {
 });
 /** Galerie und Validierung (Task_21) */
 let galleryOpen = $state(false);
+/** Bericht (Task_29): Einstellung und Logo im Browser, nicht in der Szene */
+let reportOpen = $state(false);
+const REPORT_LOGO_KEY = "heat2d.report.logo";
+let reportSettings = $state(parseReportSettings(read(REPORT_SETTINGS_KEY)));
+let reportLogo = $state<{ png: Uint8Array; width: number; height: number } | null>(null);
+try {
+  const l = JSON.parse(read(REPORT_LOGO_KEY) ?? "null") as {
+    data: string;
+    width: number;
+    height: number;
+  } | null;
+  if (l)
+    reportLogo = {
+      png: Uint8Array.from(atob(l.data), (c) => c.charCodeAt(0)),
+      width: l.width,
+      height: l.height,
+    };
+} catch {
+  reportLogo = null;
+}
+function setReportLogo(l: typeof reportLogo) {
+  reportLogo = l;
+  if (!l) write(REPORT_LOGO_KEY, "null");
+  else {
+    let b = "";
+    for (let i = 0; i < l.png.length; i += 0x8000) b += String.fromCharCode(...l.png.subarray(i, i + 0x8000));
+    write(REPORT_LOGO_KEY, JSON.stringify({ data: btoa(b), width: l.width, height: l.height }));
+  }
+}
 /** Teilen und Exportieren (Task_20) */
 let shareOpen = $state(false);
 async function makeShareUrl(e: { controls: boolean; sensors: boolean } | null): Promise<string> {
@@ -630,15 +1015,143 @@ function tokenColor(name: string, fallback: string): string {
   const el = edRoot;
   return (el ? getComputedStyle(el).getPropertyValue(name).trim() : "") || fallback;
 }
+/** Zusatzansichten in ein Bild der Größe w × h (Feld ab Zeile oy) zeichnen: PNG und Video (Task_33) */
+function drawExtras(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  om: ViewOverlayModel,
+  w: number,
+  h: number,
+  oy: number,
+): void {
+  const s = w / om.domain.width;
+  const prims = overlayPrimitives(om, ([x, y]) => [x * s, oy + h - y * s], s, locale === "de" ? "," : ".");
+  drawPrimitives(ctx, prims, {
+    ink: tokenColor("--overlay-ink", "#fff"),
+    halo: tokenColor("--overlay-halo", "#000"),
+    font: `12px ${tokenColor("--font-ui", "sans-serif")}`,
+  });
+}
+// Feldobjekte im Export (Task_34): eigene Bilder vorab laden, Zeichnung unter/über den Zusatzansichten, Uhr
+const exportImages = new Map<string, HTMLImageElement>();
+$effect(() => {
+  for (const a of sceneAnnotations(shown))
+    if (a.kind === "image" && a.src.startsWith("data:") && !exportImages.has(a.src)) {
+      const img = new Image();
+      img.src = a.src;
+      exportImages.set(a.src, img);
+    }
+});
+function drawFieldObjects(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  w: number,
+  h: number,
+  oy: number,
+  om: ViewOverlayModel | null,
+): void {
+  const d = untrack(() => shown);
+  const ready = new Map([...exportImages].filter(([, img]) => img.complete && img.naturalWidth > 0));
+  const style = {
+    ink: tokenColor("--overlay-ink", "#fff"),
+    halo: tokenColor("--overlay-halo", "#000"),
+    family: tokenColor("--font-ui", "sans-serif"),
+  };
+  const base = {
+    scale: w / d.domain.width,
+    oy,
+    fh: h,
+    labelText: untrack(() => labelText),
+    images: ready,
+    style,
+  };
+  drawAnnotations(ctx, d, { ...base, layer: "back" });
+  if (om) drawExtras(ctx, om, w, h, oy);
+  drawAnnotations(ctx, d, { ...base, layer: "front" });
+  drawClock(
+    ctx,
+    `t = ${formatSimTime(
+      untrack(() => stats.simTime),
+      locale,
+    )}`,
+    oy,
+    style,
+  );
+}
+/** Anzeige an Zeitpunkt `time` angekommen (Statistik nachgeführt) und gezeichnet */
+async function untilShown(time: number): Promise<void> {
+  const t0 = performance.now();
+  while (untrack(() => stats.simTime) !== time && performance.now() - t0 < 3000)
+    await new Promise((r) => requestAnimationFrame(r));
+  for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+}
+/** Video aus dem Verlaufspuffer (Task_43): Positionen nacheinander einsetzen und je ein Bild aufnehmen */
+async function exportHistoryVideo(base: string): Promise<void> {
+  const rt = runtime;
+  if (!canvas || !rt) throw new Error(t("share.noField"));
+  if (running) {
+    running = false;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const all = historyPositions(untrack(() => stats.history.entries));
+  const list = videoPositions(all, 600);
+  if (list.length < 2) throw new Error(t("share.historyVideoEmpty"));
+  historyVideoBusy = true;
+  try {
+    const blob = await recordFrames(
+      canvas,
+      list.length,
+      async (i) => {
+        const p = list[i];
+        if (!p) return;
+        await rt.historySeek({ entry: p.entry, frame: p.frame });
+        await untilShown(p.time);
+      },
+      30,
+      1024,
+      () => {
+        const m = untrack(() => visual.materialLayer);
+        return m === "off" ? null : { doc: untrack(() => shown), mode: m };
+      },
+      () => {
+        const om = untrack(() => overlayModel);
+        return (ctx, w, h) => drawFieldObjects(ctx, w, h, 0, om);
+      },
+    );
+    downloadBlob(`${base}-verlauf.${videoExtension(blob.type)}`, blob);
+  } finally {
+    historyVideoBusy = false;
+    // zurück in die Gegenwart (letzte Position, deren Szenenstand der Editor zeigt)
+    const last = all.at(-1);
+    if (last) await rt.historySeek({ entry: last.entry, frame: last.frame });
+  }
+}
 async function exportFile(kind: ExportKind, seconds: number): Promise<void> {
   const base = sceneFileName(shown).replace(/\.heat2d\.json$/, "");
   if (kind === "sensors") {
     exportCsv();
     return;
   }
+  if (kind === "historyVideo") {
+    await exportHistoryVideo(base);
+    return;
+  }
   if (kind === "video") {
     if (!canvas) throw new Error(t("share.noField"));
-    const blob = await recordCanvas(canvas, seconds);
+    // Materialebene wie in der Anzeige (Task_25), je Einzelbild mit dem aktuellen Dokument
+    const blob = await recordCanvas(
+      canvas,
+      seconds,
+      30,
+      1024,
+      () => {
+        const m = untrack(() => visual.materialLayer);
+        return m === "off" ? null : { doc: untrack(() => shown), mode: m };
+      },
+      // Zusatzansichten (Task_33), Feldobjekte und Uhr (Task_34) je Einzelbild in Videogröße
+      () => {
+        const om = untrack(() => overlayModel);
+        return (ctx, w, h) => drawFieldObjects(ctx, w, h, 0, om);
+      },
+    );
     downloadBlob(`${base}.${videoExtension(blob.type)}`, blob);
     return;
   }
@@ -646,18 +1159,45 @@ async function exportFile(kind: ExportKind, seconds: number): Promise<void> {
   if (!f) throw new Error(t("share.noField"));
   if (kind === "png") {
     const v = untrack(() => visual);
-    const legend = legendModel({
-      range: v.range,
-      unit: units.temperature,
-      locale,
-      isoStep: v.isotherms?.stepK ?? null,
-    });
-    const r = await fieldPngWithLegend(f, { colormap: v.colormap, range: v.range }, legend, {
-      background: tokenColor("--bg-canvas", "#111"),
-      text: tokenColor("--text-primary", "#eee"),
-      muted: tokenColor("--text-muted", "#999"),
-      font: `12px ${tokenColor("--font-ui", "sans-serif")}`,
-    });
+    const om = untrack(() => overlayModel);
+    // Energiedichte (Task_33): Feld = e (J/m³) bei T_ref 0, Skala in kJ/m³ bzw. MJ/m³
+    const vd = v.field === "energy" ? await runtime?.readViewData({ flux: false, flow: false }) : null;
+    const en = vd ? energyOf(vd, untrack(() => shown).initialTemperature) : null;
+    const eu = en ? energyLegendUnit(Math.max(Math.abs(v.speedRange.min), Math.abs(v.speedRange.max))) : null;
+    const legend =
+      en && eu
+        ? {
+            unit: units.temperature,
+            ticks: speedLegendModel(
+              { min: v.speedRange.min * eu.factor, max: v.speedRange.max * eu.factor },
+              locale,
+            ).ticks,
+            isoMarks: [],
+            isoLabel: null,
+          }
+        : legendModel({
+            range: v.range,
+            unit: units.temperature,
+            locale,
+            isoStep: v.isotherms?.stepK ?? null,
+          });
+    const r = await fieldPngWithLegend(
+      en ? { nx: f.nx, ny: f.ny, tRef: 0, theta: en.e } : f,
+      { colormap: v.colormap, range: en ? v.speedRange : v.range },
+      legend,
+      {
+        background: tokenColor("--bg-canvas", "#111"),
+        text: tokenColor("--text-primary", "#eee"),
+        muted: tokenColor("--text-muted", "#999"),
+        font: `12px ${tokenColor("--font-ui", "sans-serif")}`,
+      },
+      1024,
+      v.materialLayer === "off" ? null : { doc: untrack(() => shown), mode: v.materialLayer },
+      {
+        ...(en && eu ? { title: `${t("legend.energy")} ${eu.unit}` } : {}),
+        draw: (ctx, fw, fh, oy) => drawFieldObjects(ctx, fw, fh, oy, om),
+      },
+    );
     downloadBlob(`${base}.png`, r.blob);
     return;
   }
@@ -665,6 +1205,23 @@ async function exportFile(kind: ExportKind, seconds: number): Promise<void> {
   if (kind === "fieldCsv") downloadText(`${base}-feld.csv`, fieldCsv(data, units.temperature), "text/csv");
   else downloadText(`${base}-feld.vtk`, fieldVtk(data, shown.name), "text/plain");
 }
+// Lektion (Task_42): Folge von Galerieszenen mit Text; Start auch über ?lesson=<id>&step=<n>
+let lesson = $state<{ lesson: Lesson; step: number } | null>(null);
+function openLessonStep(l: Lesson, step: number) {
+  const i = lessonStepIndex(l, step, 0);
+  const s = l.steps[i];
+  const g = s ? GALLERY.find((x) => x.id === s.example) : undefined;
+  if (!s || !g) return;
+  lesson = { lesson: l, step: i };
+  loadDoc(parseScene(g.file));
+  if (s.view) updateView(s.view);
+}
+onMount(() => {
+  const l = lessonFromUrl(globalThis.location?.href ?? "");
+  if (l) openLessonStep(l.lesson, l.step);
+});
+// „Alles verschieben/skalieren“ (Task_42)
+let xformOpen = $state(false);
 // Start aus einem geteilten Link: #s=…
 onMount(() => {
   const hash = globalThis.location?.hash ?? "";
@@ -682,8 +1239,11 @@ if (embedded) controller.setTool("hand");
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
 let sensorKind = $state<SensorKind>("thermometer");
 controller.subscribe(() => {
+  const was = tool;
   tool = controller.tool;
   if (isSensorTool(tool)) sensorKind = tool;
+  // Werkzeug „Wärme“ (Task_35): Einstellungen im Objekt-Tab zeigen
+  if (tool === "heat" && was !== "heat") tab = "object";
 });
 function setTool(next: Tool) {
   controller.setTool(next);
@@ -776,11 +1336,22 @@ $effect(() => {
   if (g.kind !== "ok" || !cv || !nav?.gpu) return;
   const format = nav.gpu.getPreferredCanvasFormat();
   const oc = overlayCanvas;
-  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running, overlayCanvas: oc, visual, mode }));
+  const opts = untrack(() => ({
+    scene: shown,
+    stepsPerFrame,
+    running,
+    overlayCanvas: oc,
+    visual,
+    mode,
+    historyBudget,
+  }));
   const rt = new SimRuntime(g, cv, format, opts, (s) => {
     stats = s;
-    untrack(() => api.onFrame(s.simTime));
+    // gespult (Verlauf): der Planer bleibt in der Gegenwart, bis weitergerechnet wird
+    if (s.history.cursor === null) untrack(() => api.onFrame(s.simTime));
   });
+  rt.onHistoryRewind = onHistoryRewind;
+  rt.onSceneState = onSceneState;
   rt.setTimeLimit(timeLimit);
   runtime = rt;
   untrack(() => onRuntime?.(rt));
@@ -814,18 +1385,28 @@ $effect(() => {
   const cv = canvas;
   if (!cpu || !cv) return;
   const oc = overlayCanvas;
-  const opts = untrack(() => ({ scene: shown, stepsPerFrame, running, overlayCanvas: oc, visual, mode }));
+  const opts = untrack(() => ({
+    scene: shown,
+    stepsPerFrame,
+    running,
+    overlayCanvas: oc,
+    visual,
+    mode,
+    historyBudget,
+  }));
   const rt = new CpuRuntime(
     cv,
     opts,
     (s) => {
       stats = s;
-      untrack(() => api.onFrame(s.simTime));
+      if (s.history.cursor === null) untrack(() => api.onFrame(s.simTime));
     },
     (e) => {
       simError = e.message;
     },
   );
+  rt.onHistoryRewind = onHistoryRewind;
+  rt.onSceneState = onSceneState;
   rt.setTimeLimit(timeLimit);
   runtime = rt;
   untrack(() => onCpuRuntime?.(rt));
@@ -843,6 +1424,10 @@ $effect(() => {
 $effect(() => {
   const k = stepsPerFrame;
   runtime?.setStepsPerFrame(k);
+});
+$effect(() => {
+  const b = historyBudget;
+  untrack(() => runtime)?.setHistoryBudget(b);
 });
 $effect(() => {
   const s = speed;
@@ -871,6 +1456,8 @@ function inspectorPreview(cmd: Command | null) {
 function inspectorCommand(cmd: Command) {
   preview = null;
   execute(cmd);
+  // neue Beschriftung (Task_34) gleich auswählen, damit der Inspector sie zeigt
+  if (cmd.type === "addAnnotation") host.selectAnnotation?.(cmd.annotation.id);
 }
 
 function toggleTheme() {
@@ -888,10 +1475,12 @@ function loadDoc(loaded: SceneDocument) {
   preview = null;
   selectedId = null;
   selectedSensorId = null;
+  selectedAnnotationId = null;
   tab = "scene";
   custom = null;
   history.reset(d);
   savedDoc = d;
+  convDismissed = false;
   // neue Szene: Temperaturfeld und Zeit beginnen bei t = 0
   runtime?.loadScene(d);
   api.onTimeReset(0);
@@ -943,6 +1532,8 @@ async function steady() {
   await api.call("sim.solveSteady");
 }
 /** „Stationär lösen“ mit Rückmeldung als Toast (Knopf und Kommando-API) */
+/** letztes „Stationär lösen“ (Bericht, Task_29): gilt nur für dieselbe Szene und Zeit */
+let lastSteady: { result: SteadyResult; doc: SceneDocument; time: number } | null = null;
 async function runSteady(): Promise<SteadyResult | null> {
   const rt = runtime;
   if (!rt || !ready || rt.steadyRunning) return null;
@@ -950,6 +1541,8 @@ async function runSteady(): Promise<SteadyResult | null> {
   try {
     const r = await rt.solveSteady();
     if (!r || r.cancelled) return r;
+    // für den Bericht merken, bis sich Szene oder Zeit ändern (Task_29)
+    lastSteady = { result: r, doc: history.doc, time: untrack(() => stats.simTime) };
     const eta = formatScientific(r.eta, locale);
     const n = formatInteger(r.iterations, locale);
     if (r.converged) {
@@ -975,8 +1568,118 @@ async function runSteady(): Promise<SteadyResult | null> {
 
 // Bearbeiten: Löschen, Kopieren/Einfügen, Duplizieren, Verschieben per Pfeiltaste
 function deleteSelected() {
-  if (selectedSensorId) execute({ type: "deleteSensor", id: selectedSensorId });
+  if (controller.nodeEditId && controller.deleteActiveNode()) return;
+  if (selectedAnnotationId) execute({ type: "deleteAnnotation", id: selectedAnnotationId });
+  else if (selectedSensorId) execute({ type: "deleteSensor", id: selectedSensorId });
+  else if (selection.length > 1)
+    execute({ type: "batch", commands: selection.map((id): Command => ({ type: "deleteShape", id })) });
   else if (selectedId) execute({ type: "deleteShape", id: selectedId });
+}
+
+// Formoperationen (Task_23): Umwandeln, Knoten, Verbinden, Trennen
+function showShapeNotice(key: string) {
+  shapeNotice = key;
+  clearTimeout(shapeNoticeTimer);
+  shapeNoticeTimer = setTimeout(() => (shapeNotice = null), 6000);
+}
+let nodeTick = $state(0);
+controller.subscribe(() => nodeTick++);
+const nodeMode = $derived.by(() => {
+  void nodeTick;
+  return controller.nodeEditId !== null && controller.nodeEditId === selectedId;
+});
+const outletPicking = $derived.by(() => {
+  void nodeTick;
+  return controller.outletPickActive;
+});
+const nodeSelection = $derived.by(() => {
+  void nodeTick;
+  return controller.nodeSelection;
+});
+/** Sperre der Auswahl umschalten (Strg+L, Menü; Task_27): eine gesperrte → alle entsperren, sonst Größe. */
+function toggleLockSelection() {
+  const d = history.doc;
+  const shapes = d.shapes.filter((x) => selection.includes(x.id));
+  if (shapes.length === 0) return;
+  const anyLocked = shapes.some((x) => isLocked(x));
+  const cmds: Command[] = shapes.map((x) => ({
+    type: "updateShape",
+    id: x.id,
+    changes: { locked: anyLocked ? null : toggleLock({}) },
+  }));
+  controller.cancel();
+  execute(cmds.length === 1 ? (cmds[0] as Command) : { type: "batch", commands: cmds });
+}
+const selectionLocked = $derived(history.doc.shapes.some((x) => selection.includes(x.id) && isLocked(x)));
+function shapeAction(a: ShapeAction) {
+  const d = history.doc;
+  const s = d.shapes.find((x) => x.id === selectedId);
+  // Umriss-Änderungen (Boolesche Operationen, Pfad, Glätten) nicht bei gesperrter Größe/Lage (Task_27)
+  const involved =
+    a === "union" || a === "subtract" || a === "intersect"
+      ? d.shapes.filter((x) => selection.includes(x.id))
+      : s
+        ? [s]
+        : [];
+  const geometryChange = a !== "editNodes" && a !== "deleteNode" && a !== "toggleSegment";
+  if (geometryChange && involved.some((x) => shapeLock(x).size || shapeLock(x).position)) {
+    showShapeNotice("lock.locked");
+    return;
+  }
+  try {
+    switch (a) {
+      case "union":
+      case "subtract":
+      case "intersect": {
+        controller.cancel();
+        const info = { recovered: true };
+        const ids = d.shapes.filter((x) => selection.includes(x.id)).map((x) => x.id);
+        const cmd = booleanShapes(d, ids, a, info);
+        if (execute(cmd) && cmd.type === "batch") {
+          const add = cmd.commands.find((c) => c.type === "addShape");
+          if (add?.type === "addShape") host.select(add.shape.id);
+          if (!info.recovered) showShapeNotice("boolean.fallback");
+        }
+        return;
+      }
+      case "split": {
+        if (!s) return;
+        controller.cancel();
+        const cmd = splitShape(d, s.id);
+        if (execute(cmd) && cmd.type === "batch") {
+          const ids = cmd.commands.flatMap((c) => (c.type === "addShape" ? [c.shape.id] : []));
+          host.setSelection?.(ids);
+        }
+        return;
+      }
+      case "toPath":
+        if (s) execute({ type: "updateShape", id: s.id, changes: { geometry: toPath(s.geometry) } });
+        return;
+      case "autoSmooth": {
+        if (!s || (s.geometry.kind !== "path" && s.geometry.kind !== "polygon")) return;
+        let g = toPath(s.geometry);
+        for (let ci = 0; ci < g.contours.length; ci++) g = autoSmooth(g, ci);
+        execute({ type: "updateShape", id: s.id, changes: { geometry: g } });
+        return;
+      }
+      case "editNodes":
+        if (nodeMode) controller.cancel();
+        else if (s) controller.editNodes(s.id);
+        return;
+      case "deleteNode":
+        controller.deleteActiveNode();
+        return;
+      case "toggleSegment":
+        controller.toggleActiveSegment();
+        return;
+    }
+  } catch (e) {
+    if (e instanceof BooleanError) {
+      showShapeNotice(a === "split" ? "boolean.split" : `boolean.${e.code === "empty" ? "empty" : "tooFew"}`);
+      return;
+    }
+    throw e;
+  }
 }
 function copySelected(): boolean {
   const s = history.doc.shapes.find((x) => x.id === selectedId);
@@ -1002,6 +1705,19 @@ function paste() {
   }
 }
 function nudge(dx: number, dy: number) {
+  const an = sceneAnnotations(history.doc).find((x) => x.id === selectedAnnotationId);
+  if (an) {
+    const st = snapStep(view.scale);
+    execute({
+      type: "updateAnnotation",
+      id: an.id,
+      changes:
+        an.kind === "label"
+          ? { dx: (an.dx ?? 0) + dx * st, dy: (an.dy ?? 0) + dy * st }
+          : { x: an.x + dx * st, y: an.y + dy * st },
+    });
+    return;
+  }
   const sn = sceneSensors(history.doc).find((x) => x.id === selectedSensorId);
   if (sn) {
     const st = snapStep(view.scale);
@@ -1010,6 +1726,10 @@ function nudge(dx: number, dy: number) {
   }
   const s = history.doc.shapes.find((x) => x.id === selectedId);
   if (!s) return;
+  if (shapeLock(s).position) {
+    showShapeNotice("lock.locked");
+    return;
+  }
   const st = snapStep(view.scale);
   execute({
     type: "transformShape",
@@ -1056,11 +1776,24 @@ function onKeydown(e: KeyboardEvent) {
     case "sensor":
       sensorShortcut();
       break;
+    case "materials":
+      updateView({ materials: !viewSettings.materials });
+      break;
+    case "rotate":
+      controller.rotateSelection((sc.deg * Math.PI) / 180);
+      break;
+    case "lock":
+      toggleLockSelection();
+      break;
+    case "history":
+      if (ready && !running) void runtime?.historyStep(sc.direction, sc.big);
+      break;
     case "delete":
       deleteSelected();
       break;
     case "backspace":
-      if (!controller.removeLastPoint()) deleteSelected();
+      if (!controller.removeLastPoint() && !(controller.nodeEditId && controller.deleteActiveNode()))
+        deleteSelected();
       break;
     case "undo":
       controller.cancel();
@@ -1086,13 +1819,25 @@ function onKeydown(e: KeyboardEvent) {
       if (!controller.cancel()) {
         host.select(null);
         host.selectSensor?.(null);
+        host.selectAnnotation?.(null);
       }
       break;
     case "enter":
       controller.finishPolygon();
       break;
     case "nudge":
-      nudge(sc.dx, sc.dy);
+      // ohne Auswahl im Pausenzustand: ←/→ spulen im Verlauf (Task_26), Umschalt = große Sprünge
+      if (
+        !selectedId &&
+        !selectedSensorId &&
+        !selectedAnnotationId &&
+        sc.dy === 0 &&
+        ready &&
+        !running &&
+        stats.history.supported
+      )
+        void runtime?.historyStep(sc.dx < 0 ? -1 : 1, Math.abs(sc.dx) > 1);
+      else nudge(sc.dx, sc.dy);
       break;
     case "playPause":
       if (ready) togglePlay();
@@ -1142,6 +1887,11 @@ const fileEntries = $derived<MenuEntry[]>([
     testid: "file-share",
   },
   {
+    label: t("report.menu"),
+    action: () => (reportOpen = true),
+    testid: "file-report",
+  },
+  {
     label: t("mcp.open"),
     action: () => (mcpOpen = true),
     testid: "file-mcp",
@@ -1185,6 +1935,39 @@ const editEntries = $derived<(MenuEntry | "sep")[]>([
     testid: "edit-delete",
   },
   "sep",
+  {
+    label: t("edit.rotateLeft"),
+    disabled: !selectedId,
+    action: () => controller.rotateSelection(Math.PI / 2),
+    testid: "edit-rotate-left",
+  },
+  {
+    label: t("edit.rotateRight"),
+    disabled: !selectedId,
+    action: () => controller.rotateSelection(-Math.PI / 2),
+    testid: "edit-rotate-right",
+  },
+  {
+    label: t("edit.flipH"),
+    disabled: !selectedId,
+    action: () => controller.flipSelection("h"),
+    testid: "edit-flip-h",
+  },
+  {
+    label: t("edit.flipV"),
+    disabled: !selectedId,
+    action: () => controller.flipSelection("v"),
+    testid: "edit-flip-v",
+  },
+  {
+    label: selectionLocked ? t("edit.unlock") : t("edit.lock"),
+    kbd: `${t("kbd.ctrl")}+L`,
+    disabled: !selectedId,
+    action: toggleLockSelection,
+    testid: "edit-lock",
+  },
+  "sep",
+  { label: t("edit.transformAll"), action: () => (xformOpen = true), testid: "edit-transform-all" },
   { label: t("console.open"), action: () => (consoleOpen = true), testid: "edit-console" },
 ]);
 // Messwerte (Task_09): Sensorwerte, Energiebilanz, Genauigkeitsampel
@@ -1199,6 +1982,11 @@ const sensorValues = $derived.by(() => {
     });
   }
   return m;
+});
+/** Anteile der Wärmestromsensoren (Task_37) */
+const sensorPartsMap = $derived.by(() => {
+  const r = stats.sensors;
+  return partsById(r?.ids ?? [], r?.parts);
 });
 /** Richtungen der Anemometer (rad, Task_15) */
 const sensorDirections = $derived.by(() => {
@@ -1226,6 +2014,100 @@ const sensorText = $derived(
   ),
 );
 const selectedSensor = $derived(sensors.find((s) => s.id === selectedSensorId) ?? null);
+const selectedAnnotation = $derived(
+  sceneAnnotations(shown).find((a) => a.id === selectedAnnotationId) ?? null,
+);
+// Beschriftungen (Task_34): {T} = Mitteltemperatur des Körpers, alle 500 ms aus dem Feld; {P} = Leistung
+let labelTemps = $state.raw<Map<string, number>>(new Map());
+const labelTempKey = $derived(JSON.stringify(labelsNeedTemperature(shown)));
+$effect(() => {
+  const rt = runtime;
+  const ids = JSON.parse(labelTempKey) as string[];
+  if (!rt || ids.length === 0) {
+    labelTemps = new Map();
+    return;
+  }
+  let alive = true;
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const d = await rt.readViewData({ flux: false, flow: false });
+      if (alive && d)
+        labelTemps = shapeMeanTemperatures(
+          untrack(() => shown),
+          d,
+          ids,
+        );
+    } catch {
+      // Löser gewechselt: nächster Takt liest neu
+    } finally {
+      busy = false;
+    }
+  };
+  void tick();
+  const id = setInterval(tick, 500);
+  return () => {
+    alive = false;
+    clearInterval(id);
+  };
+});
+const labelText = $derived(
+  labelTexts(shown, labelTemps, stats.thermostats, {
+    temperature: (k) => formatSensorValue("thermometer", k, measureUnits, locale),
+    power: (w) => formatPower(w, measureUnits, locale),
+  }),
+);
+const fieldGraph = $derived({
+  log: runtime?.log ?? emptyLog,
+  revision: stats.logRevision,
+  units: measureUnits,
+});
+
+// Einfügen (Task_34): Bild aus Datei, Clipart, Graph im Feld – mittig im Gebiet, danach ausgewählt
+let imageInput = $state<HTMLInputElement | null>(null);
+function addAnnotationObject(a: Annotation) {
+  execute({ type: "addAnnotation", annotation: a });
+  setTool("select");
+  host.selectAnnotation?.(a.id);
+}
+function insertObject(what: "image" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree") {
+  // Verschatter (Task_41): Vorlage, bearbeitet im Szenen-Tab
+  if (what === "cloud" || what === "tree") {
+    execute({ type: "addShade", shade: newShade(history.doc, what) });
+    setTool("select");
+    host.select(null);
+    tab = "scene";
+    return;
+  }
+  // Partikel (Task_38): oben mittig im Gebiet, bearbeitet im Szenen-Tab
+  if (what === "particle" || what === "feeder") {
+    const d = history.doc;
+    const { width: W, height: H } = d.domain;
+    if (what === "particle") execute({ type: "addParticle", particle: newParticle(d, W / 2, 0.8 * H) });
+    else execute({ type: "addFeeder", feeder: newFeeder(d, W / 2, 0.9 * H) });
+    setTool("select");
+    host.select(null);
+    tab = "scene";
+    return;
+  }
+  if (what === "image") imageInput?.click();
+  else if (what === "clipart") addAnnotationObject(clipartAnnotation(history.doc, "sun"));
+  else addAnnotationObject(graphAnnotation(history.doc));
+}
+async function onImageFile(e: Event) {
+  const input = e.currentTarget as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  if (!f) return;
+  try {
+    const { src, aspect } = await readImageFile(f);
+    addAnnotationObject(imageAnnotation(history.doc, src, aspect));
+  } catch (err) {
+    showShapeNotice((err as Error).message === "size" ? "imageTooBig" : "imageError");
+  }
+}
 /** letzte gültige Bilanz; nach dem Zurücksetzen (Szenenänderung) bleibt sie stehen, bis eine neue vorliegt */
 let balance = $state.raw<BalanceSummary | null>(null);
 $effect(() => {
@@ -1260,6 +2142,15 @@ const accuracyDetail = $derived(
     .map((c) => reasonText(c, 0))
     .join(" · "),
 );
+/** Leitungs-Zeitraffer mit Strömung: Konvektion wird nicht gerechnet (Task_24) */
+const convOff = $derived(
+  convectionOff({ flow: !!shown.flow, unsupported: !!stats.flow?.unsupported, timeMode }),
+);
+/** Toast geschlossen; erscheint beim nächsten Wechsel in den Zustand oder beim Laden wieder */
+let convDismissed = $state(false);
+$effect(() => {
+  if (!convOff) convDismissed = false;
+});
 /** Warn-Toast: erscheint beim Wechsel auf prüfen/unzuverlässig, bis er geschlossen wird */
 let toastDismissed = $state(false);
 $effect(() => {
@@ -1305,10 +2196,10 @@ function openProps(id: string | null) {
 <svelte:window onkeydown={onKeydown} onpointerdown={onWindowPointer} />
 
 {#snippet fieldSwitch()}
-  {#if shown.flow}
-    <span class="label">{t("view.field")}</span>
-    <div class="segmented" role="group" aria-label={t("view.field")}>
-      <button type="button" aria-pressed={visual.field === "temperature"} data-testid="field-temperature" onclick={() => updateView({ field: "temperature" })}>{t("view.fieldTemperature")}</button>
+  <span class="label">{t("view.field")}</span>
+  <div class="segmented" role="group" aria-label={t("view.field")}>
+    <button type="button" aria-pressed={visual.field === "temperature" && visual.materialLayer !== "full"} data-testid="field-temperature" onclick={() => updateView({ field: "temperature" })}>{t("view.fieldTemperature")}</button>
+    {#if shown.flow}
       <button
         type="button"
         aria-pressed={visual.field === "speed"}
@@ -1325,11 +2216,26 @@ function openProps(id: string | null) {
         title={flowView ? t("view.vorticityHint") : flowUnavailable}
         onclick={() => updateView({ field: "vorticity" })}
       >{t("view.fieldVorticity")}</button>
-    </div>
-  {/if}
+    {/if}
+    <button
+      type="button"
+      aria-pressed={visual.field === "energy"}
+      data-testid="field-energy"
+      disabled={!!cpu}
+      title={cpu ? t("view.extra.cpu") : t("view.energyHint")}
+      onclick={() => updateView({ field: "energy" })}
+    >{t("view.fieldEnergy")}</button>
+    <button type="button" aria-pressed={visual.materialLayer === "full"} data-testid="field-material" title={t("view.fieldMaterialHint")} onclick={() => updateView({ field: "material" })}>{t("view.fieldMaterial")}</button>
+  </div>
+{/snippet}
+
+{#snippet materialsSwitch(testid: string)}
+  <Switch checked={viewSettings.materials || viewSettings.field === "material"} disabled={viewSettings.field === "material"} title={t("view.materialsHint")} {testid} onchange={(v) => updateView({ materials: v })}>{t("view.materials")}</Switch>
 {/snippet}
 
 {#snippet overlaySwitches()}
+  <!-- Strömungsszenen: Ansicht-Leiste voll, der Schalter steht dann nur in den Anzeigeoptionen (Task_25) -->
+  {#if !shown.flow || tablet}{@render materialsSwitch("switch-materials")}{/if}
   <Switch checked={viewSettings.isotherms} disabled={visual.field !== "temperature"} title={visual.field !== "temperature" ? t("view.speedOverlayOff") : undefined} testid="switch-isotherms" onchange={(v) => updateView({ isotherms: v })}>{t("view.isotherms")}</Switch>
   <Switch checked={viewSettings.arrows} disabled={visual.field !== "temperature"} title={visual.field !== "temperature" ? t("view.speedOverlayOff") : undefined} testid="switch-heatflow" onchange={(v) => updateView({ arrows: v })}>{t("view.heatFlow")}</Switch>
   <Switch checked={viewSettings.tracers} disabled={!flowView} title={flowView ? t("view.tracersHint") : flowUnavailable} testid="switch-tracers" onchange={(v) => updateView({ tracers: v })}>{t("view.tracers")}</Switch>
@@ -1364,6 +2270,7 @@ function openProps(id: string | null) {
           simTime={stats.simTime}
           realtimeFactor={stats.realtimeFactor}
           {timing}
+          history={historyControl}
           onTogglePlay={togglePlay}
           onReset={() => api.callSync("sim.reset")}
           onStep={() => api.callSync("sim.step")}
@@ -1382,6 +2289,7 @@ function openProps(id: string | null) {
     simTime={stats.simTime}
     realtimeFactor={stats.realtimeFactor}
     {timing}
+    history={historyControl}
     onToggleTheme={toggleTheme}
     onToggleLocale={toggleLocale}
     onTogglePlay={togglePlay}
@@ -1415,6 +2323,7 @@ function openProps(id: string | null) {
         simTime={stats.simTime}
         realtimeFactor={stats.realtimeFactor}
         {timing}
+        history={historyControl}
         onTogglePlay={togglePlay}
         onReset={() => api.callSync("sim.reset")}
         onStep={() => api.callSync("sim.step")}
@@ -1423,11 +2332,11 @@ function openProps(id: string | null) {
       <SteadyButton {t} {locale} {ready} blockedReason={steadyBlockedReason} steady={stats.steady} onSteady={() => void steady()} />
     </div>
   {:else}
-    <ToolBar {t} {tool} onTool={setTool} {sensorKind} />
+    <ToolBar {t} {tool} onTool={setTool} {sensorKind} onInsert={insertObject} />
   {/if}
   <section class="ed-canvas">
     {#if !tablet && !embedded}
-      <div class="ed-viewbar" class:ed-viewbar--dense={!!shown.flow}>
+      <div class="ed-viewbar ed-viewbar--dense" class:ed-viewbar--flow={!!shown.flow}>
         {@render fieldSwitch()}
         <span class="label">{t("view.colorScale")}</span>
         <Select
@@ -1462,7 +2371,8 @@ function openProps(id: string | null) {
               }}
             >
               <h4>{t("view.options")}</h4>
-              <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} />
+              <div class="field">{@render materialsSwitch("switch-materials-options")}</div>
+              <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} />
             </div>
           {/if}
         </span>
@@ -1494,11 +2404,49 @@ function openProps(id: string | null) {
           </button>
         </div>
       {/if}
+      {#if lesson}
+        <LessonBar
+          {t}
+          {locale}
+          lesson={lesson.lesson}
+          step={lesson.step}
+          onStep={(d) => lesson && openLessonStep(lesson.lesson, lesson.step + d)}
+          onClose={() => (lesson = null)}
+        />
+      {/if}
       {#if consoleOpen}
         <ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
       {/if}
-      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast)}
+      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast || shapeNotice || (convOff && !convDismissed) || (discardToast && !embedded))}
         <div class="ed-toasts">
+          {#if convOff && !convDismissed}
+            <div class="toast toast--warn" role="status" data-testid="convection-toast">
+              <span><Icon name="warn" /></span>
+              <div class="t-body">
+                <span class="t-title">{t("time.convectionOffTitle")}</span>
+                <span class="t-text">{t("time.convectionOffText")}</span>
+                <span class="t-action">
+                  <button class="btn btn--sm" type="button" data-testid="switch-transient" onclick={() => api.callSync("sim.setTimeMode", { mode: "transient" })}>
+                    {t("time.switchTransient")}
+                  </button>
+                </span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (convDismissed = true)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
+          {#if shapeNotice}
+            <div class="toast toast--warn" role="status" data-testid="shape-notice">
+              <span><Icon name="warn" /></span>
+              <div class="t-body">
+                <span class="t-text">{t(`notice.${shapeNotice}` as MessageKey)}</span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (shapeNotice = null)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
           {#if cpuNotice && cpuToastOpen && !embedded}
             <div class="toast" role="status" data-testid="cpu-toast">
               <span><Icon name="cpu" /></span>
@@ -1507,6 +2455,18 @@ function openProps(id: string | null) {
                 <span class="t-text">{cpuNotice.text}</span>
               </div>
               <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} data-testid="cpu-toast-close" onclick={() => (cpuToastOpen = false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
+          {#if discardToast && !embedded}
+            <div class="toast toast--warn" role="status" data-testid="history-discarded">
+              <span><Icon name="stepBack" /></span>
+              <div class="t-body">
+                <span class="t-title">{t("history.discardedTitle")}</span>
+                <span class="t-text">{t("history.discardedText", { t: formatSimTime(discardToast.time, locale) })}</span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (discardToast = null)}>
                 <Icon name="close" />
               </button>
             </div>
@@ -1599,7 +2559,17 @@ function openProps(id: string | null) {
           onDoubleTap={openProps}
           selectedSensor={selectedSensorId}
           {sensorText}
+          {selection}
+          materialLayer={visual.materialLayer}
+          viewOverlay={overlayModel}
+          selectedAnnotation={selectedAnnotationId}
+          {labelText}
+          {fieldGraph}
+          particles={stats.particles ?? null}
+          sunBeta={stats.sun?.ready ? stats.sun.beta : null}
+          simTime={stats.simTime}
         />
+        <input bind:this={imageInput} type="file" accept="image/png,image/jpeg,image/svg+xml" hidden data-testid="insert-image-file" onchange={onImageFile} />
         <Legend
           {t}
           {locale}
@@ -1612,9 +2582,12 @@ function openProps(id: string | null) {
           orientation={layout === "tablet-p" ? "h" : "v"}
           height={layout === "tablet-p" ? undefined : legendH}
           speed={visual.field !== "temperature" ? visual.speedRange : null}
-          flowKind={visual.field === "vorticity" ? "vorticity" : "speed"}
+          flowKind={visual.field === "vorticity" ? "vorticity" : visual.field === "energy" ? "energy" : "speed"}
           onToggleFixed={toggleRangeFixed}
         />
+        {#if visual.materialLayer === "full" && shown.shapes.length > 0}
+          <MaterialLegend {t} doc={shown} />
+        {/if}
         {#if shown.shapes.length === 0 && ready && !embedded}
           <div class="ed-hint" data-testid="empty-hint">
             <h3>{t("empty.title")}</h3>
@@ -1627,7 +2600,7 @@ function openProps(id: string | null) {
             </div>
           </div>
           <div class="ed-amb">
-            <span class="badge amb-chip">{t("empty.ambient", { v: units.temperature === "K" ? formatQuantity(shown.initialTemperature, "K", locale, 1) : formatQuantity(shown.initialTemperature - 273.15, "°C", locale, 1) })}</span>
+            <span class="badge amb-chip">{t("empty.ambient", { v: formatQuantity(toUnit(shown.initialTemperature, "temperature", units.temperature), units.temperature, locale, 1) })}</span>
           </div>
         {/if}
       {/if}
@@ -1643,11 +2616,13 @@ function openProps(id: string | null) {
         values={sensorValues}
         log={runtime?.log ?? emptyLog}
         revision={stats.logRevision}
+        historyCursor={historyCursorTime}
         units={measureUnits}
         {balance}
         {verdict}
         numbers={flowNumbers}
         directions={sensorDirections}
+        parts={sensorPartsMap}
         thermostats={thermostatRows}
         selectedSensor={selectedSensorId}
         onSelectSensor={selectSensorFromList}
@@ -1673,9 +2648,19 @@ function openProps(id: string | null) {
       onDelete={deleteSelected}
       {units}
       onUnits={setUnits}
+      history={{ value: historySetting === null ? "default" : String(historySetting), options: historyOptions, onChange: setHistorySetting }}
       onOpenLibrary={(target) => (libraryTarget = target)}
       {selectedSensor}
+      {selectedAnnotation}
       sensorValue={selectedSensor ? (sensorText.get(selectedSensor.id) ?? "–") : "–"}
+      selectionCount={selection.length}
+      {nodeMode}
+      {nodeSelection}
+      onShapeAction={shapeAction}
+      {outletPicking}
+      onOutletPick={(on) => controller.setOutletPick(on)}
+      brush={tool === "heat" ? { radius: brushRadius(), power: brushSettings.power } : null}
+      onBrush={(b) => (brushSettings = b)}
     />
     <MeasurePanel
       {t}
@@ -1684,11 +2669,13 @@ function openProps(id: string | null) {
       values={sensorValues}
       log={runtime?.log ?? emptyLog}
       revision={stats.logRevision}
+      historyCursor={historyCursorTime}
       units={measureUnits}
       {balance}
       {verdict}
       numbers={flowNumbers}
       directions={sensorDirections}
+        parts={sensorPartsMap}
       thermostats={thermostatRows}
       selectedSensor={selectedSensorId}
       onSelectSensor={selectSensorFromList}
@@ -1709,7 +2696,9 @@ function openProps(id: string | null) {
       realtimeFactor={stats.realtimeFactor}
       stepCount={stats.stepCount}
       {pointer}
+      {pointerMaterial}
       pointerT={stats.pointerT !== null ? formatSensorValue("thermometer", stats.pointerT, measureUnits, locale) : ""}
+      {pointerExtra}
       cpu={cpu ? (cpu.reason === "forced" ? "forced" : "fallback") : null}
       cpuMaxGrid={CPU_MAX_GRID}
       flow={stats.flow}
@@ -1734,7 +2723,7 @@ function openProps(id: string | null) {
         {#if sensors.length === 0}
           <div class="meta"><span>{t("bottom.sensors")}</span><b>{t("bottom.sensorsEmpty")}</b></div>
         {:else}
-          <div class="graph"><SensorGraph {t} {locale} log={runtime?.log ?? emptyLog} revision={stats.logRevision} {sensors} units={measureUnits} spark /></div>
+          <div class="graph"><SensorGraph {t} {locale} log={runtime?.log ?? emptyLog} revision={stats.logRevision} {sensors} units={measureUnits} cursor={historyCursorTime} spark /></div>
           {#each [sensors.slice(0, 2), sensors.slice(2, 4)].filter((g) => g.length > 0) as group}
             <div class="meta">
               {#each group as s (s.id)}
@@ -1762,7 +2751,7 @@ function openProps(id: string | null) {
       </footer>
     {:else}
       <nav class="ed-dock" aria-label={t("toolbar.label")}>
-        <ToolBar {t} {tool} onTool={setTool} horizontal {sensorKind} />
+        <ToolBar {t} {tool} onTool={setTool} horizontal {sensorKind} onInsert={insertObject} />
         <span class="ed-spacer"></span>
         <button class="ed-railbtn" type="button" aria-pressed={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")}>
           <Icon name="sliders" /><span>{t("panel.view")}</span>
@@ -1775,7 +2764,7 @@ function openProps(id: string | null) {
     {#if panel === "view"}
       <div class="ed-pop" role="dialog" aria-label={t("panel.view")}>
         <h4>{t("panel.view")}</h4>
-        {#if shown.flow}<div class="field">{@render fieldSwitch()}</div>{/if}
+        <div class="field">{@render fieldSwitch()}</div>
         <div class="field"><span class="label">{t("view.colorScale")}</span>
           <Select
             value={viewSettings.colormap}
@@ -1786,7 +2775,7 @@ function openProps(id: string | null) {
           />
         </div>
         {@render overlaySwitches()}
-        <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} />
+        <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} />
         <div class="ed-zoom">
           <button class="icon-btn" type="button" aria-label={t("view.zoomOut")} onclick={() => zoomBy(0.8)}><Icon name="minus" /></button>
           <span class="num zoom-level">{zoomText}</span>
@@ -1837,9 +2826,19 @@ function openProps(id: string | null) {
               onDelete={deleteSelected}
               {units}
               onUnits={setUnits}
+              history={{ value: historySetting === null ? "default" : String(historySetting), options: historyOptions, onChange: setHistorySetting }}
               onOpenLibrary={(target) => (libraryTarget = target)}
               {selectedSensor}
+              {selectedAnnotation}
               sensorValue={selectedSensor ? (sensorText.get(selectedSensor.id) ?? "–") : "–"}
+              selectionCount={selection.length}
+              {nodeMode}
+              {nodeSelection}
+              onShapeAction={shapeAction}
+              {outletPicking}
+              onOutletPick={(on) => controller.setOutletPick(on)}
+              brush={tool === "heat" ? { radius: brushRadius(), power: brushSettings.power } : null}
+              onBrush={(b) => (brushSettings = b)}
             />
           {:else}
             <MeasurePanel
@@ -1849,11 +2848,13 @@ function openProps(id: string | null) {
               values={sensorValues}
               log={runtime?.log ?? emptyLog}
               revision={stats.logRevision}
+              historyCursor={historyCursorTime}
               units={measureUnits}
               {balance}
               {verdict}
               numbers={flowNumbers}
               directions={sensorDirections}
+        parts={sensorPartsMap}
               thermostats={thermostatRows}
               selectedSensor={selectedSensorId}
               onSelectSensor={selectSensorFromList}
@@ -1873,9 +2874,31 @@ function openProps(id: string | null) {
       {mode}
       onOpen={(g) => {
         galleryOpen = false;
+        lesson = null;
         loadDoc(parseScene(g.file));
       }}
+      onLesson={(l) => {
+        galleryOpen = false;
+        openLessonStep(l, 0);
+      }}
       onClose={() => (galleryOpen = false)}
+    />
+  {/if}
+  {#if xformOpen}
+    <TransformAllDialog
+      {t}
+      {locale}
+      onApply={(p) => {
+        xformOpen = false;
+        const r = api.callSync("scene.transformAll", {
+          scale: p.scale,
+          dx: p.dx,
+          dy: p.dy,
+          ...(p.origin === "zero" ? { origin: { x: 0, y: 0 } } : {}),
+        });
+        if (!r.ok) fileError = { title: t("xform.title"), text: r.error.message };
+      }}
+      onClose={() => (xformOpen = false)}
     />
   {/if}
   {#if shareOpen}
@@ -1884,7 +2907,27 @@ function openProps(id: string | null) {
       makeUrl={makeShareUrl}
       onExport={exportFile}
       videoSupported={videoMimeType() !== null}
+      historyFrames={Math.min(600, historyPositions(stats.history.entries).length)}
       onClose={() => (shareOpen = false)}
+      droppedImages={shareableScene(shown).droppedImages}
+    />
+  {/if}
+  {#if reportOpen}
+    <ReportDialog
+      {t}
+      {locale}
+      sceneName={shown.name}
+      settings={reportSettings}
+      logo={reportLogo}
+      snapshot={() => reportInputFromHost(apiHost)}
+      render={(m, f) => renderReport(apiHost, m, f)}
+      save={(name, mime, bytes) => saveReportFile(name, mime, bytes)}
+      onSettings={(s) => {
+        reportSettings = s;
+        write(REPORT_SETTINGS_KEY, serializeReportSettings(s));
+      }}
+      onLogo={setReportLogo}
+      onClose={() => (reportOpen = false)}
     />
   {/if}
   {#if mcpOpen}
@@ -1919,6 +2962,22 @@ function openProps(id: string | null) {
   }
   .ed-viewbar--dense > :global(.label) {
     display: none;
+  }
+  /* Strömungsszenen mit Feld „Energie“ (Task_33): Farbskala nur als Verlauf (Name im Menü und als
+     aria-label), engerer Abstand – sonst läuft die Leiste bei 1440 px über */
+  .ed-viewbar--flow {
+    gap: var(--space-2);
+  }
+  .ed-viewbar--flow > :global(.sel-anchor > .select) {
+    width: 64px;
+  }
+  .ed-viewbar--flow > :global(.sel-anchor > .select .sel-value) {
+    font-size: 0;
+  }
+  .ed-viewbar--flow > :global(.sel-anchor > .sel-menu) {
+    right: auto;
+    width: max-content;
+    min-width: 100%;
   }
   /* Einbettung (Task_20): nur Feld, optional Zeitsteuerung oben und Messwerte unten */
   .ed--embed {

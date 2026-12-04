@@ -49,6 +49,16 @@ function parseUnitText(text: string, q: QuantityKind, ctx: ValidateContext): num
   return parseQuantity(text, q, locale, { unit: SI_UNIT[q], depth: ctx.depth ?? 1 });
 }
 
+/** Zahl (SI) oder Text mit Einheit, z. B. in json-Parametern (Behälter, Task_31). */
+export function quantityParam(v: unknown, q: QuantityKind, path: string, ctx: ValidateContext = {}): number {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const n = parseUnitText(v, q, ctx);
+    if (n !== null) return n;
+  }
+  return fail(path, `Zahl (${SI_UNIT[q]}) oder Größe mit Einheit erwartet`);
+}
+
 function check(v: unknown, s: ParamSpec, path: string, ctx: ValidateContext): unknown {
   switch (s.type) {
     case "number": {

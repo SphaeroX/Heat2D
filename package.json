@@ -1,6 +1,6 @@
 {
   "name": "heat2d",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Interaktiver 2D-Simulator fÃ¼r WÃ¤rmeleitung, Konvektion und Strahlung auf der GPU (WebGPU).",
   "license": "MIT",
@@ -33,9 +33,11 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.11",
+    "@types/pdfmake": "^0.3.5",
     "@types/ws": "^8.18.2",
     "@vitest/browser-playwright": "^5.1.2",
     "@webgpu/types": "^0.1.74",
+    "pdfjs-dist": "^6.5.438",
     "playwright": "^1.65.2",
     "svelte": "^5.59.2",
     "svelte-check": "^4.7.9",
@@ -47,7 +49,10 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
     "@tauri-apps/api": "^2.13.0",
+    "clipper2-ts": "^3.0.0",
+    "fflate": "^0.8.3",
     "mediabunny": "^1.66.5",
+    "pdfmake": "^0.3.15",
     "ws": "^8.23.1"
   }
 }

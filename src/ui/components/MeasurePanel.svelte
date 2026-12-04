@@ -20,6 +20,7 @@ let {
   values,
   log,
   revision,
+  historyCursor = null,
   units,
   balance,
   verdict,
@@ -31,6 +32,7 @@ let {
   collapsed = $bindable(false),
   numbers = null,
   directions = undefined,
+  parts = undefined,
   thermostats = [],
 }: {
   t: Translate;
@@ -40,6 +42,8 @@ let {
   values: ReadonlyMap<string, number>;
   log: SensorLog;
   revision: number;
+  /** Zeitpunkt im Verlauf (Task_26) für den Graph-Cursor, null = Gegenwart */
+  historyCursor?: number | null;
   units: MeasureUnits;
   balance: BalanceSummary | null;
   verdict: AccuracyVerdict;
@@ -53,6 +57,8 @@ let {
   numbers?: { regime: RegimeResult; nu: { name: string; value: number }[] } | null;
   /** Richtungen der Anemometer je Sensor-ID (rad, Task_15) */
   directions?: ReadonlyMap<string, number>;
+  /** Anteile der Wärmestromsensoren je ID (Leitung, Strömung, Strahlung in W/m, Task_37) */
+  parts?: ReadonlyMap<string, readonly [number, number, number]>;
   /** Thermostate (Task_17): Name der Wärmequelle, Sensor, Stellgröße 0…1 */
   thermostats?: readonly { name: string; sensor: string; output: number }[];
 } = $props();
@@ -95,6 +101,13 @@ const rangeOptions = $derived(
 );
 const value = (s: Sensor) =>
   formatSensorValue(s.kind, values.get(s.id) ?? Number.NaN, units, locale, directions?.get(s.id));
+/** Anteilszeile (Task_37), nur wenn Strömung oder Strahlung beitragen */
+const partsText = (s: Sensor) => {
+  const p = s.kind === "heatFlux" ? parts?.get(s.id) : undefined;
+  if (!p || (p[1] === 0 && p[2] === 0)) return null;
+  const f = (v: number) => formatSensorValue("heatFlux", v, units, locale);
+  return t("sensor.parts", { c: f(p[0]), a: f(p[1]), r: f(p[2]) });
+};
 const LEVEL_CLASS: Record<AccuracyLevel, string> = {
   ok: "badge--ok",
   warn: "badge--warn",
@@ -152,8 +165,10 @@ const bar = $derived.by(() => {
       {:else}
         <div class="list ed-sensorlist" role="listbox" aria-label={t("bottom.sensors")} data-testid="sensor-list">
           {#each sensors as s, i (s.id)}
+            {@const pt = partsText(s)}
             <div
               class="list-item"
+              class:has-parts={pt !== null}
               role="option"
               tabindex="0"
               aria-selected={s.id === selectedSensor}
@@ -165,6 +180,7 @@ const bar = $derived.by(() => {
               <span class="id">{s.id}</span>
               <span class="name">{s.name}</span>
               <span class="meta" data-testid="sensor-value">{value(s)}</span>
+              {#if pt}<span class="sensor-parts" data-testid="sensor-parts">{pt}</span>{/if}
             </div>
           {/each}
         </div>
@@ -196,7 +212,7 @@ const bar = $derived.by(() => {
     {#if !collapsed}
       <div class="ed-graphbox">
         <div class="graph-wrap">
-          <SensorGraph {t} {locale} {log} {revision} {sensors} {units} {range} bind:frozen />
+          <SensorGraph {t} {locale} {log} {revision} {sensors} {units} {range} cursor={historyCursor} bind:frozen />
           {#if !hasData || sensors.length === 0}<div class="ed-empty graph-empty">{t("bottom.graphEmpty")}</div>{/if}
         </div>
         {#if sensors.length > 0}
@@ -226,7 +242,19 @@ const bar = $derived.by(() => {
         {@const rs = check("resolution")}
         <div class="ed-balance" data-testid="balance" title={t("balance.window", { t: formatSpan(balance.window, locale) })}>
           <div class="row"><span class="label">{t("balance.supplied")}</span><span class="num" data-testid="balance-supplied">{formatPower(balance.suppliedPower, units, locale)}</span></div>
+          {#if balance.brush}
+            <div class="row row--sub"><span class="label">{t("balance.brush")}</span><span class="num" data-testid="balance-brush">{formatPower(balance.brushPower ?? 0, units, locale)}</span></div>
+          {/if}
+          {#if balance.particles !== undefined && balance.window > 0}
+            <div class="row row--sub"><span class="label">{t("balance.particles")}</span><span class="num" data-testid="balance-particles">{formatPower(balance.particles / balance.window, units, locale)}</span></div>
+          {/if}
+          {#if balance.mechanical !== undefined && balance.window > 0}
+            <div class="row row--sub"><span class="label">{t("balance.mechanical")}</span><span class="num" data-testid="balance-mechanical">{formatPower(balance.mechanical / balance.window, units, locale)}</span></div>
+          {/if}
           <div class="row"><span class="label">{t("balance.removed")}</span><span class="num">{formatPower(balance.removedPower, units, locale)}</span></div>
+          {#if balance.depth !== undefined && balance.window > 0}
+            <div class="row row--sub"><span class="label">{t("balance.depth")}</span><span class="num" data-testid="balance-depth">{formatPower(-balance.depth / balance.window, units, locale)}</span></div>
+          {/if}
           <div class="row"><span class="label">{t("balance.stored")}</span><span class="num">{formatPower(balance.storedPower, units, locale)}</span></div>
           {#if bar}
             <div class="ed-bar" aria-hidden="true">

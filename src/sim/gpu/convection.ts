@@ -5,7 +5,7 @@
 //   Pass 2: Flächenflüsse aus uⁿ⁺¹ → A(Y₀) → Heun-Stufe 1 → A(Y₁) → Heun-Stufe 2
 // f64-Orakel: src/sim/ref/convection.ts.
 
-import type { FanNodes } from "../ref/convection";
+import { type BuoyancyGravity, type FanNodes, isDefaultBuoyancy } from "../ref/convection";
 import { uIndex, vIndex } from "../ref/flow";
 import shaderCode from "./convection.wgsl?raw";
 import type { GpuFlowSolver } from "./flow";
@@ -20,6 +20,8 @@ export interface ConvectionGpuParams {
   tb: number;
   /** ρ c_p des Fluids, J/(m³·K) */
   cf: number;
+  /** Richtung der Schwerkraft (Task_32), wie im f64-Löser; fehlt: −y */
+  gravity?: BuoyancyGravity;
 }
 
 type Pipe = "force_buoy" | "force" | "faceflux" | "advect";
@@ -46,6 +48,10 @@ export class GpuConvection {
   private readonly prm: [GPUBuffer, GPUBuffer];
   private readonly fl: GPUBuffer;
   private fan: GPUBuffer;
+  /** je Knoten (Ziel, Gewicht, Partikelkraft, –) */
+  private fanData: Float32Array<ArrayBuffer>;
+  private anyFan = false;
+  private anyForce = false;
   private params: ConvectionGpuParams;
   private hasFans = false;
   private destroyed = false;
@@ -66,9 +72,10 @@ export class GpuConvection {
     const nV = nx * (ny + 1);
     const st = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
     this.fl = device.createBuffer({ label: "conv-flux", size: (nU + nV) * 4, usage: st });
-    this.fan = device.createBuffer({ label: "conv-fan", size: (nU + nV) * 8, usage: st });
+    this.fan = device.createBuffer({ label: "conv-fan", size: (nU + nV) * 16, usage: st });
+    this.fanData = new Float32Array(4 * (nU + nV));
     const ub = (label: string) =>
-      device.createBuffer({ label, size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      device.createBuffer({ label, size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.prm = [ub("conv-prm-1"), ub("conv-prm-2")];
     const module = device.createShaderModule({ label: "convection.wgsl", code: shaderCode });
     const fb = flow.buffers;
@@ -136,6 +143,11 @@ export class GpuConvection {
     return new GpuConvection(device, heat, flow, params);
   }
 
+  /** Volumenströme je MAC-Fläche aus dem letzten Teilschritt (erst u-, dann v-Flächen; Task_37) */
+  get faceFluxes(): GPUBuffer {
+    return this.fl;
+  }
+
   get parameters(): ConvectionGpuParams {
     return { ...this.params };
   }
@@ -149,7 +161,7 @@ export class GpuConvection {
     const { nx, ny } = this.flow;
     const { dx, dy } = this.flow.problem.grid;
     for (const stage of [1, 2] as const) {
-      const buf = new ArrayBuffer(48);
+      const buf = new ArrayBuffer(64);
       const u = new Uint32Array(buf);
       const f = new Float32Array(buf);
       u[0] = nx;
@@ -162,6 +174,12 @@ export class GpuConvection {
       f[7] = this.params.tb - this.heat.tRef;
       f[8] = this.params.cf;
       f[9] = 0.5;
+      const g = this.params.gravity;
+      if (g && !isDefaultBuoyancy(g)) {
+        u[12] = g.kind === "uniform" ? 1 : 2;
+        f[10] = g.kind === "uniform" ? -this.params.gBeta * g.x : g.x;
+        f[11] = g.kind === "uniform" ? -this.params.gBeta * g.y : g.y;
+      }
       this.device.queue.writeBuffer(this.prm[stage - 1] as GPUBuffer, 0, buf);
     }
   }
@@ -171,23 +189,58 @@ export class GpuConvection {
     const { nx, ny } = this.flow;
     const nU = (nx + 1) * ny;
     const nV = nx * (ny + 1);
-    const d = new Float32Array(2 * (nU + nV));
+    const d = this.fanData;
     let any = false;
+    for (let k = 0; k < nU + nV; k++) {
+      d[4 * k] = 0;
+      d[4 * k + 1] = 0;
+    }
     if (nodes) {
       for (let k = 0; k < nU; k++) {
-        d[2 * k] = nodes.uTarget[k] as number;
-        d[2 * k + 1] = nodes.uWeight[k] as number;
-        if (d[2 * k + 1] !== 0) any = true;
+        d[4 * k] = nodes.uTarget[k] as number;
+        d[4 * k + 1] = nodes.uWeight[k] as number;
+        if (d[4 * k + 1] !== 0) any = true;
       }
       for (let k = 0; k < nV; k++) {
-        d[2 * (nU + k)] = nodes.vTarget[k] as number;
-        d[2 * (nU + k) + 1] = nodes.vWeight[k] as number;
-        if (d[2 * (nU + k) + 1] !== 0) any = true;
+        d[4 * (nU + k)] = nodes.vTarget[k] as number;
+        d[4 * (nU + k) + 1] = nodes.vWeight[k] as number;
+        if (d[4 * (nU + k) + 1] !== 0) any = true;
       }
     }
-    this.device.queue.writeBuffer(this.fan, 0, d);
-    this.hasFans = any;
-    this.writeParams();
+    this.anyFan = any;
+    this.flushFans();
+  }
+
+  /**
+   * Volumenkraft der Partikel je Masse (m/s²) an den Knoten (Task_39, Indizes wie ref/flow.ts), konstant bis
+   * zum nächsten Aufruf; null = keine.
+   */
+  setParticleForce(f: { u: ArrayLike<number>; v: ArrayLike<number> } | null): void {
+    const { nx, ny } = this.flow;
+    const nU = (nx + 1) * ny;
+    const nV = nx * (ny + 1);
+    if (!f && !this.anyForce) return;
+    const d = this.fanData;
+    let any = false;
+    for (let k = 0; k < nU; k++) {
+      d[4 * k + 2] = f ? (f.u[k] as number) : 0;
+      if (d[4 * k + 2] !== 0) any = true;
+    }
+    for (let k = 0; k < nV; k++) {
+      d[4 * (nU + k) + 2] = f ? (f.v[k] as number) : 0;
+      if (d[4 * (nU + k) + 2] !== 0) any = true;
+    }
+    this.anyForce = any;
+    this.flushFans();
+  }
+
+  private flushFans(): void {
+    this.device.queue.writeBuffer(this.fan, 0, this.fanData);
+    const on = this.anyFan || this.anyForce;
+    if (on !== this.hasFans) {
+      this.hasFans = on;
+      this.writeParams();
+    }
   }
 
   /** `n` gekoppelte Teilschritte (Δt je Teilschritt auf der GPU, kein Readback). */
@@ -253,7 +306,7 @@ export class GpuConvection {
   }
 }
 
-/** Ventilator-Knoten aus Rechteckgebieten (Mittelpunkt, Breite quer, Länge in Blasrichtung, Winkel, Geschwindigkeit). */
+/** Ventilatorgebiet: Rahmenrechteck (Mittelpunkt, Breite quer, Länge entlang der Achse, Winkel), Geschwindigkeit, ab Task_30 Richtung und Form. */
 export interface FanSpec {
   x: number;
   y: number;
@@ -265,9 +318,32 @@ export interface FanSpec {
   angle: number;
   /** Zielgeschwindigkeit, m/s */
   speed: number;
+  /** Blasrichtung gegen +x, rad (Task_30); fehlt: `angle` (bisheriges Verhalten) */
+  direction?: number;
+  /**
+   * Tatsächliche Form im Rahmen (Task_30), Koordinaten l entlang und w quer zur Rahmenachse `angle`,
+   * Ursprung Rahmenmitte; fehlt: das Rechteck length × width. `rings`: geschlossene Linienzüge
+   * (l, w, l, w, …), gerade-ungerade.
+   */
+  region?: { kind: "ellipse" } | { kind: "rings"; rings: readonly Float64Array[] };
 }
 
-/** Gewicht = Anteil des Knotens im Ventilatorgebiet (4×4-Abtastung der Knotenzelle). */
+function inRings(rings: readonly Float64Array[], u: number, v: number): boolean {
+  let inside = false;
+  for (const l of rings) {
+    const n = l.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = l[2 * i] as number;
+      const yi = l[2 * i + 1] as number;
+      const xj = l[2 * j] as number;
+      const yj = l[2 * j + 1] as number;
+      if (yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Gewicht = Anteil des Knotens im Ventilatorgebiet (4×4-Abtastung der Knotenzelle gegen die echte Form). */
 export function fanNodes(
   grid: { nx: number; ny: number; dx: number; dy: number },
   fans: readonly FanSpec[],
@@ -293,14 +369,20 @@ export function fanNodes(
         const py = y0 + ((b + 0.5) / S - 0.5) * dy - f.y;
         const l = px * c + py * s;
         const w = -px * s + py * c;
-        if (Math.abs(l) <= f.length / 2 && Math.abs(w) <= f.width / 2) hit++;
+        const reg = f.region;
+        if (!reg) {
+          if (Math.abs(l) <= f.length / 2 && Math.abs(w) <= f.width / 2) hit++;
+        } else if (reg.kind === "ellipse") {
+          if ((2 * l) ** 2 / f.length ** 2 + (2 * w) ** 2 / f.width ** 2 <= 1) hit++;
+        } else if (inRings(reg.rings, l, w)) hit++;
       }
     }
     return hit / (S * S);
   };
   for (const f of fans) {
-    const ux = f.speed * Math.cos(f.angle);
-    const uy = f.speed * Math.sin(f.angle);
+    const dir = f.direction ?? f.angle;
+    const ux = f.speed * Math.cos(dir);
+    const uy = f.speed * Math.sin(dir);
     const r = Math.hypot(f.length, f.width) / 2 + Math.max(dx, dy);
     const i0 = Math.max(0, Math.floor((f.x - r) / dx));
     const i1 = Math.min(nx, Math.ceil((f.x + r) / dx));

@@ -140,8 +140,10 @@ fn patchcoef(@builtin(global_invocation_id) gid: vec3u) {
 @group(0) @binding(18) var<storage, read> SUN: array<f32>;
 /// je Zelle (Index der Wärmequelle oder 0xffffffff, Bitmuster q·V in W/m)
 @group(0) @binding(19) var<storage, read> HEAT: array<vec2u>;
-/// Stellgröße je Wärmequelle (1 = ungeregelt)
-@group(0) @binding(20) var<storage, read> UCTL: array<f32>;
+/// je Wärmequelle (Task_17/35): (U = Stellgröße·Profilfaktor, α in 1/K, θ₀ = T₀ − T_ref, frei)
+@group(0) @binding(20) var<storage, read> UCTL: array<vec4f>;
+/// Wärmetropfer je Zelle, W/m (Task_35)
+@group(0) @binding(21) var<storage, read> BRUSH: array<f32>;
 
 @compute @workgroup_size(WG)
 fn cellsrc(@builtin(global_invocation_id) gid: vec3u) {
@@ -163,7 +165,9 @@ fn cellsrc(@builtin(global_invocation_id) gid: vec3u) {
   RAD[c.x] = vec2f(a, b);
 }
 
-/// Zellquelle der Leitung je Zelle: Strahlung + Sonne + Regelkorrektur (u − 1)·q·V (Task_17)
+/// Zellquelle der Leitung je Zelle: Strahlung + Sonne + Regelkorrektur (U − 1)·q·V (Task_17), Thermistor
+/// linearisiert um θ des Bildanfangs (α < 0 als A-Anteil, α > 0 verzögert, Begrenzung ≥ 0) und Wärmetropfer
+/// (Task_35); Formeln: src/sim/dynamics.ts (`combineSources`), Aufarbeitung Task_35, 3.
 @compute @workgroup_size(WG)
 fn combine(@builtin(global_invocation_id) gid: vec3u) {
   let c = gid.x;
@@ -171,11 +175,29 @@ fn combine(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let r = RAD[c];
+  var a = r.x;
   var b = r.y + u.sunScale * SUN[c];
+  let th = TH[c] + LO[c];
   let h = HEAT[c];
   if (h.x != 0xffffffffu) {
-    b = b + (UCTL[h.x] - 1.0) * bitcast<f32>(h.y);
+    let k = UCTL[h.x];
+    let qv = bitcast<f32>(h.y);
+    if (k.y == 0.0) {
+      b = b + (k.x - 1.0) * qv;
+    } else {
+      let f = 1.0 + k.y * (th - k.z);
+      if (f > 0.0) {
+        let g = k.x * qv;
+        b = b + g * f - qv;
+        if (k.y < 0.0) {
+          a = a - g * k.y;
+        }
+      } else {
+        b = b - qv;
+      }
+    }
   }
+  b = b + BRUSH[c];
   let idx = u.first + c;
-  BND[idx] = vec4f(r.x, TH[c] + LO[c], b, BND[idx].w);
+  BND[idx] = vec4f(a, th, b, BND[idx].w);
 }

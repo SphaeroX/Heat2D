@@ -1,0 +1,162 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Messingtopf mit Wasser auf der Kochplatte",
+    "domain": {
+      "width": 0.16,
+      "height": 0.12
+    },
+    "grid": {
+      "nx": 320,
+      "ny": 240
+    },
+    "initialTemperature": 293.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 293.15
+      },
+      "east": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 293.15
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "robin",
+        "h": 10,
+        "Tinf": 293.15
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "brass-cuzn37": {
+        "name": "Messing CuZn37 (CW508L)",
+        "k": 120,
+        "rho": 8440,
+        "cp": 377,
+        "phase": "solid"
+      },
+      "stainless-304": {
+        "name": "Edelstahl AISI 304 (1.4301)",
+        "k": 16.2,
+        "rho": 8000,
+        "cp": 500,
+        "phase": "solid"
+      },
+      "water": {
+        "name": "Wasser",
+        "k": 0.59801,
+        "rho": 998.21,
+        "cp": 4184.1,
+        "phase": "fluid",
+        "mu": 0.0010016,
+        "beta": 0.000207
+      }
+    },
+    "shapes": [
+      {
+        "id": "platte",
+        "name": "Kochplatte 120 °C (Edelstahl)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.14,
+          "height": 0.01
+        },
+        "transform": {
+          "x": 0.08,
+          "y": 0.005,
+          "rotation": 0
+        },
+        "material": "stainless-304",
+        "role": {
+          "kind": "fixed",
+          "temperature": 393.15
+        }
+      },
+      {
+        "id": "topf",
+        "name": "Messingtopf",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.1,
+          "height": 0.07
+        },
+        "transform": {
+          "x": 0.08,
+          "y": 0.045,
+          "rotation": 0
+        },
+        "material": "brass-cuzn37",
+        "role": {
+          "kind": "none"
+        },
+        "container": {
+          "wallThickness": {
+            "left": 0.005,
+            "right": 0.005,
+            "bottom": 0.006,
+            "top": 0.005
+          },
+          "open": true,
+          "fill": {
+            "material": "water",
+            "level": 0.8
+          }
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "T1",
+        "name": "Wasser Mitte",
+        "kind": "thermometer",
+        "x": 0.08,
+        "y": 0.045
+      },
+      {
+        "id": "T2",
+        "name": "Topfrand oben",
+        "kind": "thermometer",
+        "x": 0.0325,
+        "y": 0.075
+      },
+      {
+        "id": "T3",
+        "name": "Topfboden",
+        "kind": "thermometer",
+        "x": 0.08,
+        "y": 0.013
+      }
+    ]
+  }
+}

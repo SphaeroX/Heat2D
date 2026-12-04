@@ -43,6 +43,7 @@ export function rowStableDt(c: Coefficients, j: number): number {
     d += i < nx - 1 ? (gx[j * (nx - 1) + i] ?? 0) : (east.A[j] ?? 0);
     d += j > 0 ? (gy[p - nx] ?? 0) : (south.A[i] ?? 0);
     d += j < ny - 1 ? (gy[p] ?? 0) : (north.A[i] ?? 0);
+    if (c.depth) d += c.depth.A;
     if (d > 0) dtMax = Math.min(dtMax, (cap[p] ?? 0) / d);
   }
   return dtMax;

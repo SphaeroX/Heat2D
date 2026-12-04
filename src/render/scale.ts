@@ -2,11 +2,10 @@
 // Isothermen-Niveaus, Pfeilraster und Pfeillänge, Legendenmodell. Rein, ohne DOM/GPU; der Shader
 // (`overlay.wgsl`, `field.wgsl`) setzt dieselben Formeln um. Temperaturen intern in K.
 
-import { formatNumberLocale, type NumberLocale } from "../core/units/units";
+import { formatNumberLocale, type NumberLocale, type TempUnit } from "../core/units/units";
 import { buildLut, COLORMAPS, type ColormapName } from "./colormap";
 
-export type TempUnit = "°C" | "K";
-const C0 = 273.15;
+export type { TempUnit };
 
 /** Bereich der Farbskala in K. */
 export interface ColorRange {
@@ -22,8 +21,25 @@ export const ARROW_TARGET_PX = 28;
 /** Mindestspanne der automatischen Skala, K (gleichmäßiges Feld bleibt ruhig dunkel) */
 export const AUTO_MIN_SPAN = 10;
 
-const toDisplay = (k: number, u: TempUnit) => (u === "°C" ? k - C0 : k);
-const fromDisplay = (v: number, u: TempUnit) => (u === "°C" ? v + C0 : v);
+/**
+ * Anzeige = (T − offsetK) · factor: K (0, 1), °C (273,15, 1), °F (459,67·5/9 = 255,372…, 9/5). Ein Isothermen-
+ * Abstand Δ in der Anzeigeeinheit ist Δ/factor in K; Niveaus liegen bei offsetK + n·Δ/factor (Shader-Form).
+ */
+export function tempScale(u: TempUnit): { offsetK: number; factor: number } {
+  if (u === "°C") return { offsetK: 273.15, factor: 1 };
+  if (u === "°F") return { offsetK: (459.67 * 5) / 9, factor: 9 / 5 };
+  return { offsetK: 0, factor: 1 };
+}
+const toDisplay = (k: number, u: TempUnit) => {
+  const s = tempScale(u);
+  return (k - s.offsetK) * s.factor;
+};
+const fromDisplay = (v: number, u: TempUnit) => {
+  const s = tempScale(u);
+  return v / s.factor + s.offsetK;
+};
+/** Einheit eines Temperaturabstands: K bei K und °C, °F bei °F */
+export const tempStepUnit = (u: TempUnit): string => (u === "°F" ? "°F" : "K");
 
 /** Index in die 256er-LUT wie im Shader: round(clamp((v − min)/(max − min)) · 255). */
 export function lutIndex(v: number, min: number, max: number, size = 256): number {
@@ -108,10 +124,11 @@ export function autoIsoStep(minK: number, maxK: number): number {
   return niceStep(Math.max(maxK - minK, 1e-6), 8);
 }
 
-/** Isothermen-Niveaus (K) im Bereich: Vielfache des Abstands in der Anzeigeeinheit. */
+/** Isothermen-Niveaus (K) im Bereich: Vielfache des Abstands (`stepK` in K) in der Anzeigeeinheit. */
 export function isoLevels(minK: number, maxK: number, stepK: number, unit: TempUnit): number[] {
   if (!(stepK > 0)) return [];
-  return ticksWithStep(toDisplay(minK, unit), toDisplay(maxK, unit), stepK).map((v) =>
+  const step = clean(stepK * tempScale(unit).factor);
+  return ticksWithStep(toDisplay(minK, unit), toDisplay(maxK, unit), step).map((v) =>
     clean(fromDisplay(v, unit)),
   );
 }
@@ -197,7 +214,7 @@ export function legendModel(o: {
   range: ColorRange;
   unit: TempUnit;
   locale: NumberLocale;
-  /** Isothermen-Abstand in K, null = aus */
+  /** Isothermen-Abstand in K, null = aus (Beschriftung in K, bei °F in °F) */
   isoStep: number | null;
   target?: number;
 }): LegendModel {
@@ -210,13 +227,13 @@ export function legendModel(o: {
     pos: (v - lo) / span,
     text: formatNumberLocale(v, o.locale, digits),
   }));
-  const iso = o.isoStep && o.isoStep > 0 ? o.isoStep : null;
+  const iso = o.isoStep && o.isoStep > 0 ? clean(o.isoStep * tempScale(o.unit).factor) : null;
   const isoMarks = iso ? ticksWithStep(lo, hi, iso).map((v) => (v - lo) / span) : [];
   return {
     unit: o.unit,
     ticks,
     isoMarks,
-    isoLabel: iso ? `${formatNumberLocale(iso, o.locale, digitsFor(iso))} K` : null,
+    isoLabel: iso ? `${formatNumberLocale(iso, o.locale, digitsFor(iso))} ${tempStepUnit(o.unit)}` : null,
   };
 }
 

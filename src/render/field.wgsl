@@ -1,4 +1,4 @@
-// Render-Pass des Temperaturfelds (Task_03): Vollbild-Dreieck, Zelle nachschlagen (nächster Nachbar),
+// Render-Pass des Temperaturfelds (Task_03; seit Task_33 auch Wärmeenergie ρc_p·(T − T_ref)): Vollbild-Dreieck, Zelle nachschlagen (nächster Nachbar),
 // Wert auf [tMin, tMax] normieren und Farbe aus einer 256er-LUT holen (Farbskala wählbar seit Task_10;
 // gleiche Formel wie `lutIndex` in src/render/scale.ts).
 // Feld-Layout wie im Löser: f32, zeilenweise j·nx + i, j = 0 ist die untere Zeile.
@@ -8,11 +8,18 @@ struct RenderParams {
   ny: u32,
   tMin: f32,
   tMax: f32,
+  /// 1 = Wärmeenergie (Task_33): Wert = (Feld − shift) · scale[Zelle]
+  energy: u32,
+  shift: f32,
+  _p0: u32,
+  _p1: u32,
 }
 
 @group(0) @binding(0) var<uniform> params: RenderParams;
 @group(0) @binding(1) var<storage, read> field: array<f32>;
 @group(0) @binding(2) var lut: texture_2d<f32>;
+/// ρc_p je Zelle (Task_33), sonst ein Element
+@group(0) @binding(3) var<storage, read> scale: array<f32>;
 
 struct VsOut {
   @builtin(position) pos: vec4f,
@@ -34,7 +41,10 @@ fn fs(in: VsOut) -> @location(0) vec4f {
   let i = min(u32(max(in.uv.x, 0.0) * f32(params.nx)), params.nx - 1u);
   let row = min(u32(max(in.uv.y, 0.0) * f32(params.ny)), params.ny - 1u);
   let j = params.ny - 1u - row;
-  let v = field[j * params.nx + i];
+  var v = field[j * params.nx + i];
+  if (params.energy == 1u) {
+    v = (v - params.shift) * scale[j * params.nx + i];
+  }
   let t = clamp((v - params.tMin) / max(params.tMax - params.tMin, 1e-30), 0.0, 1.0);
   let idx = u32(round(t * 255.0));
   return textureLoad(lut, vec2u(idx, 0u), 0);

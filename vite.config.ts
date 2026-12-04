@@ -34,7 +34,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,json,wasm,webmanifest}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,json,wasm,webmanifest,ttf}"],
         // große Chunks (App, Materialbibliothek, Mediabunny) vollständig vorhalten
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: "index.html",

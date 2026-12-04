@@ -22,7 +22,10 @@ export function catalogTools(commands: readonly CommandDef[] = COMMANDS): ToolIn
   }));
 }
 
-export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+export type ToolContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string }
+  | { type: "resource"; resource: { uri: string; mimeType: string; blob: string } };
 
 export interface ToolResult {
   content: ToolContent[];
@@ -41,7 +44,22 @@ function isImage(v: unknown): v is { mimeType: string; data: string } {
   );
 }
 
-/** Ergebnis der Kommando-API → MCP-Inhalt (Bilder als image, sonst JSON-Text). */
+/** Dateiergebnis (report.create): Name, MIME-Typ und Base64-Daten, kein Bild */
+function isFile(v: unknown): v is { fileName: string; mimeType: string; data: string; text?: string } {
+  const o = v as { fileName?: unknown; mimeType?: unknown; data?: unknown } | null;
+  return (
+    typeof o === "object" &&
+    o !== null &&
+    typeof o.fileName === "string" &&
+    typeof o.mimeType === "string" &&
+    typeof o.data === "string"
+  );
+}
+
+/**
+ * Ergebnis der Kommando-API → MCP-Inhalt: Bilder als image, Dateien (Bericht, Task_29) als resource mit kurzem
+ * Text – nie als Base64-Text im Kontext; Markdown-Text eines Berichts zusätzlich als Text. Sonst JSON-Text.
+ */
 export function toolResult(r: ApiResult): ToolResult {
   if (!r.ok) {
     const e = r.error;
@@ -49,6 +67,18 @@ export function toolResult(r: ApiResult): ToolResult {
       content: [{ type: "text", text: `${e.code}: ${e.message}${e.path ? ` (Parameter ${e.path})` : ""}` }],
       isError: true,
     };
+  }
+  if (isFile(r.value)) {
+    const { data, mimeType, fileName, text, ...rest } = r.value;
+    const content: ToolContent[] = [
+      {
+        type: "resource",
+        resource: { uri: `heat2d://report/${encodeURIComponent(fileName)}`, mimeType, blob: data },
+      },
+      { type: "text", text: JSON.stringify({ fileName, mimeType, ...rest }) },
+    ];
+    if (text) content.push({ type: "text", text });
+    return { content };
   }
   if (isImage(r.value)) {
     const { data, mimeType, ...rest } = r.value as { data: string; mimeType: string } & Record<

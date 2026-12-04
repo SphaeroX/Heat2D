@@ -83,7 +83,14 @@ fn build_fine(@builtin(global_invocation_id) gid: vec3u) {
   } else {
     s0 = s0 + bnd[2u * ny + i].x;
   }
+  // Wärmeverlust in die Tiefe (Task_36): Kopplung an T_∞ wie an eine feste Zelle (0 ohne)
+  s0 = s0 + bnd[depth_index(p)].x;
   ops[p] = vec4f(1.0 / c.x, s0, wx, wy);
+}
+
+/// Eintrag des Tiefenverlusts einer Zelle in bnd (Task_36; A = 0 ohne Tiefenverlust).
+fn depth_index(p: u32) -> u32 {
+  return 2u * (im.nx + im.ny) + im.nx * im.ny + p;
 }
 
 /// Eintretende Randleistung Q_b = A (Tb − θ_p) + B.
@@ -130,6 +137,7 @@ fn rhs(@builtin(global_invocation_id) gid: vec3u) {
   } else {
     r = r + bq(2u * ny + nx + i, p);
   }
+  r = r + bq(depth_index(p), p);
   v[4u * n + p] = r;
 }
 
@@ -203,4 +211,6 @@ fn accumulate(@builtin(global_invocation_id) gid: vec3u) {
     let f = 2u * ny + nx + i;
     bnd[f].w = bnd[f].w + dt * bq(f, p);
   }
+  let fd = depth_index(p);
+  bnd[fd].w = bnd[fd].w + dt * bq(fd, p);
 }

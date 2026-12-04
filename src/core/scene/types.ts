@@ -29,7 +29,39 @@ export interface Material {
   solarAbsorptance?: number;
   /** solarer Transmissionsgrad τ_s je Körperdurchquerung, 0…1, α_s + τ_s ≤ 1 (optional, seit Task_17; fehlt: 0) */
   solarTransmittance?: number;
+  /**
+   * spiegelnder Anteil der solaren Reflexion ρ_s = 1 − α_s − τ_s, 0…1 (optional, seit Task_40; nur undurchsichtige
+   * Oberflächen; fehlt: 0 = rein diffus)
+   */
+  solarSpecular?: number;
+  /**
+   * Darstellungsfarbe `#RRGGBB` (optional, seit Task_25; reine Darstellung ohne physikalische Bedeutung).
+   * Fehlt: Bibliothek bzw. automatische Farbe (`materialAppearance`).
+   */
+  color?: string;
+  /** Darstellungsmuster (optional, seit Task_25; fehlt: Bibliothek bzw. Kategorie-Standard) */
+  texture?: TextureId;
+  /** Stoßzahl e für Partikel, 0…1 (optional, seit Task_38; fehlt: `DEFAULT_RESTITUTION` = 0,8) */
+  restitution?: number;
 }
+
+/** Muster der Materialdarstellung (Task_25), selbst gestaltet und prozedural. */
+export const TEXTURES = [
+  "none",
+  "plain",
+  "brushed",
+  "hatch",
+  "grain",
+  "brick",
+  "stipple",
+  "fiber",
+  "glass",
+  "dots",
+] as const;
+export type TextureId = (typeof TEXTURES)[number];
+export const isTextureId = (v: unknown): v is TextureId => (TEXTURES as readonly unknown[]).includes(v);
+/** Darstellungsfarbe im Format (Groß- oder Kleinbuchstaben) */
+export const COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 /** solarer Absorptionsgrad, wenn ein Festkörper keinen angibt (Beton, Ziegel, Holz ≈ 0,6; Task_17). */
 export const DEFAULT_SOLAR_ABSORPTANCE = 0.6;
@@ -61,6 +93,27 @@ export type SunSettings =
       /** Sonne läuft mit der simulierten Zeit */
       dayCourse: boolean;
     };
+
+/**
+ * Temperaturabhängige Heizleistung (Task_35): P(T) = P₀ · max(0, 1 + α (T − T₀)) je Zelle.
+ * α < 0: Leistung sinkt mit der Temperatur (selbstregelnde PTC-Heizung), α > 0: steigt (NTC, kann durchgehen).
+ */
+export interface Thermistor {
+  /** Temperaturkoeffizient α, 1/K */
+  alpha: number;
+  /** Bezugstemperatur T₀, K (> 0) */
+  reference: number;
+}
+
+/**
+ * Zeitprofil (Task_35): Stützstellen [t in s, Wert], t streng steigend ab 0, linear interpoliert, davor erster,
+ * danach letzter Wert. Periodisch: Periode = letzter Zeitpunkt (> 0), braucht ≥ 2 Stützstellen.
+ * Wert: Heizung = Faktor auf die Leistung (1 = 100 %), feste Temperatur = Temperatur in K.
+ */
+export interface Schedule {
+  points: [number, number][];
+  periodic?: boolean;
+}
 
 /** Thermostat einer Wärmequelle (Task_17): regelt die Leistung anhand eines Temperatursensors. */
 export type Thermostat =
@@ -114,6 +167,11 @@ export type FlowBoundary =
 /** Strömung der Szene (Task_13): fehlt das Feld, ruht das Fluid (nur Wärmeleitung). */
 export interface FlowSettings {
   boundary: Record<Side, FlowBoundary>;
+  /**
+   * strömendes Fluid (Materialschlüssel, optional seit Task_31); fehlt es: Hintergrund, falls Fluid, sonst das
+   * erste Fluid der Formliste. Andere Fluide ruhen (nur Leitung).
+   */
+  fluid?: string;
 }
 
 /** Geometrie in lokalen Koordinaten (Ursprung = Position der Form, vor der Drehung), m. */
@@ -121,7 +179,16 @@ export type Geometry =
   | { kind: "rect"; width: number; height: number }
   | { kind: "ellipse"; width: number; height: number }
   /** einfaches Polygon (ohne Selbstüberschneidung), ≥ 3 Punkte, Umlaufsinn beliebig */
-  | { kind: "polygon"; points: readonly (readonly [number, number])[] };
+  | { kind: "polygon"; points: readonly (readonly [number, number])[] }
+  /**
+   * Freiform (Task_23): geschlossene Konturen aus Strecken und kubischen Bézierkurven, Füllregel
+   * gerade-ungerade (Löcher, mehrere Teile). Segment i → i+1: P₀ = p_i, P₁ = p_i + out_i,
+   * P₂ = p_{i+1} + in_{i+1}, P₃ = p_{i+1}; Griffe null → Strecke. Geometrie: src/core/scene/path.ts.
+   */
+  | { kind: "path"; contours: readonly (readonly PathNode[])[] };
+
+/** Knoten eines Pfads: [x, y] (Ecke ohne Griffe) oder [x, y, ix, iy, ox, oy] (Griffe relativ zum Knoten), m. */
+export type PathNode = readonly [number, number] | readonly [number, number, number, number, number, number];
 
 /** Lage der Form: Position (m) im Gebiet und Drehung gegen den Uhrzeigersinn (rad). */
 export interface Transform {
@@ -133,16 +200,28 @@ export interface Transform {
 /** Thermische Rolle einer Form. */
 export type Role =
   | { kind: "none" }
-  /** Wärmequelle: Gesamtleistung je Meter Tiefe, W/m (gleichmäßig über die sichtbare Fläche verteilt) */
-  | { kind: "heater"; power: number; thermostat?: Thermostat }
-  /** Körper fester Temperatur (Dirichlet-Zellen), K */
-  | { kind: "fixed"; temperature: number }
   /**
-   * Ventilator (Task_14): weiche Geschwindigkeitsvorgabe im Gebiet der Form, m/s entlang der lokalen +x-Achse
-   * (Drehung der Form = Blasrichtung). Die Form sollte aus dem Fluid der Szene bestehen; für die Leitung
-   * wirkt sie wie eine Form ohne Rolle. Ellipsen und Polygone wirken über ihr umschreibendes Rechteck.
+   * Wärmequelle: Gesamtleistung je Meter Tiefe, W/m (gleichmäßig über die sichtbare Fläche verteilt).
+   * Optional (Task_35): Thermistor (Leistung hängt von der Zelltemperatur ab) und Zeitprofil (Faktor auf `power`).
    */
-  | { kind: "fan"; speed: number };
+  | { kind: "heater"; power: number; thermostat?: Thermostat; thermistor?: Thermistor; schedule?: Schedule }
+  /** Körper fester Temperatur (Dirichlet-Zellen), K; optional mit Zeitprofil der Temperatur in K (Task_35) */
+  | { kind: "fixed"; temperature: number; schedule?: Schedule }
+  /**
+   * Ventilator (Task_14): weiche Geschwindigkeitsvorgabe auf der Fläche der Form, m/s (negativ = Ansaugen).
+   * Blasrichtung ohne `outlet` = lokale +x-Achse, sonst nach `outlet` (Task_30); sie dreht mit der Form.
+   * Die Form sollte aus dem Fluid der Szene bestehen; für die Leitung wirkt sie wie eine Form ohne Rolle.
+   * Seit Task_30 wirken alle Formarten auf ihrer echten Fläche (vorher Ellipsen/Polygone als Hüllrechteck).
+   */
+  | { kind: "fan"; speed: number; outlet?: FanOutlet };
+
+/**
+ * Austrittsrichtung eines Ventilators (Task_30), im lokalen System der Form (dreht mit):
+ * `edge` = Kante der Kontur, Richtung = äußere Normale (Rechteck 0 = +x, 1 = +y, 2 = −x, 3 = −y; Polygon
+ * Kante i von Punkt i nach i + 1; Pfad: gerades Segment i, über alle Konturen durchgezählt);
+ * `angle` = Winkel gegen die lokale +x-Achse, rad. Geometrie: src/core/scene/outlet.ts.
+ */
+export type FanOutlet = { edge: number } | { angle: number };
 
 export interface Shape {
   /** stabile, eindeutige ID (bleibt über alle Kommandos und Speichern/Laden erhalten) */
@@ -155,12 +234,70 @@ export interface Shape {
   role: Role;
   /** Anfangstemperatur der Form, K; fehlt sie, gilt die der Szene */
   initialTemperature?: number;
+  /** Sperre (optional, seit Task_27): gesperrte Eigenschaften ändern Editor und API nicht versehentlich */
+  locked?: ShapeLock;
+  /**
+   * Behälter (optional, seit Task_31): Die Form ist die Außenkontur aus Wandmaterial (`material`, `role`,
+   * `initialTemperature` gelten für die Wand); Hohlraum und Füllung beschreibt dieses Feld.
+   */
+  container?: Container;
+  /**
+   * Heliostat (optional, seit Task_40): Zielpunkt in m; die spiegelnde Normale der Oberfläche folgt der
+   * Winkelhalbierenden von Sonne und Ziel (optische Nachführung, die Form selbst dreht nicht)
+   */
+  heliostat?: { x: number; y: number };
+  /** Photovoltaik (optional, seit Task_40): Anteil η des absorbierten Sonnenlichts als elektrische Leistung */
+  photovoltaic?: { efficiency: number };
+}
+
+/** Hülle mit Füllung (Task_31). Füllstand im lokalen System der Form (dreht mit). */
+export interface Container {
+  /** Wanddicke, m (> 0): einheitlich oder je Seite im lokalen System (nur Rechteck) */
+  wallThickness: number | { left: number; right: number; bottom: number; top: number };
+  /** Oberseite (lokal +v) offen, nur Rechteck; fehlt: geschlossen */
+  open?: boolean;
+  /** Inhalt; fehlt er, ist der Hohlraum leer */
+  fill?: ContainerFill;
+  /** Material des leeren Hohlraumteils geschlossener Behälter; fehlt: Hintergrundmaterial */
+  emptyMaterial?: string;
+}
+
+export interface ContainerFill {
+  /** Schlüssel in `SceneDocument.materials` */
+  material: string;
+  /** Füllstand 0…1 als Anteil der Hohlraumhöhe längs lokal +v; fehlt: 1 */
+  level?: number;
+  /** nur none | heater | fixed */
+  role?: Role;
+  /** K */
+  initialTemperature?: number;
+}
+
+/** Sperrstufen einer Form (Task_27); nur `true`-Felder werden gespeichert, alle drei = „alles“. */
+export interface ShapeLock {
+  /** Größe und Umriss (Skalieren, Knoten, Boolesche Operationen, Spiegeln) */
+  size?: boolean;
+  /** Position */
+  position?: boolean;
+  /** Drehung */
+  rotation?: boolean;
+}
+
+/** Wärmeverlust in die Tiefe (Task_36) */
+export interface DepthLoss {
+  /** W/(m²·K), ≥ 0 (0 = aus) */
+  h: number;
+  /** K */
+  Tinf: number;
 }
 
 export type BoundarySpec =
   | { type: "adiabatic" }
-  /** Wandtemperatur, K */
-  | { type: "dirichlet"; T: number }
+  /**
+   * Wandtemperatur, K; `profile` (Task_36, optional): Stützstellen [s in m entlang der Seite, T in K] –
+   * West/Ost: s = y, Süd/Nord: s = x –, linear dazwischen, ersetzt dann `T` (bleibt als Anzeigewert)
+   */
+  | { type: "dirichlet"; T: number; profile?: [number, number][] }
   /** eintretender Wärmestrom, W/m² (positiv = Heizen) */
   | { type: "neumann"; qIn: number }
   /** Wärmeübergang h in W/(m²·K), Umgebungstemperatur in K */
@@ -178,11 +315,83 @@ export type SensorKind = "thermometer" | "heatFlux" | "areaMean" | "anemometer";
  *   `width × height` um (x, y).
  */
 export type Sensor =
-  | { id: string; name: string; kind: "thermometer"; x: number; y: number }
+  /** `particle` (Task_38): ID eines Partikels; der Sensor misst dann an dessen Ort, x/y sind ohne Bedeutung */
+  | { id: string; name: string; kind: "thermometer"; x: number; y: number; particle?: string }
   | { id: string; name: string; kind: "heatFlux"; x: number; y: number; length: number; angle: number }
   | { id: string; name: string; kind: "areaMean"; x: number; y: number; width: number; height: number }
   /** Anemometer (Task_15): Geschwindigkeitsbetrag (m/s) und Richtung am Punkt (x, y), bilinear aus dem MAC-Feld */
-  | { id: string; name: string; kind: "anemometer"; x: number; y: number };
+  | { id: string; name: string; kind: "anemometer"; x: number; y: number; particle?: string };
+
+/** Vorgegebene Bewegung eines Partikels (Task_38): gleichförmig oder Kreis um (cx, cy) mit ω (rad/s). */
+export type ParticleMotion =
+  | { kind: "linear"; vx: number; vy: number }
+  | { kind: "rotation"; cx: number; cy: number; omega: number };
+
+/**
+ * Partikel (Task_38): Kugel mit Durchmesser (m) und Dichte (kg/m³) am Ort (x, y), Anfangsgeschwindigkeit
+ * (m/s, Standard 0), Stoßzahl (Standard 0,8). Mit `motion` folgt es einer vorgegebenen Bahn.
+ */
+export interface Particle {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  vx?: number;
+  vy?: number;
+  diameter: number;
+  density: number;
+  restitution?: number;
+  motion?: ParticleMotion;
+  /** Anfangstemperatur, K (Task_39); fehlt: ohne Wärmeaustausch */
+  temperature?: number;
+  /** spezifische Wärmekapazität, J/(kg·K) (Task_39; Standard 800) */
+  specificHeat?: number;
+  /** Wärmeleitfähigkeit, W/(m·K) (Task_39); fehlt: keine Thermophorese */
+  conductivity?: number;
+}
+
+/**
+ * Partikelquelle (Task_38): Strecke der Breite `width` (m) um (x, y), Ausströmrichtung `angle` (rad, 0 = +x),
+ * `rate` Partikel je s mit `speed` (m/s); Partikel mit Durchmesser, Dichte, Stoßzahl; höchstens `max` (Standard 500).
+ */
+/**
+ * Verschatter (Task_41): schwächt nur das direkte Sonnenlicht ab (Durchlässigkeit τ), nimmt nicht an Leitung,
+ * Strömung oder Flächenstrahlung teil. Wolke und Baum als Ellipse, `custom` als Rechteck; ohne Drehung.
+ */
+export interface SunShade {
+  id: string;
+  name: string;
+  kind: "cloud" | "tree" | "custom";
+  /** Mitte zur Zeit 0, m */
+  x: number;
+  y: number;
+  /** Breite und Höhe, m (> 0) */
+  width: number;
+  height: number;
+  /** Durchlässigkeit für Sonnenlicht, 0 (undurchsichtig) … 1 */
+  transmittance: number;
+  /** gleichförmige Bewegung, m/s, mit Wiedereintritt am Gebietsrand; fehlt: ruhend */
+  velocity?: { x: number; y: number };
+}
+
+export interface ParticleFeeder {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  angle: number;
+  rate: number;
+  speed: number;
+  diameter: number;
+  density: number;
+  restitution?: number;
+  max?: number;
+  /** Temperatur der erzeugten Partikel, K (Task_39) */
+  temperature?: number;
+  specificHeat?: number;
+  conductivity?: number;
+}
 
 type WithoutIdName<T> = T extends unknown ? Omit<T, "id" | "name"> : never;
 /** Sensor-Geometrie ohne ID und Namen (je Typ). */
@@ -215,7 +424,73 @@ export interface SceneDocument {
   radiation?: RadiationSettings;
   /** Sonne als Parallelbündel (optional, seit Task_17) */
   sun?: SunSettings;
+  /**
+   * Wärmeverlust in die Tiefe (optional, seit Task_36): Wärmeübergang h in W/(m²·K) je Seite (Vorder- und
+   * Rückseite) an die Umgebung T∞ in K; Quelle −2h(T − T∞)/Tiefe in jeder freien Zelle. Fehlt es: aus.
+   */
+  depthLoss?: DepthLoss;
+  /** Schwerkraft für den Auftrieb (optional, seit Task_32; fehlt das Feld: Erde, nach −y) */
+  gravity?: Gravity;
+  /** Beschriftungen, Bilder und Feldgraphen (optional, seit Task_34); ohne Einfluss auf die Rechnung */
+  annotations?: Annotation[];
+  /** Partikel (Task_38, optional) */
+  particles?: Particle[];
+  /** Partikelquellen (Task_38, optional) */
+  particleFeeders?: ParticleFeeder[];
+  /** Stöße der Partikel untereinander (Task_38, optional; Standard an) */
+  particleCollisions?: boolean;
+  /**
+   * Rückwirkung der Partikel (Task_39, optional; Standard aus): Wärme, Stoßwärme und Widerstandskraft gehen ins
+   * Feld bzw. in die Strömung
+   */
+  particleCoupling?: boolean;
+  /** Verschatter der Sonne (Task_41, optional) */
+  sunShades?: SunShade[];
 }
+
+/**
+ * Feldobjekte zur Erklärung der Szene (Task_34), Lage und Größen in m (Gebietskoordinaten):
+ * - Text: Schrifthöhe `size`, Bezugspunkt (x, y) links, mittig oder rechts (`align`, Standard „start“),
+ *   senkrecht mittig.
+ * - Beschriftung einer Form: Vorlage mit Platzhaltern `{name}`, `{T}` (Mitteltemperatur), `{P}` (Leistung),
+ *   Bezugspunkt = Lage der Form + (dx, dy); zeigt nichts, wenn die Form fehlt.
+ * - Bild: `src` = eingebettetes PNG/JPEG/SVG (`data:image/…;base64,…`) oder mitgelieferte Clipart
+ *   (`clipart:<name>`), Mitte (x, y), Breite × Höhe, Deckkraft 0…1 (Standard 1), Ebene „front“ (über allem,
+ *   Standard) oder „back“ (direkt über dem Feld, unter Isothermen und Konturen).
+ * - Graph: Sensorgraph als Feldobjekt, Mitte (x, y), Breite × Höhe; `sensors` = gezeigte Sensoren (Standard alle).
+ */
+export type Annotation =
+  | {
+      id: string;
+      kind: "text";
+      text: string;
+      x: number;
+      y: number;
+      size: number;
+      align?: "start" | "middle" | "end";
+    }
+  | { id: string; kind: "label"; shape: string; template: string; size: number; dx?: number; dy?: number }
+  | {
+      id: string;
+      kind: "image";
+      src: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      opacity?: number;
+      layer?: "front" | "back";
+    }
+  | { id: string; kind: "graph"; x: number; y: number; width: number; height: number; sensors?: string[] };
+export type AnnotationKind = Annotation["kind"];
+
+/**
+ * Schwerkraft (Task_32): gleichförmig mit Betrag (m/s², ≥ 0; 0 = aus) und Winkel (rad, 0 = nach −y, gegen den
+ * Uhrzeigersinn positiv) oder radial zu einem Punkt (x, y in m) mit konstantem Betrag.
+ */
+export type Gravity =
+  | { kind: "uniform"; magnitude: number; angle: number }
+  | { kind: "radial"; magnitude: number; x: number; y: number };
 
 /** Standardtiefe des 2D-Schnitts, m. */
 export const DEFAULT_DEPTH = 1;

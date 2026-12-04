@@ -4,10 +4,19 @@
 // Kommando (onCommand); Scrubben/Slider zeigen Zwischenstände (onPreview) ohne Historie.
 import { materialEmissivity, materialSolar } from "../../core/materials/library";
 import type { Command } from "../../core/scene/commands";
+import { dissolveContainer, expandScene, fillLevel } from "../../core/scene/container";
+import { shapeArea } from "../../core/scene/geometry";
+import { GRAVITY_PRESETS, sceneGravity } from "../../core/scene/gravity";
+import { LOCK_ALL, LOCK_KINDS, type LockKind, shapeLock } from "../../core/scene/lock";
+import { edgeCount, edgeSegment, normalizeAngle, outletLocalAngle } from "../../core/scene/outlet";
+import { mapPath } from "../../core/scene/path";
 import {
+  type Annotation,
   type BoundarySpec,
   DEFAULT_EMISSIVITY,
   type FlowBoundary,
+  type Gravity,
+  type Material,
   type RadiationBoundary,
   type SceneDocument,
   type Sensor,
@@ -17,31 +26,49 @@ import {
   sceneDepth,
   type Thermostat,
 } from "../../core/scene/types";
+import { toUnit } from "../../core/units/units";
 import type { DisplayUnits } from "../display-units";
+import { labelAnnotation } from "../editor/annotations";
 import { ambientChanges, BOUNDARY_TYPES, type BoundaryType, boundaryWithType } from "../editor/boundary";
+import { containerChange, makeContainerCommand } from "../editor/container";
 import {
   defaultFlow,
   FLOW_BOUNDARY_TYPES,
   type FlowBoundaryType,
   flowBoundaryWithType,
 } from "../editor/flow";
-import type { MaterialTarget } from "../editor/materials";
+import {
+  type GravityPresetId,
+  gravityPresetOf,
+  gravityWithKind,
+  gravityWithMagnitude,
+  gravityWithPreset,
+} from "../editor/gravity";
+import { type MaterialTarget, setAppearanceCommand } from "../editor/materials";
 import {
   defaultRadiation,
   RADIATION_BOUNDARY_TYPES,
   type RadiationBoundaryType,
   radiationBoundaryWithType,
 } from "../editor/radiation";
-import { localBox } from "../editor/shape-ops";
+import { localBox, type ShapeAction } from "../editor/shape-ops";
 import { defaultSun, temperatureSensors, thermostatWithMode } from "../editor/sun-thermostat";
 import type { MessageKey } from "../i18n/de";
 import { formatInteger, formatNumber, formatQuantity } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
 import type { IconName } from "../icons";
+import AnnotationInspector from "./AnnotationInspector.svelte";
+import BoundaryProfile from "./BoundaryProfile.svelte";
+import BrushPanel from "./BrushPanel.svelte";
+import DepthLoss from "./DepthLoss.svelte";
 import Icon from "./Icon.svelte";
+import MaterialAppearance from "./MaterialAppearance.svelte";
 import NumberInput from "./NumberInput.svelte";
 import NumSlider from "./NumSlider.svelte";
+import ParticlePanel from "./ParticlePanel.svelte";
 import Select from "./Select.svelte";
+import ShadePanel from "./ShadePanel.svelte";
+import SourceProfile from "./SourceProfile.svelte";
 import UnitInput from "./UnitInput.svelte";
 
 let {
@@ -63,9 +90,19 @@ let {
   onDelete,
   units,
   onUnits,
+  history = undefined,
   onOpenLibrary,
   selectedSensor = null,
+  selectedAnnotation = null,
   sensorValue = "–",
+  selectionCount = 1,
+  nodeMode = false,
+  nodeSelection = { node: null, segment: null },
+  onShapeAction = () => {},
+  outletPicking = false,
+  onOutletPick = () => {},
+  brush = null,
+  onBrush = () => {},
 }: {
   t: Translate;
   locale: Locale;
@@ -88,10 +125,27 @@ let {
   /** Anzeigeeinheiten (Einstellung) */
   units: DisplayUnits;
   onUnits: (u: DisplayUnits) => void;
+  /** Verlaufsspeicher (Task_26, Browser-Einstellung) */
+  history?:
+    | { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }
+    | undefined;
   onOpenLibrary: (target: MaterialTarget) => void;
   /** ausgewählter Sensor (Task_09; statt einer Form) und sein angezeigter Wert */
   selectedSensor?: Sensor | null;
+  /** ausgewähltes Feldobjekt (Task_34) */
+  selectedAnnotation?: Annotation | null;
   sensorValue?: string;
+  /** Task_23: Anzahl ausgewählter Formen (≥ 2: Verbinden), Knotenmodus, Aktionen auf der Form */
+  selectionCount?: number;
+  nodeMode?: boolean;
+  nodeSelection?: { node: readonly number[] | null; segment: readonly number[] | null };
+  onShapeAction?: (a: ShapeAction) => void;
+  /** Task_30: Modus „Austrittsfläche im Feld wählen“ aktiv bzw. umschalten */
+  outletPicking?: boolean;
+  onOutletPick?: (on: boolean) => void;
+  /** Wärmetropfer (Task_35): Einstellungen, solange das Werkzeug „Wärme“ aktiv ist (sonst null) */
+  brush?: { radius: number; power: number } | null;
+  onBrush?: (b: { radius: number; power: number }) => void;
 } = $props();
 
 const SENSOR_KIND: Record<Sensor["kind"], { icon: IconName; key: MessageKey; hint: MessageKey }> = {
@@ -113,6 +167,7 @@ function commitSensorName() {
 }
 
 const depth = $derived(sceneDepth(doc));
+const hasParticleObjects = $derived((doc.particles?.length ?? 0) + (doc.particleFeeders?.length ?? 0) > 0);
 const SIDE_ORDER: readonly Side[] = ["north", "south", "west", "east"];
 const SIDE_KEY: Record<Side, MessageKey> = {
   north: "inspector.side.north",
@@ -128,9 +183,7 @@ const BOUNDARY_KEY: Record<BoundaryType, MessageKey> = {
 };
 const boundaryOptions = $derived(BOUNDARY_TYPES.map((b) => ({ value: b, label: t(BOUNDARY_KEY[b]) })));
 function formatTemp(T: number): string {
-  return units.temperature === "K"
-    ? formatQuantity(T, "K", locale, 1)
-    : formatQuantity(T - 273.15, "°C", locale, 1);
+  return formatQuantity(toUnit(T, "temperature", units.temperature), units.temperature, locale, 1);
 }
 function boundaryTrail(b: BoundarySpec): string {
   if (b.type === "dirichlet") return formatTemp(b.T);
@@ -150,11 +203,59 @@ const FLOW_KEY: Record<FlowBoundaryType, MessageKey> = {
   outlet: "flow.outlet",
 };
 const flowOptions = $derived(FLOW_BOUNDARY_TYPES.map((b) => ({ value: b, label: t(FLOW_KEY[b]) })));
-const sceneFluidKey = $derived(
-  [doc.background.material, ...doc.shapes.map((s) => s.material)].find(
+// Behälterfüllungen zählen mit (Task_31)
+const fluidKeys = $derived(
+  [...new Set([doc.background.material, ...expandScene(doc).shapes.map((s) => s.material)])].filter(
     (k) => doc.materials[k]?.phase === "fluid",
   ),
 );
+const sceneFluidKey = $derived(fluidKeys[0]);
+const flowFluidOptions = $derived(fluidKeys.map((k) => ({ value: k, label: doc.materials[k]?.name ?? k })));
+function setFlowFluid(key: string) {
+  if (!doc.flow) return;
+  const { fluid: _old, ...rest } = doc.flow;
+  const auto = key === fluidKeys[0];
+  onCommand({ type: "updateScene", changes: { flow: auto ? rest : { ...rest, fluid: key } } });
+}
+
+// Behälter (Task_31): Wand, offen, Füllung, Leerraum, Auflösen – je ein Kommando
+/** Sonnenfunktionen der Form (Task_40) */
+function setSolar(changes: {
+  heliostat?: { x: number; y: number } | null;
+  photovoltaic?: { efficiency: number } | null;
+}) {
+  if (selected) onCommand({ type: "updateShape", id: selected.id, changes });
+}
+let containerRejected = $state(false);
+function setContainer(patch: Parameters<typeof containerChange>[1]) {
+  if (!selected) return;
+  const cmd = containerChange(selected, patch);
+  containerRejected = !cmd;
+  if (cmd) onCommand(cmd);
+}
+function toggleContainer(on: boolean) {
+  if (!selected || on === !!selected.container) return;
+  containerRejected = false;
+  onCommand(
+    on
+      ? makeContainerCommand(doc, selected, locale)
+      : { type: "updateShape", id: selected.id, changes: { container: null } },
+  );
+}
+function setFillMaterial(key: string) {
+  const c = selected?.container;
+  if (!c) return;
+  setContainer({ fill: key === "" ? undefined : { ...(c.fill ?? {}), material: key } });
+}
+function dissolve() {
+  if (!selected) return;
+  const cmd = dissolveContainer(doc, selected.id, {
+    wall: t("container.partWall"),
+    fill: t("container.partFill"),
+    empty: t("container.partEmpty"),
+  });
+  if (cmd) onCommand(cmd);
+}
 function setFlowBoundary(side: Side, b: FlowBoundary) {
   if (!doc.flow) return;
   onCommand({ type: "updateScene", changes: { flow: { boundary: { ...doc.flow.boundary, [side]: b } } } });
@@ -178,6 +279,7 @@ const KIND: Record<Shape["geometry"]["kind"], { icon: IconName; key: MessageKey 
   rect: { icon: "rect", key: "shape.rect" },
   ellipse: { icon: "ellipse", key: "shape.ellipse" },
   polygon: { icon: "polygon", key: "shape.polygon" },
+  path: { icon: "spline", key: "shape.path" },
 };
 
 let nameDraft = $state<string | null>(null);
@@ -188,6 +290,8 @@ const materialOptions = $derived(
     .map(([id, m]) => ({ value: id, label: m.name }))
     .sort((a, b) => a.label.localeCompare(b.label, locale)),
 );
+const fillOptions = $derived([{ value: "", label: t("container.fillNone") }, ...materialOptions]);
+const emptyOptions = $derived([{ value: "", label: t("container.emptyBackground") }, ...materialOptions]);
 const gridLabel = (n: number) => {
   const ny = Math.max(1, Math.round((n * doc.domain.height) / doc.domain.width));
   return `${formatInteger(n, locale)} × ${formatInteger(ny, locale)}`;
@@ -206,6 +310,14 @@ const powerMax = $derived(
     : 100,
 );
 
+// Sperren (Task_27): gesperrte Felder schreibgeschützt; Stufen Größe, Lage, Drehung, Alles
+const lock = $derived(selected ? shapeLock(selected) : { size: false, position: false, rotation: false });
+const lockedAll = $derived(lock.size && lock.position && lock.rotation);
+function setLock(k: LockKind | "all") {
+  if (!selected) return;
+  const next = k === "all" ? (lockedAll ? {} : { ...LOCK_ALL }) : { ...lock, [k]: !lock[k] };
+  onCommand({ type: "updateShape", id: selected.id, changes: { locked: next } });
+}
 function move(axis: "x" | "y", v: number, preview = false) {
   if (!selected) return;
   const cmd: Command = { type: "transformShape", id: selected.id, transform: { [axis]: v } };
@@ -231,6 +343,16 @@ function resize(axis: "w" | "h", v: number, preview = false) {
         axis === "w" ? [cu + (u - cu) * s, w] : [u, cv + (w - cv) * s],
       ),
     };
+  } else if (g.kind === "path") {
+    const cu = (box.u0 + box.u1) / 2;
+    const cv = (box.v0 + box.v1) / 2;
+    const s = axis === "w" ? v / (box.u1 - box.u0) : v / (box.v1 - box.v0);
+    geometry = mapPath(
+      g,
+      (u, w) => (axis === "w" ? [cu + (u - cu) * s, w] : [u, cv + (w - cv) * s]),
+      axis === "w" ? s : 1,
+      axis === "w" ? 1 : s,
+    );
   } else {
     geometry = { ...g, ...(axis === "w" ? { width: v } : { height: v }) };
   }
@@ -258,21 +380,92 @@ function roleValue(v: number, preview = false) {
     r.kind === "heater"
       ? { ...r, power: v }
       : r.kind === "fixed"
-        ? { kind: "fixed", temperature: v }
+        ? { ...r, temperature: v }
         : r.kind === "fan"
-          ? { kind: "fan", speed: v }
+          ? { ...r, speed: v }
           : r;
   const cmd: Command = { type: "updateShape", id: selected.id, changes: { role } };
   preview ? onPreview(cmd) : onCommand(cmd);
 }
+// Austritt eines Ventilators (Task_30): Kante, Winkel (Eingabe in Feldrichtung, gespeichert lokal), Umkehren
+const RECT_EDGE_KEY: readonly MessageKey[] = [
+  "fan.edgeRight",
+  "fan.edgeTop",
+  "fan.edgeLeft",
+  "fan.edgeBottom",
+];
+const outletOptions = $derived.by(() => {
+  if (selected?.role.kind !== "fan") return [];
+  const g = selected.geometry;
+  const opts: { value: string; label: string }[] = [{ value: "default", label: t("fan.outletDefault") }];
+  const n = edgeCount(g);
+  for (let i = 0; i < n; i++)
+    if (edgeSegment(g, i))
+      opts.push({
+        value: `e${i}`,
+        label: g.kind === "rect" ? t(RECT_EDGE_KEY[i] as MessageKey) : t("fan.edgeN", { n: i + 1 }),
+      });
+  opts.push({ value: "angle", label: t("fan.outletAngle") });
+  return opts;
+});
+const outletValue = $derived.by(() => {
+  if (selected?.role.kind !== "fan") return "default";
+  const o = selected.role.outlet;
+  return !o ? "default" : "edge" in o ? `e${o.edge}` : "angle";
+});
+function setFanRole(role: Shape["role"]) {
+  if (!selected) return;
+  onCommand({ type: "updateShape", id: selected.id, changes: { role } });
+}
+function setOutletChoice(v: string) {
+  if (selected?.role.kind !== "fan") return;
+  const { outlet: old, ...rest } = selected.role;
+  if (v === "default") setFanRole(rest);
+  else if (v === "angle")
+    setFanRole({ ...rest, outlet: { angle: outletLocalAngle(selected.geometry, old) } });
+  else setFanRole({ ...rest, outlet: { edge: Number(v.slice(1)) } });
+}
+/** Winkel in Feldrichtung (Drehung + lokal) */
+const outletFieldAngle = $derived(
+  selected?.role.kind === "fan"
+    ? normalizeAngle(selected.transform.rotation + outletLocalAngle(selected.geometry, selected.role.outlet))
+    : 0,
+);
+function setOutletFieldAngle(v: number) {
+  if (selected?.role.kind !== "fan") return;
+  setFanRole({ ...selected.role, outlet: { angle: normalizeAngle(v - selected.transform.rotation) } });
+}
+function reverseFan() {
+  if (selected?.role.kind !== "fan") return;
+  setFanRole({ ...selected.role, speed: -selected.role.speed });
+}
 // Thermostat einer Wärmequelle (Task_17)
 const tempSensors = $derived(temperatureSensors(doc));
 const sensorOptions = $derived(tempSensors.map((s) => ({ value: s.id, label: `${s.id} · ${s.name}` })));
+function setRoleObject(role: Shape["role"]) {
+  if (!selected) return;
+  onCommand({ type: "updateShape", id: selected.id, changes: { role } });
+}
 function setThermostat(th: Thermostat | null) {
   if (selected?.role.kind !== "heater") return;
   const { thermostat: _old, ...rest } = selected.role;
   const role: Shape["role"] = th ? { ...rest, thermostat: th } : rest;
   onCommand({ type: "updateShape", id: selected.id, changes: { role } });
+}
+// Schwerkraft (Task_32)
+const gravity = $derived(sceneGravity(doc));
+const gravityPresetOptions = $derived([
+  ...GRAVITY_PRESETS.map((p) => ({
+    value: p.id as GravityPresetId,
+    label: t(`gravity.preset.${p.id}` as MessageKey),
+  })),
+  { value: "custom" as GravityPresetId, label: t("gravity.preset.custom") },
+]);
+function setGravity(g: Gravity) {
+  onCommand({ type: "updateScene", changes: { gravity: g } });
+}
+function setGravityPreset(id: GravityPresetId) {
+  if (id !== "custom") setGravity(gravityWithPreset(gravity, id));
 }
 // Sonne (Task_17)
 const D = Math.PI / 180;
@@ -341,9 +534,10 @@ function domain(axis: "width" | "height", v: number) {
           </div>
           <div class="field-row">
             <span class="label">{t("inspector.depth")}</span>
-            <UnitInput value={depth} kind="length" unit="m" digits={2} {locale} label={t("inspector.depth")} min={1e-6} testid="depth" onCommit={(v) => onCommand({ type: "updateScene", changes: { depth: v } })} />
+            <UnitInput value={depth} kind="length" unit="m" digits={depth < 0.1 ? 4 : 2} {locale} label={t("inspector.depth")} min={1e-6} testid="depth" onCommit={(v) => onCommand({ type: "updateScene", changes: { depth: v } })} />
           </div>
           <p class="help">{t("inspector.depthHint")}</p>
+          <DepthLoss {t} {locale} {units} {doc} {onCommand} />
           <div class="field-row">
             <span class="label">{t("inspector.background")}</span>
             <div class="bg-row">
@@ -359,6 +553,16 @@ function domain(axis: "width" | "height", v: number) {
               </button>
             </div>
           </div>
+          {#if doc.materials[doc.background.material]}
+            <MaterialAppearance
+              {t}
+              materialKey={doc.background.material}
+              material={doc.materials[doc.background.material] as Material}
+              materials={doc.materials}
+              testid="bg-appearance"
+              onChange={(p) => onCommand(setAppearanceCommand(doc, doc.background.material, p))}
+            />
+          {/if}
           <p class="help">{t("inspector.sceneInfo")}</p>
         </div>
       </div>
@@ -388,8 +592,9 @@ function domain(axis: "width" | "height", v: number) {
               <div class="bnd-params">
                 {#if b.type === "dirichlet"}
                   <div class="field-row"><span class="label">{t("boundary.T")}</span>
-                    <UnitInput value={b.T} kind="temperature" unit={units.temperature} {locale} label={`${sideName} ${t("boundary.T")}`} testid={`boundary-${side}-T`} onCommit={(v) => setBoundary(side, { type: "dirichlet", T: v })} />
+                    <UnitInput value={b.T} kind="temperature" unit={units.temperature} {locale} label={`${sideName} ${t("boundary.T")}`} testid={`boundary-${side}-T`} onCommit={(v) => setBoundary(side, { ...b, T: v })} />
                   </div>
+                  <BoundaryProfile {t} {locale} {units} {b} label={sideName} testid={`boundary-${side}-profile`} vertical={side === "west" || side === "east"} onBoundary={(nb) => setBoundary(side, nb)} />
                 {:else if b.type === "neumann"}
                   <div class="field-row"><span class="label">{t("boundary.q")}</span>
                     <UnitInput value={b.qIn} kind="heatFlux" {locale} digits={0} label={`${sideName} ${t("boundary.q")}`} testid={`boundary-${side}-q`} onCommit={(v) => setBoundary(side, { type: "neumann", qIn: v })} />
@@ -424,6 +629,41 @@ function domain(axis: "width" | "height", v: number) {
             <p class="help" data-testid="flow-no-fluid">{t("inspector.flowNoFluid")}</p>
           {:else if doc.flow}
             {@const fb = doc.flow.boundary}
+            {#if fluidKeys.length > 1}
+              <div class="field-row">
+                <span class="label">{t("flow.fluid")}</span>
+                <Select value={doc.flow.fluid ?? sceneFluidKey} options={flowFluidOptions} label={t("flow.fluid")} testid="flow-fluid" onchange={setFlowFluid} />
+              </div>
+            {/if}
+            <div class="field-row">
+              <span class="label">{t("gravity.label")}</span>
+              <Select value={gravityPresetOf(gravity)} options={gravityPresetOptions} label={t("gravity.label")} testid="gravity-preset" onchange={setGravityPreset} />
+            </div>
+            <div class="field-row"><span class="label">{t("gravity.magnitude")}</span>
+              <NumberInput value={gravity.magnitude} unit="m/s²" {locale} digits={2} min={0} label={t("gravity.magnitude")} testid="gravity-magnitude" onCommit={(v) => setGravity(gravityWithMagnitude(gravity, v))} />
+            </div>
+            <div class="field-row">
+              <span class="label">{t("gravity.kind")}</span>
+              <div class="segmented" role="group" aria-label={t("gravity.kind")}>
+                <button type="button" aria-pressed={gravity.kind === "uniform"} data-testid="gravity-uniform" onclick={() => gravity.kind !== "uniform" && setGravity(gravityWithKind(gravity, "uniform", doc.domain))}>{t("gravity.uniform")}</button>
+                <button type="button" aria-pressed={gravity.kind === "radial"} data-testid="gravity-radial" onclick={() => gravity.kind !== "radial" && setGravity(gravityWithKind(gravity, "radial", doc.domain))}>{t("gravity.radial")}</button>
+              </div>
+            </div>
+            {#if gravity.kind === "uniform"}
+              {@const g = gravity}
+              <div class="field-row"><span class="label">{t("gravity.angle")}</span>
+                <UnitInput value={g.angle} kind="angle" {locale} digits={1} label={t("gravity.angle")} testid="gravity-angle" onCommit={(v) => setGravity({ ...g, angle: v })} />
+              </div>
+            {:else}
+              {@const g = gravity}
+              <div class="field-row"><span class="label">{t("gravity.centerX")}</span>
+                <UnitInput value={g.x} kind="length" {locale} label={t("gravity.centerX")} testid="gravity-x" onCommit={(v) => setGravity({ ...g, x: v })} />
+              </div>
+              <div class="field-row"><span class="label">{t("gravity.centerY")}</span>
+                <UnitInput value={g.y} kind="length" {locale} label={t("gravity.centerY")} testid="gravity-y" onCommit={(v) => setGravity({ ...g, y: v })} />
+              </div>
+            {/if}
+            <p class="help">{t("gravity.hint")}</p>
             {#each SIDE_ORDER as side (side)}
               {@const b = fb[side]}
               {@const sideName = t(SIDE_KEY[side])}
@@ -550,6 +790,26 @@ function domain(axis: "width" | "height", v: number) {
           {/if}
         </div>
       </div>
+      {#if (doc.sunShades?.length ?? 0) > 0}
+        <div class="section" data-testid="shade-section">
+          <button class="section-head" type="button" aria-expanded="true">
+            <Icon name="chevDown" extra="chev" />{t("shades.section")}
+          </button>
+          <div class="section-body">
+            <ShadePanel {t} {locale} {doc} {onCommand} />
+          </div>
+        </div>
+      {/if}
+      {#if hasParticleObjects}
+        <div class="section" data-testid="particle-section">
+          <button class="section-head" type="button" aria-expanded="true">
+            <Icon name="chevDown" extra="chev" />{t("particles.section")}<span class="trail">mm</span>
+          </button>
+          <div class="section-body">
+            <ParticlePanel {t} {locale} {doc} {onCommand} />
+          </div>
+        </div>
+      {/if}
       <div class="section">
         <button class="section-head" type="button" aria-expanded="true">
           <Icon name="chevDown" extra="chev" />{t("inspector.units")}
@@ -560,6 +820,7 @@ function domain(axis: "width" | "height", v: number) {
             <div class="segmented ed-units" role="group" aria-label={t("inspector.unitTemp")}>
               <button type="button" aria-pressed={units.temperature === "°C"} data-testid="unit-celsius" onclick={() => onUnits({ ...units, temperature: "°C" })}>°C</button>
               <button type="button" aria-pressed={units.temperature === "K"} data-testid="unit-kelvin" onclick={() => onUnits({ ...units, temperature: "K" })}>K</button>
+              <button type="button" aria-pressed={units.temperature === "°F"} data-testid="unit-fahrenheit" onclick={() => onUnits({ ...units, temperature: "°F" })}>°F</button>
             </div>
           </div>
           <div class="field-row">
@@ -569,8 +830,19 @@ function domain(axis: "width" | "height", v: number) {
               <button type="button" aria-pressed={units.power === "W"} data-testid="unit-w" onclick={() => onUnits({ ...units, power: "W" })}>W</button>
             </div>
           </div>
+          {#if history}
+            {@const h = history}
+            <div class="field-row">
+              <span class="label">{t("history.budget")}</span>
+              <Select value={h.value} options={h.options} label={t("history.budget")} testid="history-budget" onchange={(v) => h.onChange(v)} />
+            </div>
+          {/if}
         </div>
       </div>
+    {:else if brush}
+      <BrushPanel {t} {locale} {units} {depth} {brush} {onBrush} />
+    {:else if selectedAnnotation}
+      <AnnotationInspector {t} {locale} {doc} annotation={selectedAnnotation} {onCommand} {onPreview} />
     {:else if selectedSensor}
       {@const sk = SENSOR_KIND[selectedSensor.kind]}
       {@const ss = selectedSensor}
@@ -636,6 +908,7 @@ function domain(axis: "width" | "height", v: number) {
       </div>
     {:else if selected && box}
       {@const k = KIND[selected.geometry.kind]}
+      {@const g = selected.geometry}
       <div class="ed-objhead">
         <Icon name={k.icon} />
         <div class="input-wrap">
@@ -654,6 +927,9 @@ function domain(axis: "width" | "height", v: number) {
           />
         </div>
         <span class="badge badge--outline">{t(k.key)}</span>
+        {#if lock.size || lock.position || lock.rotation}
+          <span class="badge badge--outline" data-testid="lock-badge" role="img" title={t("lock.badge")} aria-label={t("lock.badge")}><Icon name="lock" /></span>
+        {/if}
       </div>
       <div class="section">
         <button class="section-head" type="button" aria-expanded="true">
@@ -663,21 +939,33 @@ function domain(axis: "width" | "height", v: number) {
           <div class="field-row">
             <span class="label">{t("inspector.position")}</span>
             <div class="ed-pair">
-              <UnitInput value={selected.transform.x} kind="length" {locale} prefix="X" label="X" testid="pos-x" onCommit={(v) => move("x", v)} onScrub={(v) => move("x", v, true)} />
-              <UnitInput value={selected.transform.y} kind="length" {locale} prefix="Y" label="Y" testid="pos-y" onCommit={(v) => move("y", v)} onScrub={(v) => move("y", v, true)} />
+              <UnitInput value={selected.transform.x} kind="length" {locale} prefix="X" label="X" testid="pos-x" disabled={lock.position} onCommit={(v) => move("x", v)} onScrub={(v) => move("x", v, true)} />
+              <UnitInput value={selected.transform.y} kind="length" {locale} prefix="Y" label="Y" testid="pos-y" disabled={lock.position} onCommit={(v) => move("y", v)} onScrub={(v) => move("y", v, true)} />
             </div>
           </div>
           <div class="field-row">
             <span class="label">{t("inspector.size")}</span>
             <div class="ed-pair">
-              <UnitInput value={box.u1 - box.u0} kind="length" {locale} prefix={t("inspector.prefixW")} label={t("inspector.width")} min={1e-6} testid="size-w" onCommit={(v) => resize("w", v)} onScrub={(v) => resize("w", v, true)} />
-              <UnitInput value={box.v1 - box.v0} kind="length" {locale} prefix={t("inspector.prefixH")} label={t("inspector.height")} min={1e-6} testid="size-h" onCommit={(v) => resize("h", v)} onScrub={(v) => resize("h", v, true)} />
+              <UnitInput value={box.u1 - box.u0} kind="length" {locale} prefix={t("inspector.prefixW")} label={t("inspector.width")} min={1e-6} testid="size-w" disabled={lock.size} onCommit={(v) => resize("w", v)} onScrub={(v) => resize("w", v, true)} />
+              <UnitInput value={box.v1 - box.v0} kind="length" {locale} prefix={t("inspector.prefixH")} label={t("inspector.height")} min={1e-6} testid="size-h" disabled={lock.size} onCommit={(v) => resize("h", v)} onScrub={(v) => resize("h", v, true)} />
             </div>
           </div>
           <div class="field-row">
             <span class="label">{t("inspector.rotation")}</span>
-            <UnitInput value={selected.transform.rotation} kind="angle" {locale} label={t("inspector.rotation")} testid="rotation" onCommit={(v) => rotate(v)} />
+            <UnitInput value={selected.transform.rotation} kind="angle" {locale} label={t("inspector.rotation")} testid="rotation" disabled={lock.rotation} onCommit={(v) => rotate(v)} />
           </div>
+          <div class="field-row">
+            <span class="label">{t("lock.label")}</span>
+            <div class="segmented ed-lock" role="group" aria-label={t("lock.label")}>
+              {#each LOCK_KINDS as k (k)}
+                <button type="button" aria-pressed={lock[k]} data-testid="lock-{k}" onclick={() => setLock(k)}>{t(`lock.${k}`)}</button>
+              {/each}
+              <button type="button" aria-pressed={lockedAll} data-testid="lock-all" title={t("lock.all")} aria-label={t("lock.all")} onclick={() => setLock("all")}><Icon name={lockedAll ? "lock" : "unlock"} /></button>
+            </div>
+          </div>
+          {#if lock.size || lock.position || lock.rotation}
+            <p class="help" data-testid="lock-hint">{t("lock.hint")}</p>
+          {/if}
         </div>
       </div>
       <div class="section">
@@ -693,6 +981,13 @@ function domain(axis: "width" | "height", v: number) {
             onchange={(m) => selected && onCommand({ type: "updateShape", id: selected.id, changes: { material: m } })}
           />
           {#if material}
+            <MaterialAppearance
+              {t}
+              materialKey={selected.material}
+              {material}
+              materials={doc.materials}
+              onChange={(p) => selected && onCommand(setAppearanceCommand(doc, selected.material, p))}
+            />
             <div class="ed-prop"><span>λ</span><b>{formatQuantity(material.k, "W/(m·K)", locale, material.k < 10 ? 2 : 0)}</b></div>
             <div class="ed-prop"><span>ρ</span><b>{formatQuantity(material.rho, "kg/m³", locale, 0)}</b></div>
             <div class="ed-prop"><span>c<sub>p</sub></span><b>{formatQuantity(material.cp, "J/(kg·K)", locale, 0)}</b></div>
@@ -718,7 +1013,7 @@ function domain(axis: "width" | "height", v: number) {
             <button type="button" aria-pressed={selected.role.kind === "none"} data-testid="role-none" onclick={() => setRole("none")}>{t("inspector.roleNone")}</button>
             <button type="button" aria-pressed={selected.role.kind === "heater"} data-testid="role-heater" onclick={() => setRole("heater")}>{t("inspector.roleHeater")}</button>
             <button type="button" aria-pressed={selected.role.kind === "fixed"} data-testid="role-fixed" onclick={() => setRole("fixed")}>{t("inspector.roleFixed")}</button>
-            <button type="button" aria-pressed={selected.role.kind === "fan"} data-testid="role-fan" onclick={() => setRole("fan")}>{t("inspector.roleFan")}</button>
+            <button type="button" aria-pressed={selected.role.kind === "fan"} data-testid="role-fan" disabled={!!selected.container} onclick={() => setRole("fan")}>{t("inspector.roleFan")}</button>
           </div>
           {#if selected.role.kind === "heater"}
             <div class="field-row">
@@ -762,15 +1057,31 @@ function domain(axis: "width" | "height", v: number) {
                 {/if}
               <p class="help">{t(th.mode === "onOff" ? "thermostat.onOffHint" : "thermostat.piHint")}</p>
             {/if}
+            <SourceProfile {t} {locale} role={selected.role} {units} onRole={setRoleObject} />
           {:else if selected.role.kind === "fixed"}
             <div class="field-row">
               <span class="label">{t("inspector.temperature")}</span>
               <UnitInput value={selected.role.temperature} kind="temperature" unit={units.temperature} {locale} label={t("inspector.temperature")} testid="fixed-temp" onCommit={(v) => roleValue(v)} />
             </div>
+            <SourceProfile {t} {locale} role={selected.role} {units} onRole={setRoleObject} />
           {:else if selected.role.kind === "fan"}
             <div class="field-row">
               <span class="label">{t("inspector.fanSpeed")}</span>
               <UnitInput value={selected.role.speed} kind="velocity" {locale} digits={2} label={t("inspector.fanSpeed")} testid="fan-speed" onCommit={(v) => roleValue(v)} />
+            </div>
+            <div class="field-row">
+              <span class="label">{t("fan.outlet")}</span>
+              <Select value={outletValue} options={outletOptions} label={t("fan.outlet")} testid="fan-outlet" onchange={setOutletChoice} />
+            </div>
+            {#if outletValue === "angle"}
+              <div class="field-row">
+                <span class="label" title={t("fan.angleLong")}>{t("fan.angle")}</span>
+                <UnitInput value={outletFieldAngle} kind="angle" {locale} digits={1} label={t("fan.angle")} testid="fan-outlet-angle" onCommit={setOutletFieldAngle} />
+              </div>
+            {/if}
+            <div class="ed-outlet">
+              <button class="btn btn--sm" class:is-active={outletPicking} type="button" aria-pressed={outletPicking} data-testid="fan-outlet-pick" title={t("fan.pickLong")} onclick={() => onOutletPick(!outletPicking)}>{t("fan.pick")}</button>
+              <button class="btn btn--sm" type="button" data-testid="fan-reverse" onclick={reverseFan}>{t("fan.reverse")}</button>
             </div>
             <p class="help">{doc.flow ? t("inspector.fanHint") : t("inspector.fanNoFlow")}</p>
           {/if}
@@ -788,6 +1099,150 @@ function domain(axis: "width" | "height", v: number) {
           </div>
         </div>
       </div>
+      {#if selected.role.kind !== "fan"}
+        {@const c = selected.container}
+        <div class="section" data-testid="container-section">
+          <button class="section-head" type="button" aria-expanded="true">
+            <Icon name="chevDown" extra="chev" />{t("container.section")}
+          </button>
+          <div class="section-body">
+            <div class="segmented" role="group" aria-label={t("container.section")}>
+              <button type="button" aria-pressed={!c} data-testid="container-off" onclick={() => toggleContainer(false)}>{t("container.solid")}</button>
+              <button type="button" aria-pressed={!!c} data-testid="container-on" onclick={() => toggleContainer(true)}>{t("container.on")}</button>
+            </div>
+            {#if c}
+              <div class="field-row">
+                <span class="label">{t("container.wall")}</span>
+                <UnitInput value={typeof c.wallThickness === "number" ? c.wallThickness : Math.min(c.wallThickness.left, c.wallThickness.right, c.wallThickness.bottom, c.wallThickness.top)} kind="length" {locale} min={1e-5} label={t("container.wall")} testid="container-wall" onCommit={(v) => setContainer({ wallThickness: v })} />
+              </div>
+              {#if typeof c.wallThickness !== "number"}
+                <p class="help">{t("container.wallSides")}</p>
+              {/if}
+              {#if selected.geometry.kind === "rect"}
+                <div class="field-row">
+                  <span class="label">{t("container.top")}</span>
+                  <div class="segmented" role="group" aria-label={t("container.top")}>
+                    <button type="button" aria-pressed={!c.open} data-testid="container-closed" onclick={() => c.open && setContainer({ open: false })}>{t("container.closed")}</button>
+                    <button type="button" aria-pressed={!!c.open} data-testid="container-open" onclick={() => !c.open && setContainer({ open: true })}>{t("container.open")}</button>
+                  </div>
+                </div>
+              {/if}
+              <div class="field-row">
+                <span class="label">{t("container.fill")}</span>
+                <Select value={c.fill?.material ?? ""} options={fillOptions} label={t("container.fill")} testid="container-fill" onchange={setFillMaterial} />
+              </div>
+              {#if c.fill}
+                {@const f = c.fill}
+                <div class="field-row">
+                  <span class="label">{t("container.level")}</span>
+                  <NumberInput value={fillLevel(c) * 100} unit="%" {locale} digits={0} min={0} max={100} label={t("container.level")} testid="container-level" onCommit={(v) => setContainer({ fill: { ...f, level: Math.min(1, Math.max(0, v / 100)) } })} />
+                </div>
+                <div class="field-row">
+                  <span class="label">{t("container.fillTemp")}</span>
+                  <UnitInput value={f.initialTemperature ?? selected.initialTemperature ?? doc.initialTemperature} kind="temperature" unit={units.temperature} {locale} label={t("container.fillTemp")} testid="container-fill-temp" onCommit={(v) => setContainer({ fill: { ...f, initialTemperature: v } })} />
+                </div>
+              {/if}
+              {#if !c.open && fillLevel(c) < 1}
+                <div class="field-row">
+                  <span class="label">{t("container.empty")}</span>
+                  <Select value={c.emptyMaterial ?? ""} options={emptyOptions} label={t("container.empty")} testid="container-empty" onchange={(v) => setContainer({ emptyMaterial: v === "" ? undefined : v })} />
+                </div>
+              {/if}
+              {#if containerRejected}
+                <p class="help help--error" role="alert" data-testid="container-rejected">{t("container.tooThick")}</p>
+              {/if}
+              <div class="ed-outlet">
+                <button class="btn btn--sm" type="button" data-testid="container-dissolve" title={t("container.dissolveLong")} onclick={dissolve}>{t("container.dissolve")}</button>
+              </div>
+              <p class="help">{t("container.hint")}</p>
+            {/if}
+          </div>
+        </div>
+      {/if}
+      {#if doc.sun || selected.heliostat || selected.photovoltaic}
+        {@const h = selected.heliostat}
+        {@const pv = selected.photovoltaic}
+        {@const sm = doc.materials[selected.material]}
+        <div class="section" data-testid="solar-section">
+          <button class="section-head" type="button" aria-expanded="true">
+            <Icon name="chevDown" extra="chev" />{t("solar.section")}
+          </button>
+          <div class="section-body">
+            <div class="field-row">
+              <span class="label" title={t("solar.heliostatLong")}>{t("solar.heliostat")}</span>
+              <div class="segmented" role="group" aria-label={t("solar.heliostat")}>
+                <button type="button" aria-pressed={!h} data-testid="heliostat-off" onclick={() => h && setSolar({ heliostat: null })}>{t("inspector.flowOff")}</button>
+                <button type="button" aria-pressed={!!h} data-testid="heliostat-on" onclick={() => !h && setSolar({ heliostat: { x: doc.domain.width / 2, y: 0.9 * doc.domain.height } })}>{t("solar.on")}</button>
+              </div>
+            </div>
+            {#if h}
+              <div class="field-row ed-solar-target">
+                <span class="label">{t("solar.target")}</span>
+                <UnitInput value={h.x} kind="length" {locale} prefix="x" label={`${t("solar.target")} x`} testid="heliostat-x" onCommit={(v) => setSolar({ heliostat: { x: v, y: h.y } })} />
+                <UnitInput value={h.y} kind="length" {locale} prefix="y" label={`${t("solar.target")} y`} testid="heliostat-y" onCommit={(v) => setSolar({ heliostat: { x: h.x, y: v } })} />
+              </div>
+              {#if !sm?.solarSpecular}
+                <p class="help" data-testid="heliostat-nomirror">{t("solar.noMirror")}</p>
+              {/if}
+            {/if}
+            <div class="field-row">
+              <span class="label" title={t("solar.pvLong")}>{t("solar.pv")}</span>
+              <div class="segmented" role="group" aria-label={t("solar.pv")}>
+                <button type="button" aria-pressed={!pv} data-testid="pv-off" onclick={() => pv && setSolar({ photovoltaic: null })}>{t("inspector.flowOff")}</button>
+                <button type="button" aria-pressed={!!pv} data-testid="pv-on" onclick={() => !pv && setSolar({ photovoltaic: { efficiency: 0.18 } })}>{t("solar.on")}</button>
+              </div>
+            </div>
+            {#if pv}
+              <div class="field-row">
+                <span class="label">{t("solar.efficiency")}</span>
+                <NumberInput value={pv.efficiency} {locale} min={0} max={1} label={t("solar.efficiency")} testid="pv-eta" onCommit={(v) => setSolar({ photovoltaic: { efficiency: v } })} />
+              </div>
+            {/if}
+            <p class="help">{t("solar.hint")}</p>
+          </div>
+        </div>
+      {/if}
+      <div class="section" data-testid="shape-tools">
+        <button class="section-head" type="button" aria-expanded="true">
+          <Icon name="chevDown" extra="chev" />{t("shape.tools")}
+        </button>
+        <div class="section-body">
+          {#if selectionCount > 1}
+            <p class="help" data-testid="combine-hint">{t("shape.combineHint", { n: selectionCount })}</p>
+            <div class="ed-shape-actions">
+              <button class="btn btn--sm" type="button" data-testid="shape-union" onclick={() => onShapeAction("union")}><Icon name="union" />{t("shape.union")}</button>
+              <button class="btn btn--sm" type="button" data-testid="shape-subtract" onclick={() => onShapeAction("subtract")}><Icon name="subtract" />{t("shape.subtract")}</button>
+              <button class="btn btn--sm" type="button" data-testid="shape-intersect" onclick={() => onShapeAction("intersect")}><Icon name="intersect" />{t("shape.intersect")}</button>
+            </div>
+          {/if}
+          {#if g.kind === "path"}
+            <div class="ed-prop"><span>{t("shape.nodeCount")}</span><b data-testid="path-nodes">{formatInteger(g.contours.reduce((a, c) => a + c.length, 0), locale)}</b></div>
+            <div class="ed-prop"><span>{t("shape.contourCount")}</span><b>{formatInteger(g.contours.length, locale)}</b></div>
+          {/if}
+          <div class="ed-prop"><span>{t("shape.area")}</span><b data-testid="shape-area">{formatQuantity(shapeArea(selected) * 1e6, "mm²", locale, 0)}</b></div>
+          <div class="ed-shape-actions">
+            {#if g.kind === "polygon" || g.kind === "path"}
+              <button class="btn btn--sm" type="button" aria-pressed={nodeMode} data-testid="edit-nodes" onclick={() => onShapeAction("editNodes")}><Icon name="nodes" />{nodeMode ? t("shape.editNodesDone") : t("shape.editNodes")}</button>
+              <button class="btn btn--sm" type="button" data-testid="auto-smooth" onclick={() => onShapeAction("autoSmooth")}>{t("shape.autoSmooth")}</button>
+            {/if}
+            {#if g.kind !== "path"}
+              <button class="btn btn--sm" type="button" data-testid="to-path" onclick={() => onShapeAction("toPath")}><Icon name="spline" />{t("shape.toPath")}</button>
+            {/if}
+            {#if g.kind === "path" && g.contours.length > 1}
+              <button class="btn btn--sm" type="button" data-testid="shape-split" onclick={() => onShapeAction("split")}><Icon name="split" />{t("shape.split")}</button>
+            {/if}
+            <button class="btn btn--sm" type="button" data-testid="add-label" onclick={() => onCommand({ type: "addAnnotation", annotation: labelAnnotation(doc, selected.id, Math.min(doc.domain.width, doc.domain.height) / 25) })}><Icon name="text" />{t("annot.addLabel")}</button>
+          </div>
+          {#if g.kind === "ellipse"}<p class="help">{t("shape.toPathEllipseHint")}</p>{/if}
+          {#if nodeMode}
+            <p class="help">{t("shape.nodesHint")}</p>
+            <div class="ed-shape-actions">
+              <button class="btn btn--sm" type="button" disabled={!nodeSelection.node} data-testid="delete-node" onclick={() => onShapeAction("deleteNode")}>{t("shape.deleteNode")}</button>
+              <button class="btn btn--sm" type="button" disabled={!nodeSelection.segment} data-testid="toggle-segment" onclick={() => onShapeAction("toggleSegment")}>{t("shape.toggleSegment")}</button>
+            </div>
+          {/if}
+        </div>
+      </div>
     {:else}
       <div class="ed-empty">
         <Icon name="select" />
@@ -796,7 +1251,7 @@ function domain(axis: "width" | "height", v: number) {
       </div>
     {/if}
   </div>
-  {#if tab === "object" && (selected || selectedSensor)}
+  {#if tab === "object" && (selected || selectedSensor || selectedAnnotation)}
     <div class="ed-insp-foot">
       <span class="help">{t("inspector.editHint")}</span>
       <button class="btn btn--danger btn--sm" type="button" data-testid="delete-shape" onclick={onDelete}>
@@ -807,6 +1262,11 @@ function domain(axis: "width" | "height", v: number) {
 </aside>
 
 <style>
+  .ed-shape-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+  }
   .ed-insp-body {
     display: flex;
     flex-direction: column;

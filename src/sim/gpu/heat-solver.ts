@@ -28,6 +28,7 @@ import {
   type TimeScheme,
 } from "../solver";
 import shaderCode from "./heat.wgsl?raw";
+import type { StateRegion } from "./history";
 import implicitCode from "./implicit.wgsl?raw";
 import { GpuMultigrid, type MgStats } from "./multigrid";
 import { GpuReducer, type ReduceJob } from "./reduce";
@@ -39,7 +40,7 @@ const UNIFORM_STRIDE = 256;
 export const MAX_STAGES = 1000;
 /** Anzahl Staging-Buffer im Readback-Ring. */
 const RING = 3;
-/** Diagnosepuffer: 0 E, 1 West, 2 Ost, 3 Süd, 4 Nord, 5 feste Zellen, 6 Strahlung (Task_16). */
+/** Diagnosepuffer: 0 E, 1 West, 2 Ost, 3 Süd, 4 Nord, 5 feste Zellen, 6 Strahlung (Task_16), 7 Tiefe (Task_36). */
 const DIAG_FLOATS = 8;
 /** Staging je Diagnose: Diagnosepuffer, danach die Löserstatistik des Mehrgitters (ab Float 8). */
 const STAGING_FLOATS = 20;
@@ -56,6 +57,22 @@ type ImpPipe = "build_fine" | "rhs" | "apply_delta" | "accumulate";
  * Compute-Pass; Energiebilanz über Flussakkumulatoren, paarweise Reduktion und einen Ring aus
  * Staging-Buffern (kein Readback pro Teilschritt).
  */
+/** CPU-seitiger Löserzustand für den Verlauf (Task_26) */
+export interface GpuHeatCpuState {
+  time: number;
+  steps: number;
+  requested: { dt: number; scheme: TimeScheme } | null;
+}
+
+/** Bilanzstand am Sicherungspunkt (Task_26): Akkumulatoren sind dort per Diagnose geleert */
+export interface GpuBalanceState {
+  e0: number | null;
+  sup: SuppliedEnergy;
+  latest: { seq: number; stored: number; time: number; steps: number };
+  extT0: number;
+  stats: MgStats;
+}
+
 export class GpuHeatSolver implements HeatSolver, FieldSource {
   readonly backend = "gpu" as const;
   readonly tRef: number;
@@ -125,6 +142,13 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   };
   private seq = 0;
   private sup: SuppliedEnergy = emptySupplied();
+  /** Wärmetropfer (Task_35): Leistung ab Fensterzeit t, W/m (stückweise konstant) */
+  private brushSeg: { t: number; P: number }[] = [];
+  /** Partikel (Task_39): Wärmeaustausch und Stoßwärme als Leistungsabschnitte wie der Tropfer */
+  private partSeg: { t: number; P: number }[] = [];
+  private mechSeg: { t: number; P: number }[] = [];
+  /** Einträge des Tiefenverlusts stehen im Puffer (Task_36) */
+  private depthWritten = false;
   private destroyed = false;
   /** Strahlungsquellen aktiv (Task_16): Stufen lesen die Zelleinträge hinter den Randflächen in `bnd` */
   private radOn = false;
@@ -290,8 +314,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     const m0 = buf("rkl-m0", n * 4);
     const lo = buf("theta-lo", n * 4);
     const cell = buf("cell-coef", n * 16);
-    // Randflächen, danach je Zelle die Strahlungsquelle (Task_16)
-    const bnd = buf("boundary", (nb + n) * 16);
+    // Randflächen, danach je Zelle die Strahlungsquelle (Task_16) und der Tiefenverlust (Task_36)
+    const bnd = buf("boundary", (nb + 2 * n) * 16);
     const diag = buf("diag", DIAG_FLOATS * 4);
     const adv = buf("heat-adv", n * 4);
     const staticGroup = device.createBindGroup({
@@ -348,6 +372,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
         red.createJob({ kind: "vec4w", src: bnd, offset: 2 * ny + nx, length: nx }, diag, 4),
         red.createJob({ kind: "fixedOnly", src: m0, cell, length: n }, diag, 5),
         red.createJob({ kind: "vec4w", src: bnd, offset: nb, length: n }, diag, 6),
+        red.createJob({ kind: "vec4w", src: bnd, offset: nb + n, length: n }, diag, 7),
       ],
     };
     this.res = {
@@ -541,9 +566,33 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
     const q = this.device.queue;
     q.writeBuffer(this.res.cell, 0, cell);
     q.writeBuffer(this.res.bnd, 0, this.boundaryData());
+    this.uploadDepth();
     const enc = this.device.createCommandEncoder({ label: "heat-clear" });
     enc.clearBuffer(this.res.m0); // Akkumulator der festen Zellen
     q.submit([enc.finish()]);
+  }
+
+  /**
+   * Einträge des Tiefenverlusts (Task_36): (A, T_∞ − T_ref, 0, 0) je Zelle, gleich für alle Zellen (feste
+   * Zellen lesen sie nie); ohne Tiefenverlust Nullen, geschrieben nur, wenn vorher etwas stand.
+   */
+  private uploadDepth(): void {
+    const d = this.c.depth;
+    const n = this.c.cap.length;
+    const on = !!d;
+    if (!on && !this.depthWritten) return;
+    const data = new Float32Array(4 * n);
+    if (d) {
+      const tb = d.Tb - this.tRef;
+      for (let p = 0; p < n; p++) {
+        data[4 * p] = d.A;
+        data[4 * p + 1] = tb;
+      }
+    }
+    this.device.queue.writeBuffer(this.res.bnd, (2 * (this.c.grid.nx + this.c.grid.ny) + n) * 16, data);
+    this.depthWritten = on;
+    if (this._plan && this._plan.scheme !== "implicit") this.writeStageUniforms(this._plan);
+    this.coupledWritten = "";
   }
 
   private uploadTheta(theta: Float32Array): void {
@@ -560,10 +609,19 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
 
   /** Zeit, Schritte und Bilanz zurücksetzen; Bezugsenergie per GPU-Reduktion (gleiche Rundung wie später). */
   private resetBalance(): void {
+    // Wärmetropfer (Task_35): laufende Leistung gilt ab t = 0 des neuen Fensters weiter
+    const keep = (seg: { t: number; P: number }[]) => {
+      const P = seg[seg.length - 1]?.P ?? 0;
+      return P !== 0 ? [{ t: 0, P }] : [];
+    };
+    this.brushSeg = keep(this.brushSeg);
+    this.partSeg = keep(this.partSeg);
+    this.mechSeg = keep(this.mechSeg);
     this._time = 0;
     this._steps = 0;
     this.epoch++;
     this.sup = emptySupplied();
+    if (this.c.depth) this.sup.depth = 0;
     this.e0 = null;
     this.latest = { seq: -1, stored: 0, time: 0, steps: 0 };
     this.stats = { worstEta: 0, failed: 0, maxDelta: 0, iterations: 0, solves: 0 };
@@ -827,6 +885,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
       const o = (j - 1) * UNIFORM_STRIDE;
       const mode = (j === 1 ? 1 : 0) | (j === s ? 2 : 0);
       new Uint32Array(data, o, 4).set([this.c.grid.nx, this.c.grid.ny, mode, this.radOn ? 1 : 0]);
+      // Bit-Layout: Feld `depth` (u32) an Float-Stelle 6 nach μ, ν, μ̃τ, γ̃τ, βτ, one
       new Float32Array(data, o + 16, 8).set([
         j >= 2 ? (k.mu[j] as number) : 0,
         j >= 3 ? (k.nu[j] as number) : 0, // d_0 = 0
@@ -837,6 +896,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
         0,
         0,
       ]);
+      new Uint32Array(data, o + 40, 1).set([this.c.depth ? 1 : 0]);
     }
     this.device.queue.writeBuffer(this.uniform, 0, data);
   }
@@ -924,7 +984,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
   }
 
   private writeCoupledUniforms(): void {
-    const key = `${this.c.grid.nx}x${this.c.grid.ny}:${this.radOn}`;
+    const key = `${this.c.grid.nx}x${this.c.grid.ny}:${this.radOn}:${!!this.c.depth}`;
     if (key === this.coupledWritten) return;
     const rad = this.radOn ? 1 : 0;
     this.coupledWritten = key;
@@ -935,6 +995,9 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
     new Float32Array(data, 16, 8).set([0, 0, 1, 0, 0.5, 1, 0, 0]);
     new Uint32Array(data, UNIFORM_STRIDE, 4).set([this.c.grid.nx, this.c.grid.ny, 2 | MODE_ADV, rad]);
     new Float32Array(data, UNIFORM_STRIDE + 16, 8).set([0.5, 0, 0.5, 0, 0.5, 1, 0, 0]);
+    const depth = this.c.depth ? 1 : 0;
+    new Uint32Array(data, 40, 1).set([depth]);
+    new Uint32Array(data, UNIFORM_STRIDE + 40, 1).set([depth]);
     this.device.queue.writeBuffer(this.coupledUniform, 0, data);
   }
 
@@ -1054,7 +1117,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
     pass.setPipeline(this.clearPipeline);
     pass.setBindGroup(0, r.staticGroup);
     pass.setBindGroup(1, r.stateGroups[this.cur]?.[1]?.[0] as GPUBindGroup);
-    pass.dispatchWorkgroups(Math.ceil((r.nx * r.ny + 2 * (r.nx + r.ny)) / 256));
+    pass.dispatchWorkgroups(Math.ceil((2 * r.nx * r.ny + 2 * (r.nx + r.ny)) / 256));
     pass.end();
     enc.copyBufferToBuffer(r.diag, 0, slot.buf, 0, DIAG_FLOATS * 4);
     if (this.extClock)
@@ -1101,6 +1164,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
       sup.north += d[4] as number;
       sup.fixed += d[5] as number;
       sup.radiation = (sup.radiation ?? 0) + (d[6] as number);
+      if (this.c.depth) sup.depth = (sup.depth ?? 0) + (d[7] as number);
     }
     if (this.mg && d.length >= STAGING_FLOATS) {
       const m = GpuMultigrid.parseStats(d, DIAG_FLOATS);
@@ -1112,6 +1176,68 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
       s.solves += m.solves;
     }
     if (seq > this.latest.seq) this.latest = { seq, stored, time, steps };
+  }
+
+  /** Verlauf (Task_26): Zustandspuffer – aktuelles θ und Kompensationsterm `lo` */
+  stateRegions(): StateRegion[] {
+    const b = this.res.nx * this.res.ny * 4;
+    return [
+      { buffer: this.res.T[this.cur], offset: 0, size: b },
+      { buffer: this.res.lo, offset: 0, size: b },
+    ];
+  }
+
+  /** Größe des GPU-Zustands in Byte (8 B je Zelle) */
+  stateBytes(): number {
+    return this.res.nx * this.res.ny * 8;
+  }
+
+  captureCpuState(): GpuHeatCpuState {
+    return {
+      time: this._time,
+      steps: this._steps,
+      requested: this.requested ? { ...this.requested } : null,
+    };
+  }
+
+  /**
+   * Bilanz am Sicherungspunkt: plant eine Diagnose (leert die Akkumulatoren im selben Auftrag) und liefert
+   * den Bilanzstand, sobald ihre Rücklesung eingerechnet ist. Muss direkt nach dem Sichern gerufen werden.
+   */
+  captureBalance(): Promise<GpuBalanceState> {
+    const p = this.requestDiagnostics(true) as Promise<void>;
+    return p.then(() => ({
+      e0: this.e0,
+      sup: { ...this.sup },
+      latest: { ...this.latest },
+      extT0: this.extT0,
+      stats: { ...this.stats },
+    }));
+  }
+
+  /**
+   * Zustand einsetzen (nach `encodeRestore` der Puffer): Zeit, Schritte, Zeitschrittplan, Bilanzstand;
+   * laufende Rücklesungen werden verworfen (`epoch`), die Akkumulatoren genullt.
+   */
+  restoreState(cpu: GpuHeatCpuState, bal: GpuBalanceState): void {
+    this._time = cpu.time;
+    this._steps = cpu.steps;
+    if (cpu.requested) this.setTimeStep(cpu.requested.dt, cpu.requested.scheme);
+    this.epoch++;
+    this.e0 = bal.e0;
+    this.sup = { ...bal.sup };
+    this.latest = { ...bal.latest };
+    this.extT0 = bal.extT0;
+    this.stats = { ...bal.stats };
+    const r = this.res;
+    const enc = this.device.createCommandEncoder({ label: "heat-clear-acc" });
+    const pass = enc.beginComputePass({ label: "heat-clear-acc" });
+    pass.setPipeline(this.clearPipeline);
+    pass.setBindGroup(0, r.staticGroup);
+    pass.setBindGroup(1, r.stateGroups[this.cur]?.[1]?.[0] as GPUBindGroup);
+    pass.dispatchWorkgroups(Math.ceil((2 * r.nx * r.ny + 2 * (r.nx + r.ny)) / 256));
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
   }
 
   async readTemperature(): Promise<Float64Array> {
@@ -1148,9 +1274,68 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
     return this.report(this.latest.stored, this.latest.time, this.latest.steps);
   }
 
+  /** Leistung des Wärmetropfers in den Zellquellen, W/m (Task_35): eigener Bilanzposten, 0 = keiner. */
+  setBrushPower(P: number): void {
+    this.pushSeg(this.brushSeg, P);
+  }
+
+  /** Leistungen der Partikel in den Zellquellen, W/m (Task_39): eigene Bilanzposten wie der Tropfer. */
+  setParticlePower(heat: number, mech: number): void {
+    this.pushSeg(this.partSeg, heat);
+    this.pushSeg(this.mechSeg, mech);
+  }
+
+  private pushSeg(seg: { t: number; P: number }[], P: number): void {
+    const last = seg[seg.length - 1];
+    if ((last?.P ?? 0) === P) return;
+    seg.push({ t: this._time, P });
+  }
+
+  private brushEnergy(time: number, s = this.brushSeg): number {
+    let e = 0;
+    for (let i = 0; i < s.length; i++) {
+      const a = s[i] as { t: number; P: number };
+      const end = Math.min(time, s[i + 1]?.t ?? Number.POSITIVE_INFINITY);
+      if (end > a.t) e += a.P * (end - a.t);
+    }
+    return e;
+  }
+
+  /** Feste Temperaturen einzelner Zellen neu setzen (Zeitprofil, Task_35), ohne Readback; Zellen aufsteigend. */
+  setFixedTemperatures(cells: ArrayLike<number>, values: ArrayLike<number>): void {
+    const q = this.device.queue;
+    const buf = this.res.T[this.cur] as GPUBuffer;
+    let k = 0;
+    while (k < cells.length) {
+      let e = k + 1;
+      while (e < cells.length && (cells[e] as number) === (cells[e - 1] as number) + 1) e++;
+      const run = new Float32Array(e - k);
+      for (let m = k; m < e; m++) {
+        const p = cells[m] as number;
+        this.c.fixedT[p] = values[m] as number;
+        run[m - k] = (values[m] as number) - this.tRef;
+      }
+      q.writeBuffer(buf, (cells[k] as number) * 4, run);
+      q.writeBuffer(this.res.lo, (cells[k] as number) * 4, new Float32Array(e - k));
+      k = e;
+    }
+  }
+
   private report(stored: number, time: number, steps: number): EnergyReport {
     const supplied = { ...this.sup };
     supplied.source = time * this.sourcePower;
+    if (this.brushSeg.length > 0) {
+      const b = this.brushEnergy(time);
+      supplied.brush = b;
+      supplied.radiation = (supplied.radiation ?? 0) - b;
+    }
+    if (this.partSeg.length > 0 || this.mechSeg.length > 0) {
+      const a = this.brushEnergy(time, this.partSeg);
+      const b = this.brushEnergy(time, this.mechSeg);
+      supplied.particles = a;
+      supplied.mechanical = b;
+      supplied.radiation = (supplied.radiation ?? 0) - a - b;
+    }
     supplied.total =
       supplied.west +
       supplied.east +
@@ -1158,7 +1343,11 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
       supplied.north +
       supplied.fixed +
       supplied.source +
-      (supplied.radiation ?? 0);
+      (supplied.radiation ?? 0) +
+      (supplied.brush ?? 0) +
+      (supplied.depth ?? 0) +
+      (supplied.particles ?? 0) +
+      (supplied.mechanical ?? 0);
     const storedChange = stored - (this.e0 ?? stored);
     return { time, steps, stored, storedChange, supplied, imbalance: storedChange - supplied.total };
   }

@@ -32,8 +32,29 @@ export function sensorQuantity(kind: SensorKind): "temperature" | "power" | "vel
   return "temperature";
 }
 
+/** Materialien ohne Darstellungsfelder (Farbe/Textur, Task_25) und Partikel-Stoßzahl (Task_38) vergleichen. */
+function sameMaterials(a: SceneDocument["materials"], b: SceneDocument["materials"]): boolean {
+  if (a === b) return true;
+  const strip = (m: SceneDocument["materials"]) =>
+    JSON.stringify(
+      Object.entries(m).map(([k, { color: _c, texture: _t, restitution: _e, ...rest }]) => [k, rest]),
+    );
+  return strip(a) === strip(b);
+}
+
 /** Felder, die nur Anzeige bzw. Messung betreffen und die Rechnung nicht verändern. */
-const DISPLAY_ONLY = new Set(["name", "sensors", "depth"]);
+// Partikel (Task_38) wirken nicht auf Temperatur und Strömung zurück (Einweg-Kopplung)
+const DISPLAY_ONLY = new Set([
+  "name",
+  "sensors",
+  "depth",
+  "annotations",
+  "particles",
+  "particleFeeders",
+  "particleCollisions",
+]);
+
+const PARTICLE_KEYS = new Set(["particles", "particleFeeders", "particleCollisions"]);
 
 /**
  * true, wenn sich zwei Dokumente nur in Name, Tiefe oder Sensoren unterscheiden – der Löser muss dann
@@ -42,8 +63,14 @@ const DISPLAY_ONLY = new Set(["name", "sensors", "depth"]);
 export function physicsUnchanged(a: SceneDocument, b: SceneDocument): boolean {
   if (a === b) return true;
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  // Task_39: mit Rückwirkung gehören Partikel zur Rechnung
+  const coupled = a.particleCoupling === true || b.particleCoupling === true;
   for (const k of keys) {
-    if (DISPLAY_ONLY.has(k)) continue;
+    if (DISPLAY_ONLY.has(k) && !(coupled && PARTICLE_KEYS.has(k))) continue;
+    if (k === "materials") {
+      if (!sameMaterials(a.materials, b.materials)) return false;
+      continue;
+    }
     const va = (a as unknown as Record<string, unknown>)[k];
     const vb = (b as unknown as Record<string, unknown>)[k];
     if (va !== vb && JSON.stringify(va) !== JSON.stringify(vb)) return false;

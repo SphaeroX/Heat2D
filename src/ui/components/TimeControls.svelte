@@ -1,11 +1,28 @@
 <script lang="ts">
 // Zeitsteuerung (`.time`): Reset auf t = 0, Einzelschritt, Start/Pause, simulierte Zeit mit Zustand,
 // Zeitraffer-Auswahl (Ziel-Echtzeitfaktor) und – in Strömungsszenen – die Zeit-Betriebsart (Task_15).
+
+import type { ColormapName } from "../../render/colormap";
+import type { HistoryThumb } from "../../sim/history/journal";
+import type { HistoryInfo } from "../../sim/history/ring";
 import { formatInteger, formatSimTime } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
 import { SPEED_OPTIONS, type SpeedSetting, type TimeMode } from "../time-control";
+import HistoryBar from "./HistoryBar.svelte";
 import Icon from "./Icon.svelte";
 import Select from "./Select.svelte";
+
+/** Verlauf (Task_26); ohne Angabe keine Zeitleiste */
+export interface HistoryControl {
+  info: HistoryInfo;
+  /** auf eine Position spulen (Task_43: Bild im Journal, 0 = Schlüssel) */
+  onSeek: (entry: number, frame: number) => void;
+  onStep: (direction: -1 | 1) => void;
+  /** Vorschaubild eines Eintrags (Task_43) */
+  onThumb?: (entry: number) => Promise<HistoryThumb | null>;
+  /** Farbskala der Ansicht für das Vorschaubild */
+  colormap?: ColormapName;
+}
 
 /** Zeitraffer und Betriebsart; ohne Angabe nur die Grundsteuerung */
 export interface Timing {
@@ -28,6 +45,7 @@ let {
   onReset,
   onStep,
   timing = undefined,
+  history = undefined,
 }: {
   t: Translate;
   locale: Locale;
@@ -39,6 +57,7 @@ let {
   onReset: () => void;
   onStep: () => void;
   timing?: Timing | undefined;
+  history?: HistoryControl | undefined;
 } = $props();
 
 const frozen = $derived(!!timing?.flowScene && timing.timeMode === "conduction");
@@ -90,6 +109,18 @@ const modeOptions = $derived([
   >
     <Icon name={running ? "pause" : "play"} />
   </button>
+  {#if history}
+    <HistoryBar
+      {t}
+      {locale}
+      info={history.info}
+      {running}
+      onSeek={history.onSeek}
+      onStep={history.onStep}
+      onThumb={history.onThumb}
+      colormap={history.colormap}
+    />
+  {/if}
   <div class="time-readout" title={frozen ? t("time.frozenHint") : undefined}>
     <span class="t" data-testid="sim-time">{formatSimTime(simTime, locale)}</span>
     <span class="sub" data-testid="time-sub">{sub}</span>
@@ -114,6 +145,17 @@ const modeOptions = $derived([
           onchange={(v) => timing?.onTimeMode(v as TimeMode)}
         />
       </span>
+      {#if frozen}
+        <span
+          class="badge badge--warn conv-flag"
+          role="img"
+          data-testid="convection-flag"
+          aria-label={t("time.convectionOff")}
+          title={t("time.convectionOffText")}
+        >
+          <Icon name="warn" />
+        </span>
+      {/if}
     {/if}
   {/if}
 </div>

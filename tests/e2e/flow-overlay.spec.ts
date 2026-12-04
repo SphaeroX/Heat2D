@@ -48,5 +48,18 @@ test("Tracer und Stromlinien flüssig, Leitungs-Zeitraffer bedienbar", async ({ 
   console.log(
     `[flow-overlay e2e] Leitungs-Zeitraffer: ${(await page.getByTestId("time-sub").textContent())?.trim()}`,
   );
+  // Task_24: Konvektion fehlt – Warn-Toast mit Aktion, Warnsymbol neben der Betriebsart (dunkel und hell)
+  await expect(page.getByTestId("convection-toast")).toBeVisible();
+  await expect(page.getByTestId("convection-flag")).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/app-leitungs-zeitraffer.png` });
+  if (SHOTS) {
+    await page.getByTestId("theme-toggle").click();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500); // Übergänge der Farben abwarten
+    await page.screenshot({ path: `${SHOTS}/app-ohne-konvektion-hell.png` });
+    await page.getByTestId("theme-toggle").click();
+  }
+  await page.getByTestId("switch-transient").click();
+  await expect(page.getByTestId("convection-toast")).toHaveCount(0);
+  await expect(page.getByTestId("convection-flag")).toHaveCount(0);
 });

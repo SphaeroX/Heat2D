@@ -1,6 +1,8 @@
 // Feldexport (Task_20): Temperaturfeld als CSV (x, y, T je Zellmittelpunkt) oder als VTK-Bild (Legacy-ASCII,
 // STRUCTURED_POINTS, z. B. für ParaView). Werte wie im Löser (θ + T_ref), Koordinaten in m. Kein DOM.
 
+import { type TempUnit, toUnit } from "../core/units/units";
+
 export interface FieldData {
   nx: number;
   ny: number;
@@ -13,15 +15,14 @@ export interface FieldData {
 /** bis 10 signifikante Stellen, ohne Gleitkomma-Rest */
 const num = (v: number) => String(Number(v.toPrecision(10)));
 
-export function fieldCsv(f: FieldData, unit: "K" | "°C"): string {
+export function fieldCsv(f: FieldData, unit: TempUnit): string {
   const dx = f.domain.width / f.nx;
   const dy = f.domain.height / f.ny;
-  const off = unit === "°C" ? 273.15 : 0;
   const lines = [`x (m),y (m),T (${unit})`];
   for (let j = 0; j < f.ny; j++) {
     const y = num((j + 0.5) * dy);
     for (let i = 0; i < f.nx; i++) {
-      const T = (f.theta[j * f.nx + i] as number) + f.tRef - off;
+      const T = toUnit((f.theta[j * f.nx + i] as number) + f.tRef, "temperature", unit);
       lines.push(`${num((i + 0.5) * dx)},${y},${num(T)}`);
     }
   }

@@ -4,6 +4,18 @@ export const ICONS = {
   rect: '<rect x="2.5" y="4" width="11" height="8" rx=".5"/>',
   ellipse: '<ellipse cx="8" cy="8" rx="5.5" ry="4"/>',
   polygon: '<path d="M3 11.5 4.5 4 10 2.5 13.5 8 9 13z"/>',
+  spline:
+    '<path d="M2.5 12.5C4 5 7 3 13.5 3.5"/><path d="M2.5 12.5h4M10 3.5h3.5" stroke-width="1"/><rect x="1.5" y="11.5" width="2" height="2" fill="currentColor"/><rect x="12.5" y="2.5" width="2" height="2" fill="currentColor"/>',
+  freehand: '<path d="M2.5 11c1.5-4 3-6 4.5-4.5S6 12 8.5 11.5 11 5 13.5 4"/>',
+  nodes:
+    '<path d="M3.5 12.5 6 4l7 3.5"/><rect x="2.5" y="11.5" width="2" height="2"/><rect x="5" y="3" width="2" height="2" fill="currentColor"/><rect x="12" y="6.5" width="2" height="2"/>',
+  union:
+    '<rect x="2" y="2" width="8" height="8" rx=".5"/><rect x="6" y="6" width="8" height="8" rx=".5"/><path d="M6 6h4v4H6z" fill="currentColor" stroke="none"/>',
+  subtract:
+    '<rect x="2" y="2" width="8" height="8" rx=".5"/><rect x="6" y="6" width="8" height="8" rx=".5" stroke-dasharray="1.6 1.4"/>',
+  intersect:
+    '<rect x="2" y="2" width="8" height="8" rx=".5" stroke-dasharray="1.6 1.4"/><rect x="6" y="6" width="8" height="8" rx=".5" stroke-dasharray="1.6 1.4"/><path d="M6 6h4v4H6z" fill="currentColor" stroke="none"/>',
+  split: '<rect x="2" y="4" width="5" height="8" rx=".5"/><rect x="9" y="4" width="5" height="8" rx=".5"/>',
   thermo: '<path d="M6.5 9.3V3.5a1.5 1.5 0 0 1 3 0v5.8a2.8 2.8 0 1 1-3 0z"/><path d="M8 7v4"/>',
   flux: '<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5 8h6M9 6l2 2-2 2"/>',
   anemo: '<path d="M2 6h7.5a2 2 0 1 0-2-2M2 10h9.5a2 2 0 1 1-2 2"/>',
@@ -12,9 +24,14 @@ export const ICONS = {
   play: '<path d="M5 3.3v9.4L12.6 8z" fill="currentColor"/>',
   pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/>',
   step: '<path d="M4 3.5v9L10 8z" fill="currentColor"/><path d="M12 3.5v9" stroke-width="1.8"/>',
+  stepBack: '<path d="M12 3.5v9L6 8z" fill="currentColor"/><path d="M4 3.5v9" stroke-width="1.8"/>',
+  unlock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"/>',
+  rotate: '<path d="M12.5 8a4.5 4.5 0 1 1-1.3-3.2"/><path d="M11.6 2.2v2.8H8.8"/>',
+  flip: '<path d="M8 2v12" stroke-dasharray="1.4 1.4"/><path d="M6 4.5 2.5 12H6zM10 4.5l3.5 7.5H10z"/>',
   reset: '<path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3.2 2.3v2.6h2.6"/>',
   steady: '<path d="M2 13c3.2 0 4-7 8-7h4"/><path d="M2 3.5h12" stroke-dasharray="1.4 2"/>',
   chevDown: '<path d="M4.5 6.2 8 9.8l3.5-3.6"/>',
+  chevLeft: '<path d="M9.8 4.5 6.2 8l3.6 3.5"/>',
   chevRight: '<path d="M6.2 4.5 9.8 8l-3.6 3.5"/>',
   chevUp: '<path d="M4.5 9.8 8 6.2l3.5 3.6"/>',
   close: '<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>',
@@ -58,6 +75,14 @@ export const ICONS = {
   sliders:
     '<path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.4" fill="currentColor"/><circle cx="10.5" cy="8" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>',
   area: '<rect x="2.5" y="3.5" width="11" height="9" rx=".5" stroke-dasharray="2 1.6"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
+  text: '<path d="M3 3.5h10M8 3.5v9M6 12.5h4"/>',
+  image:
+    '<rect x="2.5" y="3" width="11" height="10" rx=".5"/><circle cx="6" cy="6.5" r="1.2"/><path d="m2.5 11.5 3.5-3 2.5 2 2-1.5 3 2.5"/>',
+  particle:
+    '<circle cx="5" cy="5.5" r="2"/><circle cx="11" cy="7" r="1.5"/><circle cx="7" cy="11.5" r="2.2"/>',
+  feeder: '<path d="M3 3h10"/><path d="M5.5 5.5v6M10.5 5.5v6M4 10l1.5 1.8L7 10M9 10l1.5 1.8L12 10"/>',
+  cloud: '<path d="M4 12.5h8.5a2.5 2.5 0 0 0 .3-5A3.8 3.8 0 0 0 5.6 6.4 3 3 0 0 0 4 12.5Z"/>',
+  tree: '<circle cx="8" cy="6.5" r="4"/><path d="M8 10.5v3.5M6.5 14h3"/>',
 } as const satisfies Record<string, string>;
 
 export type IconName = keyof typeof ICONS;

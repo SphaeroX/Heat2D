@@ -15,6 +15,7 @@ async function renderToPixels(
   h: number,
   range: [number, number],
   colormap?: ColormapName,
+  energy?: { rhoCp: number[]; shift: number },
 ) {
   const tex = device.createTexture({
     size: [w, h],
@@ -25,6 +26,7 @@ async function renderToPixels(
   r.setField(field);
   r.setRange(...range);
   if (colormap) r.setColormap(colormap);
+  if (energy) r.setEnergy(energy);
   const bytesPerRow = 256;
   const buf = device.createBuffer({
     size: bytesPerRow * h,
@@ -80,4 +82,19 @@ describe("FieldRenderer: Farbskala wechseln (Task_10)", () => {
       f.destroy();
     });
   }
+});
+
+describe("FieldRenderer: Wärmeenergie (Task_33)", () => {
+  it("Farbe aus (θ − shift)·ρc_p je Zelle (ρc_p ΔT als Orakel)", async () => {
+    const lut = buildLut(COLORMAPS.inferno, 256);
+    const at = (k: number) => [...lut.slice(k * 4, k * 4 + 4)];
+    // θ = T − T_Löser; shift = 2 → ΔT = 0, 10, 10, −2; ρc_p 1e6, 1e6, 2e6, 1e6 → e = 0, 1e7, 2e7, −2e6
+    const f = staticField(device, 4, 1, Float32Array.from([2, 12, 12, 0]));
+    const px = await renderToPixels(f, 4, 1, [0, 2e7], "inferno", { rhoCp: [1e6, 1e6, 2e6, 1e6], shift: 2 });
+    expect(px(0, 0)).toEqual(at(0));
+    expect(px(1, 0)).toEqual(at(128));
+    expect(px(2, 0)).toEqual(at(255));
+    expect(px(3, 0)).toEqual(at(0));
+    f.destroy();
+  });
 });

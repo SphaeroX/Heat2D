@@ -1,30 +1,42 @@
 import { physicsUnchanged, sceneSensors } from "../core/scene/sensors";
+import { shadesAt } from "../core/scene/shades";
 import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
 import { FlowOverlay } from "../render/flow-overlay";
 import { FieldOverlay, type OverlayTicket } from "../render/overlay";
 import { summarizeBalance } from "../sim/balance";
+import type { HistoryOp, HistoryResult } from "../sim/cpu/protocol";
+import type { HeatBrush, ThermostatBankState } from "../sim/dynamics";
 import {
+  brushSources,
+  heaterModulation,
   limitedStep,
   needsRadiationModel,
   radiationModelDoc,
   SUN_RECOMPUTE,
+  shadeStateKey,
   splitToLimit,
   sunFrameLimit,
   sunNow,
   ThermostatBank,
   timeLimitTolerance,
 } from "../sim/dynamics";
+import { type FixedScheduleMap, fixedScheduleMap, fixedScheduleValues } from "../sim/fixed-schedule";
 import { FlowSceneError, flowProblemFromScene, sceneFans, sceneFluid } from "../sim/flow-scene";
 import { type ConvectionGpuParams, fanNodes, GpuConvection } from "../sim/gpu/convection";
 import { type FlowClock, GpuFlowSolver } from "../sim/gpu/flow";
 import type { GpuContext } from "../sim/gpu/gpu-context";
-import { GpuHeatSolver } from "../sim/gpu/heat-solver";
+import { type GpuBalanceState, type GpuHeatCpuState, GpuHeatSolver } from "../sim/gpu/heat-solver";
+import { GpuHistory, regionBytes, replayHeatFrames, type StateRegion } from "../sim/gpu/history";
 import type { MgStats } from "../sim/gpu/multigrid";
 import { GpuRadiation } from "../sim/gpu/radiation";
 import { GpuSensorProbe, type SensorSource, type SensorTicket } from "../sim/gpu/sensor-probe";
+import { buoyancyOf } from "../sim/gravity";
+import { blockMean, FrameJournal, type HistoryThumb } from "../sim/history/journal";
+import { emptyHistoryInfo, type HistoryEntryInfo, type HistoryInfo, HistoryRing } from "../sim/history/ring";
 import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
-import { RadiationClient, radiationKey } from "../sim/radiation/client";
+import { ParticleRunner, type ParticleView } from "../sim/particles/runner";
+import { RadiationClient, radiationKey, sunExtrasKey } from "../sim/radiation/client";
 import {
   RADIATION_MODES,
   type RadiationModel,
@@ -35,15 +47,22 @@ import type { RadiationResponse } from "../sim/radiation/protocol";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SceneCompiler } from "../sim/raster/compiler";
 import { GpuRasterizer } from "../sim/raster/raster-gpu";
-import { COUPLED_DT_FACTOR, GRAVITY } from "../sim/ref/convection";
+import { buildCoefficients, type Coefficients } from "../sim/ref/coefficients";
+import { COUPLED_DT_FACTOR } from "../sim/ref/convection";
+import type { ConductionProblem } from "../sim/ref/problem";
 import { SensorLog } from "../sim/sensors/log";
-import { compileSensors, type SensorSpec } from "../sim/sensors/program";
+import { logColumns, logRow } from "../sim/sensors/parts";
+import { compileSensors, fluxSampler, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
 import { THERMOSTAT_FRAME_DT } from "../sim/thermostat";
 import { adaptStepsPerFrame } from "./frame-budget";
-import type { Backend, FieldSnapshot, Runtime } from "./runtime";
+import { HistoryController, type HistoryTarget } from "./history-control";
+import type { Backend, FieldSnapshot, RadiationGeometry, Runtime, ViewData } from "./runtime";
 import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
 import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
+
+/** Mindestabstand der Rücklesungen des Geschwindigkeitsfelds für Partikel (Task_38), ms */
+const PARTICLE_FLOW_MS = 100;
 
 export interface RuntimeStats {
   stepCount: number;
@@ -96,9 +115,16 @@ export interface RuntimeStats {
   /** Flächenstrahlung (Task_16); null ohne Strahlung in der Szene */
   radiation: RadiationRuntimeStats | null;
   /** Sonne (Task_17): Profilwinkel (rad) und G₂D (W/m²) zur aktuellen simulierten Zeit; null ohne Sonne */
-  sun: { beta: number; irradiance: number; ready: boolean } | null;
+  /** `electric`: Photovoltaik, W/m (Task_40; fehlt ohne) */
+  sun: { beta: number; irradiance: number; ready: boolean; electric?: number } | null;
   /** Thermostate (Task_17): Wärmequelle (Form-ID), Sensor, Stellgröße 0…1 */
   thermostats: { shape: string; sensor: string; output: number }[];
+  /** Verlaufspuffer (Task_26): Einträge, Cursor (null = Gegenwart), Spanne, Speicher */
+  history: HistoryInfo;
+  /** Zähler „Zukunft verworfen“ (Anstoß für den einmaligen Hinweis) */
+  historyDiscarded: number;
+  /** Partikel (Task_38): IDs und je Partikel x, y, vx, vy, d, Art; null/fehlt ohne Partikel */
+  particles?: ParticleView | null;
 }
 
 /** Zustand der Flächenstrahlung (Task_16). */
@@ -157,6 +183,8 @@ export interface SensorReading {
   values: Float64Array;
   /** Richtung je Sensor in rad (Anemometer, Task_15), sonst NaN; fehlt ohne Anemometer-Auswertung */
   directions?: Float64Array;
+  /** Anteile je Sensor (Leitung, Enthalpiestrom, Strahlung in W/m; Wärmestromsensoren, Task_37), sonst NaN */
+  parts?: Float64Array;
 }
 
 /** Superschritt als Vielfaches von Δt_pos im Modus Interaktiv: 27 = RKL2 mit s = 10 (Aufarbeitung Task_05, 2.3). */
@@ -173,6 +201,40 @@ const STATS_INTERVAL_MS = 500;
  * Schritte je Bild folgen dem Frame-Budget (höchstens der eingestellte Wert). Kein Readback je Schritt:
  * nur eine asynchrone Energiediagnose je Statistikintervall. Nach Geräteverlust Neuaufbau.
  */
+/** Standardbudget des Verlaufs auf der GPU (Task_26); kleine Geräte: die Hälfte (App) */
+export const GPU_HISTORY_BUDGET = 256 * 2 ** 20;
+
+type HistMeta = { time: number; stepCount: number; jump?: "steady" };
+
+/** CPU-Teil eines Verlaufseintrags (GPU-Puffer liegen im Platz von `GpuHistory`), Research 3.1 */
+interface GpuEntryState {
+  heat: GpuHeatCpuState;
+  bal: Promise<GpuBalanceState>;
+  timeBase: number;
+  stepBase: number;
+  convFlowT0: number;
+  flowClock: FlowClock | null;
+  bank: ThermostatBankState;
+  ctlTime: number;
+  reading: SensorReading | null;
+  sunBeta: number;
+  sunRequested: number;
+  sunState: { beta: number; irradiance: number } | null;
+  sunS: ArrayLike<number> | null;
+  radDtLimit: number;
+  jInit: boolean;
+  /** Szene des Eintrags (Task_43, Szenenstände) */
+  doc: SceneDocument | null;
+}
+
+/** Journal-Bild der GPU-Laufzeit (Task_43): reines Leitungsbild, Schritte und Zeitschritt */
+interface GpuJournalFrame {
+  time: number;
+  stepCount: number;
+  steps: number;
+  dt: number;
+}
+
 export class SimRuntime implements Runtime {
   readonly backend = "gpu" as const;
   private ctx: GpuContext;
@@ -214,8 +276,12 @@ export class SimRuntime implements Runtime {
   private readonly unsub: (() => void)[] = [];
   private probe: GpuSensorProbe | null = null;
   private probeKey = "";
+  /** Strahlungsmodell, mit dem das Sensorprogramm übersetzt wurde (Task_37) */
+  private probeModel: RadiationModel | null = null;
   private pointer: [number, number] | null = null;
   private frameNo = 0;
+  /** angeforderte Einzelschritte (angehalten), je Bild einer */
+  private stepPending = 0;
   private lagMax = Number.NaN;
   private lagShown = Number.NaN;
   private reading: SensorReading | null = null;
@@ -266,6 +332,9 @@ export class SimRuntime implements Runtime {
   private radError: string | null = null;
   private radDtLimit = Number.POSITIVE_INFINITY;
   private rhoCp: Float64Array | null = null;
+  /** Wärmeproblem der Szene und seine Koeffizienten (Wärmestromlinien, Task_33; Koeffizienten bei Bedarf) */
+  private heatProblem: ConductionProblem | null = null;
+  private heatCoef: Coefficients | null = null;
   private radiationLongwave = false;
   /** Sonne (Task_17): Deposition je 1 W/m² für `sunBeta` */
   private sunBeta = Number.NaN;
@@ -273,8 +342,42 @@ export class SimRuntime implements Runtime {
   private sunState: { beta: number; irradiance: number } | null = null;
   /** Thermostate (Task_17) */
   private readonly bank = new ThermostatBank();
+  /** Partikel (Task_38): f64 auf der CPU, mit der simulierten Zeit mitgeführt */
+  private readonly particles = new ParticleRunner();
+  private particleFlowBusy = false;
+  private particleFlowAt = Number.NEGATIVE_INFINITY;
+  /** Partikelkopplung (Task_39): Zellleistungen der Partikel, Lesestand des Felds, Zeit der letzten Quellen */
+  private particleCells: Float64Array | null = null;
+  private particleFieldBusy = false;
+  private particleFieldAt = Number.NEGATIVE_INFINITY;
+  private particleSrcT = 0;
   private heaterIds: string[] = [];
+  /** Thermistor/Zeitprofil (Task_35) */
+  private modActive = false;
+  private fixedSched: FixedScheduleMap | null = null;
+  private brush: HeatBrush | null = null;
   private ctlTime = Number.NaN;
+  /** gültige Sonnen-Deposition (je 1 W/m²) zu `sunBeta` – für den Verlauf gehalten (Task_26) */
+  private sunS: ArrayLike<number> | null = null;
+  /** elektrische Leistung der Photovoltaik je 1 W/m² (Task_40) */
+  private sunElectric = 0;
+  /** Sonnenfunktionen der Formen (Task_40); bei Änderung Ablage neu anfordern (`sunStale`) */
+  private sunKey = "";
+  private sunStale = false;
+  /** Lageschlüssel der bewegten Verschatter der letzten Anforderung (Task_41) */
+  private sunShadeKey = "";
+  /** Verlauf (Task_26) */
+  private readonly history: HistoryController;
+  private histBudget = GPU_HISTORY_BUDGET;
+  private histRing: HistoryRing<HistMeta> | null = null;
+  private histGpu: GpuHistory | null = null;
+  private histStates = new Map<number, GpuEntryState>();
+  onHistoryRewind: ((time: number) => void) | null = null;
+  onSceneState: ((doc: SceneDocument) => void) | null = null;
+  /** Bild-Journal (Task_43): nur reine Leitungsbilder, Neuberechnung vom Schlüssel (keine Arbeitsplätze) */
+  private readonly journal = new FrameJournal<GpuJournalFrame, never>(0);
+  /** Szenenwechsel durch Spulen (kein neuer Schlüssel) */
+  private restoringScene = false;
 
   constructor(
     ctx: GpuContext,
@@ -289,6 +392,8 @@ export class SimRuntime implements Runtime {
       visual?: Visual;
       /** Genauigkeitsmodus (Task_11), Standard Interaktiv */
       mode?: AccuracyMode;
+      /** Speicherbudget des Verlaufs in Byte (Task_26; Standard 256 MiB, 0 = aus) */
+      historyBudget?: number;
     },
     private readonly onStats: (s: RuntimeStats) => void,
   ) {
@@ -303,6 +408,16 @@ export class SimRuntime implements Runtime {
     if (opts.visual) this.vis = opts.visual;
     if (opts.mode) this.modeCfg = MODES[opts.mode];
     this.radClient = new RadiationClient((r) => this.receiveRadiation(r));
+    this.histBudget = opts.historyBudget ?? GPU_HISTORY_BUDGET;
+    this.history = new HistoryController((op) => this.historyRun(op), {
+      onRewind: (t) => {
+        this.log.truncateAfter(t);
+        this.logRev++;
+        this.onHistoryRewind?.(t);
+      },
+      onChange: () => this.emit(),
+    });
+    void this.history.init(this.histBudget);
     this.unsub.push(ctx.onLost(() => this.releaseGpu()));
     this.unsub.push(ctx.onRestored(() => this.build()));
     this.build();
@@ -349,6 +464,7 @@ export class SimRuntime implements Runtime {
     try {
       while (this.compiler && this.applied !== this.scene) {
         const doc = this.scene;
+        this.particles.setScene(doc);
         if (this.applied && this.solver && physicsUnchanged(this.applied, doc)) {
           // nur Sensoren/Name/Tiefe geändert (oder inhaltsgleich): Löser und Bilanz bleiben unberührt,
           // keine Übernahme im Sinne der Latenzmessung
@@ -387,7 +503,9 @@ export class SimRuntime implements Runtime {
     const device = this.ctx.device;
     const { nx, ny } = r.problem.grid;
     const s = this.solver;
+    let kept = false;
     if (s && s.nx === nx && s.ny === ny && s.tRef === r.tRef) {
+      kept = true;
       this.timeBase += s.time;
       this.stepBase += s.stepCount;
       if (r.update.kind === "region") s.updateRegion(r.problem, r.update.region);
@@ -410,13 +528,19 @@ export class SimRuntime implements Runtime {
     }
     this.updateFlow(doc);
     this.rhoCp = r.problem.rhoCp;
+    this.heatProblem = r.problem;
+    this.heatCoef = null;
+    if (this.vis.field === "energy") this.syncEnergy();
     if (this.radiation && this.radiation.heat !== this.solver) {
       this.radiation.destroy();
       this.radiation = null;
       this.radModelKey = "";
       this.sunBeta = Number.NaN;
+      this.sunS = null;
     }
+    this.fixedSched = fixedScheduleMap(doc, r.problem.grid, r.problem.fixed, r.problem.fixedT);
     this.updateThermostats(doc, r.heaterCells, r.problem.q, r.problem.grid.dx * r.problem.grid.dy, r.heaters);
+    this.applyBrush();
     this.updateRadiation(doc);
     this.applyRange();
     const solver = this.solver as GpuHeatSolver;
@@ -433,6 +557,14 @@ export class SimRuntime implements Runtime {
     this.updates++;
     if (Number.isFinite(this.requestedAt)) this.latency = performance.now() - this.requestedAt;
     this.requestedAt = Number.NaN;
+    // Szenenstände (Task_43, Variante B): eine Bearbeitung leert den Verlauf nicht, sondern legt einen Schlüssel
+    // mit der neuen Szene an; ein neuer Löser (Gitter) bleibt eine Grenze
+    this.journal.breakChain();
+    if (!kept) void this.history.clear();
+    else if (!this.restoringScene) {
+      if (this.history.info.entries.length > 0) void this.history.capture();
+      else void this.history.refresh();
+    }
     this.applyPendingReset();
     this.emit();
     return true;
@@ -487,13 +619,106 @@ export class SimRuntime implements Runtime {
   ): void {
     this.bank.sync(doc);
     this.heaterIds = heaters.map((h) => h.id);
-    if (!this.bank.active) {
+    this.modActive = heaterModulation(doc, 0).active;
+    if (!this.bank.active && !this.modActive) {
       this.radiation?.setHeaters(null, null, 0);
       return;
     }
     const qV = Float64Array.from(q, (v) => v * V);
     this.ensureDynamics()?.setHeaters(cells, qV, heaters.length);
     this.radiation?.setControl(this.bank.outputs);
+    if (this.modActive) this.radiation?.setModulation(heaterModulation(doc, this.simTime));
+  }
+
+  /**
+   * Wärmetropfer (Task_35): Kreis mit Leistung (W/m) für die folgenden Schritte; null = loslassen. Kein
+   * Dokumentkommando (nicht in der Undo-Historie); eigener Bilanzposten.
+   */
+  setBrush(b: HeatBrush | null): void {
+    this.brush = b;
+    this.applyBrush();
+  }
+
+  private applyBrush(): void {
+    const s = this.solver;
+    const pr = this.heatProblem;
+    if (!s || !pr) return;
+    const pc = this.particleCells?.length === pr.grid.nx * pr.grid.ny ? this.particleCells : null;
+    if (!this.brush && !pc) {
+      this.radiation?.setBrush(null);
+      s.setBrushPower(0);
+      return;
+    }
+    let v: Float64Array | null = null;
+    let P = 0;
+    if (this.brush) {
+      v = brushSources(pr.grid, pr.fixed, this.brush);
+      for (const x of v) P += x;
+    }
+    // Partikel (Task_39): Zellleistungen über denselben Puffer, eigener Bilanzposten (setParticlePower)
+    if (pc) {
+      if (v) for (let k = 0; k < v.length; k++) v[k] = (v[k] as number) + (pc[k] as number);
+      else v = pc;
+    }
+    this.ensureDynamics()?.setBrush(v);
+    s.setBrushPower(P);
+  }
+
+  /**
+   * Rückwirkung der Partikel (Task_39): Feld höchstens alle PARTICLE_FLOW_MS lesen (Temperatur am
+   * Partikelort), gesammelte Wärme und Impulse über die Dauer seit dem letzten Aufruf einspeisen.
+   */
+  private coupleParticles(): void {
+    const pr = this.particles;
+    const s = this.solver;
+    if (!s) return;
+    const now = performance.now();
+    if (!this.particleFieldBusy && now - this.particleFieldAt >= PARTICLE_FLOW_MS) {
+      this.particleFieldBusy = true;
+      this.particleFieldAt = now;
+      s.readTemperature()
+        .then((T) => {
+          if (this.solver === s) pr.setField(s.grid, T);
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.particleFieldBusy = false;
+        });
+    }
+    const sink = pr.sink;
+    if (!sink) return;
+    const t = this.simTime;
+    const dt = t - this.particleSrcT;
+    if (!(dt > 0)) {
+      if (dt < 0) this.particleSrcT = t;
+      return;
+    }
+    sink.settle(dt);
+    const tau = Math.max(dt, 1e-6);
+    const pp = sink.power(tau);
+    this.particleCells = pp?.cells ?? null;
+    s.setParticlePower(pp?.heat ?? 0, pp?.mech ?? 0);
+    this.applyBrush();
+    if (this.conv && this.applied) {
+      let rho = 0;
+      try {
+        rho = sceneFluid(this.applied).rho;
+      } catch {
+        rho = 0;
+      }
+      this.conv.setParticleForce(rho > 0 ? sink.force(rho, tau) : null);
+    }
+    this.particleSrcT = t;
+  }
+
+  /** Partikelquellen und -kräfte abschalten (Reset, Kopplung aus) */
+  private clearParticleCoupling(): void {
+    this.particleSrcT = 0;
+    this.conv?.setParticleForce(null);
+    if (!this.particleCells) return;
+    this.particleCells = null;
+    this.solver?.setParticlePower(0, 0);
+    this.applyBrush();
   }
 
   /** Strahlungsmodell (Flächenstrahlung oder Sonne) der Szene anfordern bzw. abschalten (Task_16/17). */
@@ -515,6 +740,11 @@ export class SimRuntime implements Runtime {
     }
     this.ensureDynamics();
     this.sunState = sunNow(doc, this.simTime);
+    const sk = sunExtrasKey(doc);
+    if (sk !== this.sunKey) {
+      this.sunKey = sk;
+      this.sunStale = true;
+    }
     if (!doc.sun) {
       this.radiation?.setSun(null);
       this.sunBeta = Number.NaN;
@@ -522,20 +752,24 @@ export class SimRuntime implements Runtime {
     if (key === this.radKey) {
       // Modell schon da (z. B. nach GPU-Neuaufbau oder Wechsel der Strahlung an/aus): erneut laden
       if (this.radModel && this.radModelKey === key) this.loadRadiation();
-      if (doc.sun && this.sunBeta !== this.sunState?.beta) this.requestSun(mdoc, key);
+      if (doc.sun && (this.sunStale || this.sunBeta !== this.sunState?.beta)) this.requestSun(mdoc, key);
       return;
     }
     this.radKey = key;
+    this.sunStale = false;
     this.sunBeta = Number.NaN;
     this.sunRequested = this.sunState?.beta ?? Number.NaN;
-    this.radClient.request(mdoc, this.modeCfg.mode, key, this.sunState?.beta ?? null);
+    this.sunShadeKey = shadeStateKey(doc, this.simTime);
+    this.radClient.request(shadesAt(mdoc, this.simTime), this.modeCfg.mode, key, this.sunState?.beta ?? null);
   }
 
   private requestSun(mdoc: SceneDocument, key: string): void {
     const b = this.sunState?.beta;
     if (b === undefined || this.radClient.busy) return;
+    this.sunStale = false;
     this.sunRequested = b;
-    this.radClient.request(mdoc, this.modeCfg.mode, key, b);
+    this.sunShadeKey = shadeStateKey(mdoc, this.simTime);
+    this.radClient.request(shadesAt(mdoc, this.simTime), this.modeCfg.mode, key, b);
   }
 
   private receiveRadiation(r: RadiationResponse): void {
@@ -549,6 +783,8 @@ export class SimRuntime implements Runtime {
     } else if (r.error) this.radError = r.error;
     if (r.sun && this.applied?.sun) {
       this.radiation?.setSun(r.sun.S);
+      this.sunS = r.sun.S;
+      this.sunElectric = r.sun.electric;
       this.sunBeta = r.sun.beta;
       this.dirty = true;
     }
@@ -563,6 +799,7 @@ export class SimRuntime implements Runtime {
     if (this.radiation.current !== m || !doc.radiation !== !this.radiationLongwave)
       this.radiation.setModel(m, RADIATION_MODES[this.modeCfg.mode].sweeps, !!doc.radiation);
     this.radiationLongwave = !!doc.radiation;
+    this.updateProbe();
     if (!doc.radiation) {
       this.radDtLimit = Number.POSITIVE_INFINITY;
       this.dirty = true;
@@ -603,7 +840,8 @@ export class SimRuntime implements Runtime {
       const b = this.sunState?.beta ?? Number.NaN;
       const tol = SUN_RECOMPUTE[this.modeCfg.mode];
       const ref = Number.isFinite(this.sunRequested) ? this.sunRequested : this.sunBeta;
-      if (Number.isFinite(b) && !(Math.abs(b - ref) < tol) && this.radKey)
+      const moved = shadeStateKey(doc, t) !== this.sunShadeKey;
+      if (Number.isFinite(b) && (this.sunStale || moved || !(Math.abs(b - ref) < tol)) && this.radKey)
         this.requestSun(radiationModelDoc(doc), this.radKey);
     }
     if (this.bank.active) {
@@ -617,6 +855,7 @@ export class SimRuntime implements Runtime {
       };
       rad.setControl(this.bank.update(read, h));
     }
+    if (this.modActive) rad.setModulation(heaterModulation(doc, t));
   }
 
   /** Strömungsquelle der Tracer/Stromlinien (Task_15): MAC-Geschwindigkeiten, Uhr und Fluidanteile. */
@@ -658,10 +897,12 @@ export class SimRuntime implements Runtime {
       return;
     }
     const fl = sceneFluid(doc);
+    const grav = buoyancyOf(doc);
     const params: ConvectionGpuParams = {
       cf: fl.rho * fl.cp,
-      gBeta: GRAVITY * fl.beta,
+      gBeta: grav.g * fl.beta,
       tb: doc.initialTemperature,
+      gravity: grav.gravity,
     };
     if (!this.conv || this.conv.heat !== s || this.conv.flow !== f) {
       this.disposeConv(true);
@@ -703,7 +944,10 @@ export class SimRuntime implements Runtime {
   private syncRenderedField(): void {
     const r = this.renderer;
     if (!r) return;
-    const want = this.vis.field !== "temperature" && this.flow ? this.vis.field : "temperature";
+    const want =
+      (this.vis.field === "speed" || this.vis.field === "vorticity") && this.flow
+        ? this.vis.field
+        : "temperature";
     if (want !== "temperature" && this.flow) {
       if (this.rendered === "temperature" || r !== this.renderedBy) r.setField(this.flow.speedSource);
     } else if (this.solver && (this.rendered !== "temperature" || r !== this.renderedBy)) {
@@ -711,6 +955,7 @@ export class SimRuntime implements Runtime {
     }
     this.rendered = want;
     this.renderedBy = r;
+    this.syncEnergy();
     this.applyRange();
     this.dirty = true;
   }
@@ -760,6 +1005,8 @@ export class SimRuntime implements Runtime {
   /** Neue Szene übernehmen (Kommando, Undo/Redo, Laden oder Zwischenstand beim Ziehen). */
   setScene(doc: SceneDocument): void {
     if (doc === this.scene) return;
+    // Bearbeiten im zurückgespulten Zustand gilt als „von hier weiterrechnen“ (Task_26)
+    if (this.history.rewound) void this.history.resume();
     this.scene = doc;
     if (!Number.isFinite(this.requestedAt)) this.requestedAt = performance.now();
     void this.pump();
@@ -772,15 +1019,20 @@ export class SimRuntime implements Runtime {
     const doc = this.applied;
     if (!probe || !solver || !doc) return;
     const sensors = sceneSensors(doc);
+    // Sensoren an Partikeln (Task_38) messen am aktuellen Ort des Partikels
+    const placed = this.particles.active ? this.particles.attachSensors(sensors) : sensors;
     const p = this.pointer;
     // Zeiger-Fühler immer als letzter Eintrag; ohne Zeiger außerhalb des Gebiets (→ kein Wert)
-    const specs: SensorSpec[] = [...sensors, { kind: "areaMean", x: -1e9, y: -1e9, width: 1, height: 1 }];
+    const specs: SensorSpec[] = [...placed, { kind: "areaMean", x: -1e9, y: -1e9, width: 1, height: 1 }];
     if (p) specs[specs.length - 1] = { kind: "thermometer", x: p[0], y: p[1] };
+    const m = this.radiationLongwave ? (this.radiation?.current ?? null) : null;
+    const model = m && m.nx === solver.nx && m.ny === solver.ny ? m : null;
     const key = `${JSON.stringify(specs)}|${solver.nx}x${solver.ny}`;
-    if (key === this.probeKey) return;
+    if (key === this.probeKey && model === this.probeModel) return;
     this.probeKey = key;
-    probe.setProgram(compileSensors(specs, solver.grid));
-    const ids = sensors.map((s) => s.id);
+    this.probeModel = model;
+    probe.setProgram(compileSensors(specs, solver.grid, model));
+    const ids = logColumns(sensors);
     if (ids.join() !== this.log.columns.join()) this.log.setColumns(ids);
     this.dirty = true;
   }
@@ -810,18 +1062,28 @@ export class SimRuntime implements Runtime {
 
   /** Eingänge der Sensorauswertung: Wärme-Zustand und – mit Strömung – die MAC-Geschwindigkeiten (Anemometer). */
   private probeSource(solver: GpuHeatSolver): SensorSource {
-    const src = solver.sensorSource();
+    const base = solver.sensorSource();
+    const J =
+      this.probeModel && this.radiation?.current === this.probeModel ? this.radiation.radiosity : null;
+    const src = J ? { ...base, radiosity: J } : base;
     const f = this.flow;
     if (!f || f.nx !== solver.nx || f.ny !== solver.ny) return src;
     const b = f.buffers;
-    return { ...src, u: b.u, v: b.v };
+    const c = this.conv;
+    // Enthalpiestrom (Task_37) nur mit gekoppelter Temperatur
+    const advection =
+      c && c.heat === solver && c.flow === f
+        ? { advection: { fl: c.faceFluxes, cf: c.parameters.cf, tin: c.parameters.tb } }
+        : {};
+    return { ...src, u: b.u, v: b.v, ...advection };
   }
 
   private collect(ticket: SensorTicket, time: number, frame: number, doc: SceneDocument): void {
     const probe = this.probe;
     probe?.collect(ticket).then((vals) => {
       if (!vals || probe !== this.probe || doc !== this.applied) return;
-      const ids = sceneSensors(doc).map((s) => s.id);
+      const sensors = sceneSensors(doc);
+      const ids = sensors.map((s) => s.id);
       const values = vals.slice(0, ids.length);
       const pt = vals[ids.length] as number;
       this.pointerT = this.pointer && Number.isFinite(pt) ? pt : null;
@@ -829,9 +1091,16 @@ export class SimRuntime implements Runtime {
       this.lagMax = Number.isFinite(this.lagMax) ? Math.max(this.lagMax, lag) : lag;
       if (!Number.isFinite(this.lagShown)) this.lagShown = lag;
       const dirs = vals.aux?.slice(0, ids.length);
-      this.reading = dirs ? { time, ids, values, directions: dirs } : { time, ids, values };
-      if (ids.length > 0) {
-        this.log.push(time, values);
+      const parts = vals.parts?.slice(0, 3 * ids.length);
+      this.reading = {
+        time,
+        ids,
+        values,
+        ...(dirs ? { directions: dirs } : {}),
+        ...(parts ? { parts } : {}),
+      };
+      if (ids.length > 0 && !this.history.rewound) {
+        this.log.push(time, logRow(sensors, vals));
         this.logRev++;
       }
       this.emit();
@@ -903,7 +1172,7 @@ export class SimRuntime implements Runtime {
   private applyRange(): void {
     const s = this.solver;
     if (!s || !this.renderer) return;
-    if (this.rendered !== "temperature")
+    if (this.rendered !== "temperature" || this.vis.field === "energy")
       this.renderer.setRange(this.vis.speedRange.min, this.vis.speedRange.max);
     else this.renderer.setRange(this.vis.range.min - s.tRef, this.vis.range.max - s.tRef);
   }
@@ -919,6 +1188,7 @@ export class SimRuntime implements Runtime {
 
   private releaseGpu(): void {
     this.generation++;
+    this.dropHistoryGpu();
     this.solver = null;
     this.renderer = null;
     this.overlay = null;
@@ -959,11 +1229,81 @@ export class SimRuntime implements Runtime {
     return { nx: s.nx, ny: s.ny, tRef: s.tRef, theta };
   }
 
+  async readViewData(o: { flux: boolean; flow: boolean }): Promise<ViewData | null> {
+    const s = this.solver;
+    const doc = this.applied;
+    if (!s || !doc) return null;
+    const f = await this.readField();
+    if (!f || s !== this.solver) return null;
+    const g = s.grid;
+    let flux: ViewData["flux"] = null;
+    const pr = this.heatProblem;
+    if (o.flux && pr && pr.grid.nx === f.nx && pr.grid.ny === f.ny) {
+      this.heatCoef ??= buildCoefficients(pr);
+      const T = new Float64Array(f.theta.length);
+      for (let p = 0; p < T.length; p++) T[p] = (f.theta[p] as number) + f.tRef;
+      const q = fluxSampler(this.heatCoef, T);
+      flux = { qxAt: q.qxAt, qyAt: q.qyAt };
+    }
+    let flow: ViewData["flow"] = null;
+    const fl = this.flow;
+    if (o.flow && fl && fl.nx === f.nx && fl.ny === f.ny) {
+      const st = await fl.readState();
+      flow = { u: st.u, v: st.v };
+    }
+    return { ...f, dx: g.dx, dy: g.dy, rhoCp: this.rhoCp, flux, flow };
+  }
+
+  radiationGeometry(): RadiationGeometry | null {
+    const m = this.radModel;
+    if (!m || !(this.applied?.radiation || this.applied?.sun)) return null;
+    return { patches: m.patches, vf: m.vf, domain: m.domain };
+  }
+
+  /** Energie-Färbung (Task_33): ρc_p je Zelle und Bezug = Anfangstemperatur der Szene. */
+  private syncEnergy(): void {
+    const r = this.renderer;
+    const s = this.solver;
+    const doc = this.applied;
+    if (!r || !s) return;
+    if (this.vis.field === "energy" && this.rhoCp && doc)
+      r.setEnergy({ rhoCp: this.rhoCp, shift: doc.initialTemperature - s.tRef });
+    else r.setEnergy(null);
+  }
+
   /** Zeitgrenze des Planers (Task_18): nicht über `t` hinausrechnen, letzter Schritt verkürzt (∞ = keine). */
   setTimeLimit(t: number): void {
     const v = Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
     if (v === this.timeLimit) return;
     this.timeLimit = v;
+  }
+
+  /**
+   * Partikel (Task_38) bis zur simulierten Zeit mitführen; mit Strömung das Geschwindigkeitsfeld höchstens
+   * alle PARTICLE_FLOW_MS asynchron lesen (der letzte Stand gilt bis zum nächsten).
+   */
+  private advanceParticles(): void {
+    const pr = this.particles;
+    if (!pr.active) return;
+    pr.advanceTo(this.simTime);
+    if (pr.coupled) this.coupleParticles();
+    else if (this.particleCells || this.particleSrcT !== 0) this.clearParticleCoupling();
+    const fl = this.flow;
+    const now = performance.now();
+    if (fl && !this.particleFlowBusy && now - this.particleFlowAt >= PARTICLE_FLOW_MS) {
+      this.particleFlowBusy = true;
+      this.particleFlowAt = now;
+      fl.readState()
+        .then((st) => {
+          if (this.flow === fl) pr.setFlow({ nx: fl.nx, ny: fl.ny, u: st.u, v: st.v });
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.particleFlowBusy = false;
+        });
+    } else if (!fl) pr.setFlow(null);
+    if (this.applied && sceneSensors(this.applied).some((s) => "particle" in s && s.particle))
+      this.updateProbe();
   }
 
   /** simulierte Zeit seit dem letzten Reset bzw. Gitterwechsel, s (gekoppelt: Uhr der Strömung) */
@@ -1003,13 +1343,22 @@ export class SimRuntime implements Runtime {
       speed: this.speed,
       radiation: this.radiationStats(),
       sun: this.sunState
-        ? { ...this.sunState, ready: Number.isFinite(this.sunBeta) && !!this.radiation?.current }
+        ? {
+            ...this.sunState,
+            ready: Number.isFinite(this.sunBeta) && !!this.radiation?.current,
+            ...(this.sunElectric > 0 && Number.isFinite(this.sunBeta)
+              ? { electric: this.sunElectric * this.sunState.irradiance }
+              : {}),
+          }
         : null,
       thermostats: this.bank.controlled.map((c) => ({
         shape: this.heaterIds[c.index] ?? "",
         sensor: c.sensor,
         output: this.bank.outputs[c.index] as number,
       })),
+      history: this.history?.info ?? emptyHistoryInfo(),
+      historyDiscarded: this.history?.discarded ?? 0,
+      particles: this.particles.view(),
     });
   }
 
@@ -1052,12 +1401,15 @@ export class SimRuntime implements Runtime {
     const flowRuns = this.running && !!flow && !this.flowClock?.failed && !frozen;
     let steps = 0;
     let fsteps = 0;
+    // Einzelschritt (angehalten): ein Schritt je Bild über denselben Weg
+    const single = !this.running && this.stepPending > 0;
+    if (single) this.stepPending--;
     // Strahlung (Task_16): simulierte Zeit je Bild begrenzt (verzögerte Einstrahlung stabil halten);
     // Thermostate (Task_17): höchstens THERMOSTAT_FRAME_DT je Bild (Abtastung)
     const rad = this.radiation?.active ? this.radiation : null;
     let lim =
       rad && this.radiation?.current && this.radiationLongwave ? this.radDtLimit : Number.POSITIVE_INFINITY;
-    if (this.bank.active) lim = Math.min(lim, THERMOSTAT_FRAME_DT);
+    if (this.bank.active || this.modActive || this.fixedSched) lim = Math.min(lim, THERMOSTAT_FRAME_DT);
     if (this.applied) lim = Math.min(lim, sunFrameLimit(this.applied, this.modeCfg.mode));
     // Grenze kürzt auch den einzelnen Leitungsschritt (lange RKL2-Superschritte grober Gitter)
     const tNow = this.simTime;
@@ -1083,15 +1435,21 @@ export class SimRuntime implements Runtime {
     if (conv) {
       const fdt = this.flowClock?.dt ?? Number.NaN;
       if (flowRuns) fsteps = this.governor.steps(this.speed, wallDt, fdt, cap(this.flowSub, fdt));
+      else if (single && !this.flowClock?.failed) fsteps = 1;
     } else {
       const hdt = solver.plan?.dt ?? Number.NaN;
       if (this.running) steps = this.governor.steps(this.speed, wallDt, hdt, cap(this.stepsPerFrame, hdt));
+      else if (single) steps = 1;
       if (steps > 0 && Number.isFinite(tLim)) steps = splitToLimit(tNow, tLim, hdt, steps).full;
       if (flowRuns) fsteps = this.flowSub;
+      else if (single && flow && !this.flowClock?.failed && !frozen) fsteps = 1;
     }
     if (steps === 0 && fsteps === 0 && !this.dirty) return;
     const device = this.ctx.device;
     const enc = device.createCommandEncoder({ label: "frame" });
+    // Zeitprofile fester Temperaturen (Task_35): am Bildanfang setzen
+    if (this.fixedSched && (steps > 0 || fsteps > 0))
+      solver.setFixedTemperatures(this.fixedSched.cells, fixedScheduleValues(this.fixedSched, this.simTime));
     // dynamische Zellquellen für den Zustand am Bildanfang (Task_16/17): Sonne, Thermostate, Strahlung
     if (rad && (steps > 0 || fsteps > 0)) {
       this.updateDynamicsForFrame(rad);
@@ -1130,6 +1488,31 @@ export class SimRuntime implements Runtime {
     startClockRead?.();
     if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
     if (overlayTicket) this.collectOverlay(overlayTicket);
+    if (steps > 0 || fsteps > 0) {
+      // Bild-Journal (Task_43): exakt nachrechenbar sind reine Leitungsbilder ohne asynchrone Eingänge
+      const plain =
+        steps > 0 &&
+        fsteps === 0 &&
+        !conv &&
+        !rad &&
+        !this.bank.active &&
+        !this.modActive &&
+        !this.fixedSched &&
+        !this.brush &&
+        !this.particles.active &&
+        !this.applied?.sun;
+      this.journal.record(
+        plain
+          ? {
+              time: this.simTime,
+              stepCount: this.stepBase + solver.stepCount,
+              steps,
+              dt: solver.plan?.dt ?? Number.NaN,
+            }
+          : null,
+      );
+    }
+    if (this.running && (steps > 0 || fsteps > 0)) void this.history.afterFrame(wallDt);
     this.dirty = false;
     this.busy = true;
     device.queue.onSubmittedWorkDone().then(() => {
@@ -1158,6 +1541,7 @@ export class SimRuntime implements Runtime {
         // Energiediagnose asynchron (Ring aus Staging-Buffern; bei vollem Ring übersprungen)
         solver.requestDiagnostics()?.then(() => this.emit());
       }
+      this.advanceParticles();
       this.emit();
     });
   };
@@ -1179,6 +1563,7 @@ export class SimRuntime implements Runtime {
     this.applyFlowMode();
     this.flowSub = Math.min(this.flowSub, this.modeCfg.flow.maxSubsteps);
     if (this.applied) this.updateRadiation(this.applied);
+    void this.history.clear();
     this.resetWindow();
     this.dirty = true;
     this.emit();
@@ -1204,6 +1589,7 @@ export class SimRuntime implements Runtime {
       this.conv ||
       this.radKey ||
       this.bank.active ||
+      this.modActive ||
       this.steadyCtl ||
       this.pumping ||
       this.applied !== this.scene
@@ -1231,6 +1617,8 @@ export class SimRuntime implements Runtime {
         this.stepBase += n;
         this.dirty = true;
         this.resetWindow();
+        this.journal.breakChain();
+        void this.history.capture("steady");
       }
       return r;
     } finally {
@@ -1251,6 +1639,7 @@ export class SimRuntime implements Runtime {
   setTimeMode(m: TimeMode): void {
     if (m === this.timeMode) return;
     this.timeMode = m;
+    void this.history.clear();
     const doc = this.applied;
     if (m === "conduction") this.disposeConv(true);
     else if (doc && this.solver && this.flow) {
@@ -1273,6 +1662,10 @@ export class SimRuntime implements Runtime {
   }
 
   setRunning(running: boolean): void {
+    if (running !== this.running) {
+      if (running) void this.history.resume();
+      else void this.history.pause();
+    }
     this.running = running;
     this.lastFrameAt = Number.NaN;
     this.resetWindow();
@@ -1295,6 +1688,13 @@ export class SimRuntime implements Runtime {
     this.convFlowT0 = 0;
     this.timeBase = 0;
     this.stepBase = 0;
+    // Regler wie im CPU-Rechenkern zurücksetzen (Task_26, Research 3.3)
+    this.bank.reset();
+    this.particles.reset();
+    this.clearParticleCoupling();
+    this.ctlTime = Number.NaN;
+    if (this.radiation?.active) this.radiation.setControl(this.bank.outputs);
+    void this.history.clear();
     this.dirty = true;
     this.resetWindow();
     this.emit();
@@ -1302,14 +1702,294 @@ export class SimRuntime implements Runtime {
 
   stepOnce(): void {
     if (!this.solver) return;
-    if (this.conv) {
-      if (!this.flowClock?.failed) this.conv.step(1);
-    } else {
-      this.solver.step(1);
-      if (this.flow && !this.flowClock?.failed && this.timeMode !== "conduction") this.flow.step(1);
-    }
+    if (this.history.rewound) void this.history.resume();
+    this.history.markDirty();
+    // Einzelschritt nimmt den Weg eines Bilds (dynamische Quellen, Zeitgrenze) – wie im CPU-Modus (Task_26)
+    this.stepPending++;
     this.dirty = true;
     this.emit();
+  }
+
+  // ---- Verlauf (Task_26) ----
+
+  /** Zustandspuffer aller Löser in fester Reihenfolge (Wärme, Strömung, Radiosität) */
+  private stateRegions(): StateRegion[] {
+    const s = this.solver;
+    if (!s) return [];
+    return [
+      ...s.stateRegions(),
+      ...(this.flow?.stateRegions() ?? []),
+      ...(this.radiation?.stateRegions() ?? []),
+    ];
+  }
+
+  private dropHistoryGpu(): void {
+    this.histGpu?.destroy();
+    this.histGpu = null;
+    this.histRing = null;
+    this.histStates.clear();
+    this.journal.clear();
+  }
+
+  /** Ring passend zur aktuellen Zustandsgröße (neu bei anderer Größe, z. B. Strahlungsmodell geladen) */
+  private historyRing(): HistoryRing<HistMeta> | null {
+    if (!this.solver || this.histBudget <= 0) return null;
+    const bytes = regionBytes(this.stateRegions());
+    if (
+      !this.histRing ||
+      this.histRing.slotBytes !== bytes ||
+      this.histRing.budgetBytes !== this.histBudget
+    ) {
+      this.dropHistoryGpu();
+      this.histRing = new HistoryRing<HistMeta>(this.histBudget, bytes);
+      this.histGpu = new GpuHistory(this.ctx.device, bytes, this.histRing.slots);
+      // Speichermangel beim Anlegen: Budget auf die angelegten Plätze senken, Simulation läuft weiter
+      this.histGpu.onAllocationError = (n) => {
+        void this.history.setBudget(Math.max(0, n) * bytes);
+      };
+    }
+    return this.histRing;
+  }
+
+  private historyInfo(): HistoryInfo {
+    const r = this.solver && this.histBudget > 0 ? this.histRing : null;
+    if (this.histBudget <= 0) return emptyHistoryInfo(0, "off");
+    if (!this.solver) return emptyHistoryInfo(this.histBudget, "unavailable");
+    const ring = r ?? this.historyRing();
+    if (!ring) return emptyHistoryInfo(this.histBudget, "unavailable");
+    if (!ring.supported) return emptyHistoryInfo(this.histBudget, "budget");
+    const docs: SceneDocument[] = [];
+    const entries = ring.entries.map(({ id, time, stepCount, jump }) => {
+      const frames = this.journal.frames(id);
+      // Szenenstand: laufende Nummer der verschiedenen Szenen im Ring
+      const d = this.histStates.get(id)?.doc ?? null;
+      let scene = d ? docs.indexOf(d) : -1;
+      if (d && scene < 0) scene = docs.push(d) - 1;
+      return {
+        id,
+        time,
+        stepCount,
+        ...(jump ? { jump } : {}),
+        ...(frames.length > 0
+          ? { frames: frames.map((f) => ({ time: f.time, stepCount: f.stepCount })) }
+          : {}),
+        ...(scene >= 0 ? { scene } : {}),
+      };
+    });
+    return {
+      supported: true,
+      entries,
+      cursor: null,
+      head: entries.at(-1)?.id ?? null,
+      span: ring.span,
+      usedBytes: ring.usedBytes,
+      budgetBytes: ring.budgetBytes,
+      interval: 0,
+      slots: ring.slots,
+    };
+  }
+
+  private historyCapture(jump?: "steady"): HistoryEntryInfo | null {
+    const s = this.solver;
+    const ring = this.historyRing();
+    const gpu = this.histGpu;
+    if (!s || !ring?.supported || !gpu) return null;
+    const before = new Set(ring.entries.map((e) => e.id));
+    const e = ring.push({
+      time: this.simTime,
+      stepCount: this.stepBase + s.stepCount,
+      ...(jump ? { jump } : {}),
+    });
+    for (const id of before) if (!ring.get(id)) this.histStates.delete(id);
+    const enc = this.ctx.device.createCommandEncoder({ label: "history-capture" });
+    gpu.encodeCapture(enc, e.slot, this.stateRegions());
+    // gekoppelte Strömung: Zeit des Eintrags aus der Uhr im selben Auftrag (die CPU-Kopie hinkt nach)
+    let clockRead: GPUBuffer | null = null;
+    if (this.conv && this.flow) {
+      clockRead = this.ctx.device.createBuffer({
+        label: "history-clock",
+        size: 32,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
+      this.flow.copyClock(enc, clockRead, 0);
+    }
+    this.ctx.device.queue.submit([enc.finish()]);
+    const st: GpuEntryState = {
+      heat: s.captureCpuState(),
+      bal: s.captureBalance(),
+      timeBase: this.timeBase,
+      stepBase: this.stepBase,
+      convFlowT0: this.convFlowT0,
+      flowClock: this.flowClock ? { ...this.flowClock } : null,
+      bank: this.bank.capture(),
+      ctlTime: this.ctlTime,
+      reading: this.reading,
+      sunBeta: this.sunBeta,
+      sunRequested: this.sunRequested,
+      sunState: this.sunState ? { ...this.sunState } : null,
+      sunS: this.sunS,
+      radDtLimit: this.radDtLimit,
+      jInit: this.radiation?.jInitPending ?? true,
+      doc: this.applied,
+    };
+    this.histStates.set(e.id, st);
+    this.journal.startKey(e.id, { time: e.time, stepCount: e.stepCount });
+    this.journal.retain(ring.entries.map((x) => x.id));
+    if (clockRead) {
+      const buf = clockRead;
+      const base = this.timeBase + s.time;
+      const t0 = this.convFlowT0;
+      void buf.mapAsync(GPUMapMode.READ).then(
+        () => {
+          const clk = GpuFlowSolver.parseClock(new Float32Array(buf.getMappedRange().slice(0)));
+          buf.unmap();
+          buf.destroy();
+          st.flowClock = clk;
+          if (ring.get(e.id) === e) {
+            e.time = base + Math.max(0, clk.time - t0);
+            this.history.update(this.historyInfo());
+          }
+        },
+        () => buf.destroy(),
+      );
+    }
+    return { id: e.id, time: e.time, stepCount: e.stepCount, ...(jump ? { jump } : {}) };
+  }
+
+  private async historyRestore(id: number, frame = 0): Promise<HistoryEntryInfo | null> {
+    const st0 = this.histStates.get(id);
+    if (!st0 || !this.journal.plan(id, frame)) return null;
+    // Szenenstand (Task_43): Szene des Eintrags übernehmen, bevor sein Zustand eingesetzt wird
+    let switched = false;
+    if (st0.doc && st0.doc !== this.applied) {
+      if (this.pumping) return null;
+      this.scene = st0.doc;
+      this.restoringScene = true;
+      try {
+        if (!(await this.applyScene(st0.doc))) return null;
+      } finally {
+        this.restoringScene = false;
+      }
+      switched = true;
+    }
+    const st = this.histStates.get(id);
+    const e = this.histRing?.get(id);
+    const s = this.solver;
+    const gpu = this.histGpu;
+    const plan = this.journal.plan(id, frame);
+    if (!st || st !== st0 || !e || !s || !gpu || !plan) return null;
+    const bal = await st.bal;
+    if (this.solver !== s || this.histRing?.get(id) !== e) return null;
+    if (!plan.fromCurrent) {
+      const enc = this.ctx.device.createCommandEncoder({ label: "history-restore" });
+      gpu.encodeRestore(enc, e.slot, this.stateRegions());
+      this.ctx.device.queue.submit([enc.finish()]);
+      this.restoreEntryState(st, bal);
+    }
+    // Bild-Journal (Task_43): reine Leitungsbilder mit ihrem Zeitschritt nachrechnen, je Bild ein Auftrag
+    const frames = this.journal.frames(id);
+    replayHeatFrames(this.ctx.device, s, frames.slice(plan.start, frame));
+    this.journal.arrive(id, frame);
+    this.flowOverlay?.resetParticles();
+    this.governor.reset();
+    this.dirty = true;
+    this.resetWindow();
+    if (switched && st.doc) this.onSceneState?.(st.doc);
+    const at = frame === 0 ? e : (frames[frame - 1] as GpuJournalFrame);
+    return {
+      id: e.id,
+      time: at.time,
+      stepCount: at.stepCount,
+      ...(frame === 0 && e.jump ? { jump: e.jump } : {}),
+    };
+  }
+
+  /** CPU-Teil eines Eintrags einsetzen (die GPU-Puffer sind schon zurückkopiert) */
+  private restoreEntryState(st: GpuEntryState, bal: GpuBalanceState): void {
+    const s = this.solver as GpuHeatSolver;
+    s.restoreState(st.heat, bal);
+    this.timeBase = st.timeBase;
+    this.stepBase = st.stepBase;
+    this.convFlowT0 = st.convFlowT0;
+    this.flowClock = st.flowClock ? { ...st.flowClock } : null;
+    this.bank.restore(st.bank);
+    this.ctlTime = st.ctlTime;
+    this.reading = st.reading;
+    this.sunBeta = st.sunBeta;
+    this.sunRequested = st.sunRequested;
+    this.sunState = st.sunState ? { ...st.sunState } : null;
+    if (st.sunS !== this.sunS) {
+      this.sunS = st.sunS;
+      this.radiation?.setSun(st.sunS);
+    }
+    this.radDtLimit = st.radDtLimit;
+    if (this.radiation) this.radiation.jInitPending = st.jInit;
+  }
+
+  /** Vorschaubild eines Eintrags (Task_43): θ aus dem Platz zurücklesen, Blockmittel in K */
+  async historyThumb(id: number, max = 64): Promise<HistoryThumb | null> {
+    const e = this.histRing?.get(id);
+    const s = this.solver;
+    const gpu = this.histGpu;
+    if (!e || !s || !gpu || !this.histStates.has(id)) return null;
+    const n = s.nx * s.ny;
+    const device = this.ctx.device;
+    const buf = device.createBuffer({
+      label: "history-thumb",
+      size: 4 * n,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    try {
+      const enc = device.createCommandEncoder({ label: "history-thumb" });
+      gpu.encodeCopyOut(enc, e.slot, 0, buf, 4 * n);
+      device.queue.submit([enc.finish()]);
+      await buf.mapAsync(GPUMapMode.READ);
+      const theta = new Float32Array(buf.getMappedRange().slice(0));
+      buf.unmap();
+      return blockMean(theta, s.nx, s.ny, max, s.tRef);
+    } catch {
+      return null;
+    } finally {
+      buf.destroy();
+    }
+  }
+
+  private async historyRun(op: HistoryOp): Promise<HistoryResult> {
+    let entry: HistoryEntryInfo | null = null;
+    if (op.op === "budget") {
+      this.histBudget = Math.max(0, op.bytes);
+      this.dropHistoryGpu();
+    } else if (op.op === "capture") entry = this.historyCapture(op.jump);
+    else if (op.op === "restore") entry = await this.historyRestore(op.entry, op.frame ?? 0);
+    else if (op.op === "truncate") {
+      this.histRing?.truncateAfter(op.entry);
+      for (const k of [...this.histStates.keys()]) if (k > op.entry) this.histStates.delete(k);
+      this.journal.truncate(op.entry, op.frame ?? 0);
+    } else if (op.op === "clear") {
+      this.histRing?.clear();
+      this.histStates.clear();
+      this.journal.clear();
+    } else if (op.op === "thumb")
+      return { info: this.historyInfo(), entry: null, thumb: await this.historyThumb(op.entry, op.max) };
+    return { info: this.historyInfo(), entry };
+  }
+
+  async historySeek(target: HistoryTarget): Promise<HistoryEntryInfo | null> {
+    if (this.running || this.steadyCtl) return null;
+    const e = await this.history.seek(target);
+    this.emit();
+    return e;
+  }
+
+  async historyStep(direction: -1 | 1, big = false): Promise<HistoryEntryInfo | null> {
+    if (this.running || this.steadyCtl) return null;
+    const e = await this.history.step(direction, big);
+    this.emit();
+    return e;
+  }
+
+  setHistoryBudget(bytes: number): void {
+    void this.history.setBudget(bytes);
   }
 
   private disposeGpu(): void {

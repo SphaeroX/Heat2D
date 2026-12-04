@@ -55,3 +55,26 @@ export const MODES: Record<AccuracyMode, ModeConfig> = {
 export function modeConfig(mode: AccuracyMode): ModeConfig {
   return MODES[mode];
 }
+
+/** Laufzeitwarnungen (Task_24): maschinenlesbar für Oberfläche und Kommando-API. */
+export type RuntimeWarning = "convectionOff";
+
+export interface ConvectionState {
+  /** Szene hat Strömung eingeschaltet */
+  flow: boolean;
+  /** Strömung kann auf diesem Rechenweg nicht laufen (CPU-Modus; dort gibt es einen eigenen Hinweis) */
+  unsupported?: boolean;
+  timeMode: "transient" | "conduction";
+}
+
+/**
+ * Leitungs-Zeitraffer mit Strömung: das Strömungsfeld ist eingefroren und transportiert keine Wärme
+ * (Advektion aus, Task_15) – Konvektion wird nicht gerechnet.
+ */
+export function convectionOff(s: ConvectionState): boolean {
+  return s.flow && !s.unsupported && s.timeMode === "conduction";
+}
+
+export function runtimeWarnings(s: ConvectionState): RuntimeWarning[] {
+  return convectionOff(s) ? ["convectionOff"] : [];
+}

@@ -2,6 +2,35 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [Unveröffentlicht]
+
+## [1.1.0] – 2026-12-04
+
+### Neu
+
+- **Verlauf Stufe 2:** Zurückspulen trifft jetzt jedes gerechnete Bild exakt, nicht nur die gesicherten Zeitpunkte (Neuberechnung ab dem nächsten Schlüssel; im GPU-Modus für reine Wärmeleitung). Bearbeitungen leeren den Verlauf nicht mehr: Spulen vor eine Bearbeitung zeigt die damalige Szene und rechnet mit ihr weiter (rückgängig machbar). Vorschaubild beim Überfahren der Zeitleiste, Marken für Szenenstände, **Video aus dem Verlauf** im Teilen-Dialog.
+- **Lektionen, Ansicht per API und Kleinigkeiten:** Lektionen (Galerie-Reiter „Lektionen“, Adresse `?lesson=<id>&step=<n>`, auch eingebettet) führen mit Erklärtext und Weiter/Zurück durch Beispielszenen; Kommandos `view.get`/`view.set` (Feld, Farbskala, Bereich, Isothermen, Overlays, Temperatureinheit); **Alles verschieben/skalieren** (Menü Bearbeiten, Kommando `scene.transformAll`, ein Undo); Farbskala **Graustufen** (gleichabständig in L*); Anzeigeeinheit **°F**.
+- **Berichte** (Datei → Bericht erstellen …): Szene, Materialien mit Quellen, Ergebnisbild, Sensoren mit Mittel/Min/Max und Graph, Energiebilanz, Genauigkeitsampel, Annahmen; als PDF, HTML oder Markdown-ZIP, DE/EN, A4/Letter, offline; Kommando `report.create` für Skripte und KI.
+- **Ausströmrichtung der Ventilatoren:** Pfeile im Feld, Austrittsfläche im Inspector (Kante oder Winkel) oder per Klick im Feld wählbar (auch Alt-Klick), „Umkehren“; Szenenfeld `role.outlet` (optional, kein Versionssprung).
+- **Behälter mit Füllung:** Jede Form (außer Ventilatoren) kann ein Behälter sein – Wanddicke, Füllung mit Füllstand, Leerraum, Rechtecke oben offen, „Auflösen“ in Einzelformen; Galeriebeispiel „Messingtopf mit Wasser“; API `shape.setContainer`, `shape.dissolveContainer`, `container` in `shape.add`.
+- **Schwerkraft einstellbar:** Erde, Mond, Mars, 0 g oder eigener Betrag; Richtung als Winkel oder radial zu einem Zentrum (Szenen-Tab, Abschnitt Strömung), Pfeil im Feld; Szenenfeld `gravity` (optional, kein Versionssprung), Kommando `scene.setGravity`. Ra nutzt |g| und die Ausdehnung in Schwerkraftrichtung.
+- **Zusatzansichten:** Feld „Energie“ (ρc_p·(T − T_Anfang) in kJ/m³ bzw. MJ/m³), Wärmestromlinien, Geschwindigkeitspfeile, Lineale, Raster (Fangraster), Sichtfaktorlinien und Sonnenstrahlen mit Schattenkanten (Anzeigeoptionen); Feldleser zeigt e, |u| und |q| unter dem Zeiger; alles auch im PNG- und Video-Export. Im CPU-Modus nur Lineale und Raster.
+- **Beschriftungen und Bilder im Feld:** Werkzeug „Text“ (T), Beschriftungen an Körpern mit `{name}`, `{T}` (Mitteltemperatur), `{P}` (Leistung), Bilder aus Datei (PNG/JPEG/SVG) und Clipart vor oder hinter dem Feld (Hintergrundbild zum Vergleich), Graph im Feld; Uhr, Texte und Bilder im PNG- und Video-Export; Szenenfeld `annotations` (optional, kein Versionssprung), Kommandos `label.*` und `image.*`. Eigene Bilder nur in der Datei, nicht im Teilen-Link.
+- **Verschatter (Wolken, Bäume):** Objekte, die nur das direkte Sonnenlicht abschwächen (Durchlässigkeit τ), ruhend oder mit gleichförmiger Bewegung und Wiedereintritt am Rand; Einfügen → Wolke/Baum, Abschnitt „Verschatter“ im Szenen-Tab, eigene Grafiken im Feld; Schattenkanten exakt (Streifengrenzen), Bilanzposten „verschattet“; Szenenfeld `sunShades` (optional, kein Versionssprung); Kommandos `shade.add`, `shade.update`, `shade.remove`.
+- **Spiegel, Heliostaten und Photovoltaik:** Materialfeld `solarSpecular` (spiegelnder Anteil der Sonnenreflexion; Reflexionsgesetz mit bis zu 64 Mehrfachreflexionen, Bilanz exakt), Formfelder `heliostat` (Zielpunkt; spiegelnde Normale = Winkelhalbierende von Sonne und Ziel, optisch nachgeführt) und `photovoltaic` (Wirkungsgrad η: η·absorbiert wird als elektrische Leistung entnommen); Inspector-Abschnitt „Sonne“, Spiegelebene und Ziel im Feld, „PV … W/m“ in der Statuszeile; Kommando `shape.setSolar`, `sim.status` mit `sun.electric`.
+- **Partikel mit Wärme und Rückwirkung:** Schalter „Wärme“ je Partikel (Temperatur, Wärmekapazität; Wärmeübergang nach Ranz-Marshall), Thermophorese nach Talbot et al. (1980) mit Leitfähigkeit des Partikels, Schalter „Rückwirkung“ (`particleCoupling`): Wärme, Stoßwärme ½m(1−e²)v_n² und Widerstandskraft gehen erhaltend ins Temperaturfeld bzw. die Strömung (GPU und CPU), eigene Bilanzposten „Partikel“ und „mechanische Arbeit“; Kommando `particle.setCoupling`, `particles.read` mit Temperatur und Energiestand.
+- **Partikel:** Kugeln mit Durchmesser und Dichte fallen, steigen oder treiben unter Schwerkraft, Auftrieb und Widerstand (Stokes/Schiller-Naumann) im Fluid der Szene, prallen an Körpern (Stoßzahl `restitution` je Material) und aneinander ab; **Partikelquellen** mit Rate; vorgegebene Linear- oder Kreisbewegung, Thermometer und Anemometer können an Partikeln hängen. Einfügen → Partikel/Partikelquelle, Bearbeitung im Szenen-Tab; Szenenfelder `particles`, `particleFeeders`, `particleCollisions` (optional, kein Versionssprung); Kommandos `particle.*`, `feeder.*`, `sensor.attach`, `particles.read`.
+- **Wärmestromsensor für alle Übertragungsarten:** Der Sensor misst Leitung + Enthalpiestrom der Strömung ρc_p·u·(T − T_ref) + Strahlung (Nettoaustausch der Flächenstücke über die Linie); die Anteile stehen in der Sensorliste, in `sensors.read` (`parts`), im Verlauf und in der CSV. Ein geschlossener Linienzug schließt die Zellbilanz.
+- **Verlust in die Tiefe und Randprofile:** Dünne Bauteile geben über Vorder- und Rückseite Wärme ab (Szenenfeld `depthLoss`, h je Seite und T∞; Quelle 2h(T − T∞)/Tiefe, voll implizit, eigener Bilanzposten, Biot-Hinweis), feste Randtemperaturen mit Profil entlang der Seite (`profile`); Kommandos `scene.setDepthLoss`, `scene.setBoundary` mit `profile`.
+- **Wärmetropfer und veränderliche Quellen:** Werkzeug „Wärme“ (W) heizt bzw. kühlt (Umschalt) bei laufender Simulation unter dem Zeiger, eigener Bilanzposten, Kommando `sim.heatBrush`; Wärmequellen als Thermistor (PTC/NTC, Felder `role.thermistor`), Zeitprofile für Wärmequellen und feste Temperaturen (`role.schedule`, optional, kein Versionssprung).
+- Pfadformen (Spline, Freihand, Knoten bearbeiten), Vereinigen/Abziehen/Schnitt; Drehen mit Griff und Drehpunkt, Sperren.
+- Materialfarben und -muster; Verlaufspuffer zum Zurückspulen; Warnung, wenn im Leitungs-Zeitraffer die Konvektion fehlt.
+
+### Geändert
+
+- Mit Strömung **ruhen fremde Fluide** (nur Leitung); welches Fluid strömt, wählt das neue Feld `flow.fluid` (Standard: Hintergrund bzw. erstes Fluid). Szenen ohne Strömung rechnen unverändert.
+- Ventilatoren auf Ellipsen, Polygonen und Pfadformen wirken jetzt in ihrer **echten Form** statt im umschreibenden Rechteck (Ellipse: etwa 78,5 % der bisherigen Fläche, Löcher ausgenommen). Rechteck-Ventilatoren ohne Austrittsfläche rechnen unverändert.
+
 ## [1.0.0] – 2026-12-03
 
 Erste Version. Heat2D simuliert Wärmeübertragung in 2D-Schnitten auf der GPU und belegt seine Zahlen mit Benchmarks.

@@ -55,7 +55,7 @@ Modus „Genau“ auf der Entwicklungs-GPU; die Validierungsgalerie (Datei → G
 ## Installieren
 
 - **Browser:** <https://sphaerox.github.io/Heat2D/> in Chrome oder Edge ab Version 113 öffnen; über das Installieren-Symbol der Adressleiste als App einrichten.
-- **Windows:** Installer selbst bauen (`npm run tauri build`, siehe unten) – `Heat2D_1.0.0_x64-setup.exe` bzw. `.msi`. Die Pakete sind nicht signiert; SmartScreen zeigt beim ersten Start eine Warnung. WebView2 wird bei Bedarf mitinstalliert.
+- **Windows:** Installer `Heat2D_1.1.0_x64-setup.exe` bzw. `.msi` von den [Releases](https://github.com/SphaeroX/Heat2D/releases) laden oder selbst bauen (`npm run tauri build`, siehe unten). Die Pakete sind nicht signiert; SmartScreen zeigt beim ersten Start eine Warnung. WebView2 wird bei Bedarf mitinstalliert.
 - **Ohne WebGPU** startet Heat2D automatisch im CPU-Modus (Hinweis in der App).
 
 ## Entwickeln

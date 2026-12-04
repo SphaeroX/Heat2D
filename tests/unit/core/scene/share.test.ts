@@ -10,6 +10,7 @@ import {
   embedOptionsFromUrl,
   encodeShareFragment,
   MAX_SHARE_CHARS,
+  materialsFromUrl,
   ShareError,
   shareUrl,
 } from "../../../../src/core/scene/share";
@@ -91,5 +92,14 @@ describe("Teilen-Link", () => {
       sensors: false,
     });
     expect(embedOptionsFromUrl("https://x/")).toEqual({ embed: false, controls: true, sensors: false });
+  });
+});
+
+describe("Einbettung: Materialdarstellung (Task_25)", () => {
+  it("materials=0/1 im Link, sonst keine Vorgabe", () => {
+    expect(materialsFromUrl("https://x/?embed=1&materials=0")).toBe(false);
+    expect(materialsFromUrl("https://x/?embed=1&materials=1")).toBe(true);
+    expect(materialsFromUrl("https://x/?embed=1")).toBeNull();
+    expect(materialsFromUrl("kein link")).toBeNull();
   });
 });

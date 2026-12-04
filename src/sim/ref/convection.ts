@@ -30,6 +30,21 @@ export interface ConvectionParams {
   gBeta: number;
   /** Bezugstemperatur des Auftriebs und Temperatur einströmenden Fluids, K (bzw. gleich verschoben wie T) */
   tb: number;
+  /**
+   * Richtung der Schwerkraft (Task_32): gleichförmig als Einheitsvektor von g (fehlt: (0, −1), bisheriger
+   * v-Pfad) oder radial zum Zentrum (x, y in m, Ursprung linke untere Gebietsecke). Betrag steckt in gBeta.
+   */
+  gravity?: BuoyancyGravity;
+}
+
+/** Richtung des Auftriebs im Löser: Einheitsvektor von g bzw. Zentrum der Zentralkraft (m). */
+export type BuoyancyGravity =
+  | { kind: "uniform"; x: number; y: number }
+  | { kind: "radial"; x: number; y: number };
+
+/** Bisheriger Pfad (nur v-Knoten, bitgleich)? */
+export function isDefaultBuoyancy(g: BuoyancyGravity | undefined): boolean {
+  return g === undefined || (g.kind === "uniform" && g.x === 0 && g.y === -1);
 }
 
 /** Volumenströme je MAC-Fläche (m²/s je m Tiefe): fu = θ_u u Δy, fv = θ_v v Δx. */
@@ -69,8 +84,62 @@ export function addBuoyancy(
 }
 
 /**
+ * Auftrieb f = −β (T̄ − T_b) g an freien u- und v-Knoten (Task_32, Aufarbeitung 2), addiert in `outU`/`outV`.
+ * Standardrichtung: exakt `addBuoyancy` (v-Knoten). Gleichförmig: b = −gβ·d. Radial: b aus dem diskreten
+ * Gradienten von r (Abstände der Zellmitten) – well-balanced für T linear in r.
+ */
+export function addBuoyancyForces(
+  geo: FlowGeometry,
+  T: Float64Array,
+  params: ConvectionParams,
+  outU: Float64Array,
+  outV: Float64Array,
+): void {
+  const { gBeta, tb, gravity } = params;
+  if (gBeta === 0) return;
+  if (gravity === undefined || isDefaultBuoyancy(gravity)) {
+    addBuoyancy(geo, T, gBeta, tb, outV);
+    return;
+  }
+  const { nx, ny, dx, dy } = geo;
+  let r: Float64Array | undefined;
+  if (gravity.kind === "radial") {
+    r = new Float64Array(nx * ny);
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++)
+        r[j * nx + i] = Math.hypot((i + 0.5) * dx - gravity.x, (j + 0.5) * dy - gravity.y);
+  }
+  const bu = -gBeta * gravity.x;
+  const bv = -gBeta * gravity.y;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 1; i < nx; i++) {
+      const k = uIndex(nx, i, j);
+      if (geo.uKind[k] !== 0) continue;
+      const pW = j * nx + i - 1;
+      const pE = pW + 1;
+      const b = r ? (gBeta * ((r[pE] as number) - (r[pW] as number))) / dx : bu;
+      if (b === 0) continue;
+      const tu = 0.5 * ((T[pW] as number) + (T[pE] as number));
+      outU[k] = (outU[k] as number) + b * (tu - tb);
+    }
+  }
+  for (let j = 1; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = vIndex(nx, i, j);
+      if (geo.vKind[k] !== 0) continue;
+      const pS = (j - 1) * nx + i;
+      const pN = j * nx + i;
+      const b = r ? (gBeta * ((r[pN] as number) - (r[pS] as number))) / dy : bv;
+      if (b === 0) continue;
+      const tv = 0.5 * ((T[pS] as number) + (T[pN] as number));
+      outV[k] = (outV[k] as number) + b * (tv - tb);
+    }
+  }
+}
+
+/**
  * Zeitschritt der Kopplung: CFL der Strömung (`flowTimeStep`) und zusätzlich das Beschleunigungskriterium
- * Δt ≤ √(CFL·h/|a|max) mit der Auftriebsbeschleunigung a = gβ(T − T_b) an freien v-Knoten – sonst beschleunigt
+ * Δt ≤ √(CFL·h/|a|max) mit der Auftriebsbeschleunigung an allen freien u- und v-Knoten (Task_32) – sonst beschleunigt
  * der Auftrieb ruhende Luft in einem langen Schritt weit über die CFL-Grenze (Befund Task_17). Ventilatoren
  * zählen nicht (weiche Vorgabe κ = ½/Δt begrenzt sich selbst).
  */
@@ -84,9 +153,11 @@ export function coupledTimeStep(
 ): number {
   const dt = flowTimeStep(pr, geo, st.flow, cfl, dtMax);
   if (params.gBeta === 0) return dt;
+  const au = new Float64Array(st.flow.u.length);
   const a = new Float64Array(st.flow.v.length);
-  addBuoyancy(geo, st.T, params.gBeta, params.tb, a);
+  addBuoyancyForces(geo, st.T, params, au, a);
   let amax = 0;
+  for (const x of au) amax = Math.max(amax, Math.abs(x));
   for (const x of a) amax = Math.max(amax, Math.abs(x));
   return amax > 0 ? Math.min(dt, Math.sqrt((cfl * Math.min(geo.dx, geo.dy)) / amax)) : dt;
 }
@@ -122,6 +193,40 @@ export function emptyAdvectionPower(): AdvectionPower {
 }
 
 /**
+ * Advektive Wärmeströme je MAC-Fläche (W/m, positiv in +x bzw. +y): ρc_p F T_Fläche mit MUSCL (van Leer),
+ * am Gebietsrand einströmend `tin`, ausströmend T_p. Gemeinsam für `advectionRate` und die
+ * Wärmestromsensoren (Task_37) – dieselbe Funktion von beiden Seiten.
+ */
+export function advectiveFaceFlux(
+  nx: number,
+  ny: number,
+  T: ArrayLike<number>,
+  fu: ArrayLike<number>,
+  fv: ArrayLike<number>,
+  cf: number,
+  tin: number,
+): { hx: (i: number, j: number) => number; hy: (i: number, j: number) => number } {
+  const t = (i: number, j: number) => T[j * nx + i] as number;
+  const tOr = (i: number, j: number) => (i >= 0 && i < nx && j >= 0 && j < ny ? t(i, j) : Number.NaN);
+  // Wärmestrom durch die x-Fläche (i, j) zwischen Zelle (i−1, j) und (i, j), positiv in +x
+  const hx = (i: number, j: number): number => {
+    const F = fu[uIndex(nx, i, j)] as number;
+    if (F === 0) return 0;
+    if (i === 0) return cf * F * (F > 0 ? tin : t(0, j));
+    if (i === nx) return cf * F * (F > 0 ? t(nx - 1, j) : tin);
+    return cf * F * muscl(F, tOr(i - 2, j), t(i - 1, j), t(i, j), tOr(i + 1, j));
+  };
+  const hy = (i: number, j: number): number => {
+    const F = fv[vIndex(nx, i, j)] as number;
+    if (F === 0) return 0;
+    if (j === 0) return cf * F * (F > 0 ? tin : t(i, 0));
+    if (j === ny) return cf * F * (F > 0 ? t(i, ny - 1) : tin);
+    return cf * F * muscl(F, tOr(i, j - 2), t(i, j - 1), t(i, j), tOr(i, j + 1));
+  };
+  return { hx, hy };
+}
+
+/**
  * Netto-Zufuhr durch Advektion je Zelle A_p (W/m) für das Temperaturfeld T bei den Flächenflüssen
  * (fu, fv). Gebietsrand: einströmend mit `tin`, ausströmend mit T_p. Jede Fläche wird von beiden Seiten
  * mit derselben Funktion berechnet → innere Flüsse heben sich exakt auf. Feste Zellen bekommen ihren
@@ -140,23 +245,7 @@ export function advectionRate(
   out: Float64Array = new Float64Array(T.length),
   power?: AdvectionPower,
 ): Float64Array {
-  const t = (i: number, j: number) => T[j * nx + i] as number;
-  const tOr = (i: number, j: number) => (i >= 0 && i < nx && j >= 0 && j < ny ? t(i, j) : Number.NaN);
-  // Wärmestrom durch die x-Fläche (i, j) zwischen Zelle (i−1, j) und (i, j), positiv in +x
-  const hx = (i: number, j: number): number => {
-    const F = fu[uIndex(nx, i, j)] as number;
-    if (F === 0) return 0;
-    if (i === 0) return cf * F * (F > 0 ? tin : t(0, j));
-    if (i === nx) return cf * F * (F > 0 ? t(nx - 1, j) : tin);
-    return cf * F * muscl(F, tOr(i - 2, j), t(i - 1, j), t(i, j), tOr(i + 1, j));
-  };
-  const hy = (i: number, j: number): number => {
-    const F = fv[vIndex(nx, i, j)] as number;
-    if (F === 0) return 0;
-    if (j === 0) return cf * F * (F > 0 ? tin : t(i, 0));
-    if (j === ny) return cf * F * (F > 0 ? t(i, ny - 1) : tin);
-    return cf * F * muscl(F, tOr(i, j - 2), t(i, j - 1), t(i, j), tOr(i, j + 1));
-  };
+  const { hx, hy } = advectiveFaceFlux(nx, ny, T, fu, fv, cf, tin);
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const p = j * nx + i;
@@ -209,6 +298,8 @@ export interface CoupledStepResult {
   /** Wärmestrom aus festen Zellen (Leitung + Advektion), J/m */
   fixed: number;
   source: number;
+  /** Wärmeverlust in die Tiefe (Task_36), J/m; fehlt ohne */
+  depth?: number;
   supplied: number;
 }
 
@@ -223,16 +314,26 @@ export function stepCoupled(
   st: CoupledState,
   dt: number,
   params: ConvectionParams,
-  opts: { tol?: number; fans?: FanNodes } = {},
+  opts: {
+    tol?: number;
+    fans?: FanNodes;
+    /** Partikelkraft je Masse an den Knoten (Task_39), m/s²; nur freie Knoten wirken (stepFlow) */
+    particleForce?: { u: ArrayLike<number>; v: ArrayLike<number> } | null;
+  } = {},
 ): CoupledStepResult {
   const { nx, ny } = coef.grid;
   const n = nx * ny;
   const fu0 = new Float64Array(st.flow.u.length);
   const fv0 = new Float64Array(st.flow.v.length);
-  addBuoyancy(geo, st.T, params.gBeta, params.tb, fv0);
+  addBuoyancyForces(geo, st.T, params, fu0, fv0);
   if (opts.fans) {
     addFanForce(geo.uKind, st.flow.u, opts.fans.uTarget, opts.fans.uWeight, dt, fu0);
     addFanForce(geo.vKind, st.flow.v, opts.fans.vTarget, opts.fans.vWeight, dt, fv0);
+  }
+  const pf = opts.particleForce;
+  if (pf) {
+    for (let k = 0; k < fu0.length; k++) fu0[k] = (fu0[k] as number) + (pf.u[k] as number);
+    for (let k = 0; k < fv0.length; k++) fv0[k] = (fv0[k] as number) + (pf.v[k] as number);
   }
   stepFlow(pr, geo, st.flow, dt, { tol: opts.tol, force: { u: fu0, v: fv0 } });
   const { fu, fv } = faceFluxes(geo, st.flow.u, st.flow.v);
@@ -270,6 +371,12 @@ export function stepCoupled(
     for (let j = 0; j < ny - 1; j++)
       for (let i = 0; i < nx; i++) face(j * nx + i, (j + 1) * nx + i, coef.gy[j * nx + i] as number);
     acc.fixed += w * dt * (fx + pw.fixed);
+    const dl = coef.depth;
+    if (dl) {
+      let sd = 0;
+      for (let p = 0; p < n; p++) if (fixed[p] !== 1) sd += dl.Tb - (T[p] as number);
+      acc.depth = (acc.depth ?? 0) + w * dt * dl.A * sd;
+    }
     for (let p = 0; p < n; p++) r[p] = (r[p] as number) + (a[p] as number);
     return r;
   };
@@ -298,7 +405,13 @@ export function stepCoupled(
   for (let p = 0; p < n; p++) if (fixed[p] !== 1) q += coef.source[p] as number;
   acc.source = q * dt;
   acc.supplied =
-    acc.boundary.west + acc.boundary.east + acc.boundary.south + acc.boundary.north + acc.fixed + acc.source;
+    acc.boundary.west +
+    acc.boundary.east +
+    acc.boundary.south +
+    acc.boundary.north +
+    acc.fixed +
+    acc.source +
+    (acc.depth ?? 0);
   st.T = T2;
   st.time += dt;
   st.steps++;

@@ -93,3 +93,77 @@ describe("Ansicht → Darstellung (Bereich, Isothermen, Pfeilreferenz)", () => {
     expect(v.stats).toBe(true);
   });
 });
+
+describe("Materialdarstellung (Task_25)", () => {
+  it("Standard an; Speicherwert wird gelesen; unbekannte Werte fallen auf den Standard zurück", () => {
+    expect(DEFAULT_VIEW_SETTINGS.materials).toBe(true);
+    expect(parseViewSettings(JSON.stringify({ materials: false })).materials).toBe(false);
+    expect(parseViewSettings(JSON.stringify({ materials: "ja" })).materials).toBe(true);
+    expect(parseViewSettings(JSON.stringify({ field: "material" })).field).toBe("material");
+  });
+
+  it("Mischung bei eingeschaltetem Schalter, aus bei ausgeschaltetem; Ansicht „Material“ deckend über der Temperatur", () => {
+    const v = (s: Partial<typeof DEFAULT_VIEW_SETTINGS>, flow: { maxSpeed: number } | null = null) =>
+      resolveVisual({ ...DEFAULT_VIEW_SETTINGS, ...s }, "°C", null, null, 293.15, flow);
+    expect(v({}).materialLayer).toBe("blend");
+    expect(v({ materials: false }).materialLayer).toBe("off");
+    expect(v({ field: "speed" }, { maxSpeed: 1 }).materialLayer).toBe("blend");
+    const m = v({ field: "material", materials: false });
+    expect(m.materialLayer).toBe("full");
+    // darunter rechnet und zeichnet die Laufzeit weiter die Temperatur; Isothermen/Pfeile wie gewohnt
+    expect(m.field).toBe("temperature");
+    expect(m.isotherms).not.toBeNull();
+  });
+});
+
+describe("Ansichten aus Task_33", () => {
+  it("neue Schalter standardmäßig aus, Rundreise, Feld „Energie“ wird gelesen", () => {
+    expect(DEFAULT_VIEW_SETTINGS).toMatchObject({
+      fluxLines: false,
+      velocityArrows: false,
+      rulers: false,
+      grid: false,
+      viewFactors: false,
+      sunRays: false,
+    });
+    const s = {
+      ...DEFAULT_VIEW_SETTINGS,
+      field: "energy" as const,
+      fluxLines: true,
+      velocityArrows: true,
+      rulers: true,
+      grid: true,
+      viewFactors: true,
+      sunRays: true,
+    };
+    expect(parseViewSettings(serializeViewSettings(s))).toEqual(s);
+    expect(parseViewSettings(JSON.stringify({ fluxLines: 1, field: "energie" }))).toEqual(
+      DEFAULT_VIEW_SETTINGS,
+    );
+  });
+
+  it("Energie: Bereich aus der Messung (J/m³), ohne Isothermen und Pfeile; ohne Messung ±1", () => {
+    const s = { ...DEFAULT_VIEW_SETTINGS, field: "energy" as const };
+    const v = resolveVisual(s, "°C", null, null, 293.15, null, { min: -2e6, max: 5e6 });
+    expect(v.field).toBe("energy");
+    expect(v.speedRange).toEqual({ min: -2e6, max: 5e6 });
+    expect(v.isotherms).toBeNull();
+    expect(v.arrows).toBeNull();
+    expect(v.extras.energy).toBe(true);
+    expect(resolveVisual(s, "°C", null, null, 293.15).speedRange).toEqual({ min: -1, max: 1 });
+  });
+
+  it("Zusatzansichten: Wärmestromlinien nur bei Temperatur/Energie, Geschwindigkeitspfeile nur mit Strömung", () => {
+    const s = { ...DEFAULT_VIEW_SETTINGS, fluxLines: true, velocityArrows: true, rulers: true };
+    const flow = { maxSpeed: 0.1 };
+    expect(resolveVisual(s, "°C", null, null, 293.15).extras).toMatchObject({
+      fluxLines: true,
+      velocityArrows: false,
+      rulers: true,
+    });
+    expect(resolveVisual(s, "°C", null, null, 293.15, flow).extras.velocityArrows).toBe(true);
+    expect(resolveVisual({ ...s, field: "speed" }, "°C", null, null, 293.15, flow).extras.fluxLines).toBe(
+      false,
+    );
+  });
+});

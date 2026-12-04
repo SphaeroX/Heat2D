@@ -7,6 +7,7 @@
 
 import type { RadiationModel } from "../radiation/model";
 import type { GpuHeatSolver } from "./heat-solver";
+import type { StateRegion } from "./history";
 import shaderCode from "./radiation.wgsl?raw";
 
 const WG = 64;
@@ -23,7 +24,7 @@ const USES: Record<Pipe, number[]> = {
   irradiance: [0, 7, 8, 9, 10, 12],
   patchcoef: [0, 1, 6, 10, 12, 13],
   cellsrc: [0, 13, 14, 15, 17],
-  combine: [0, 4, 5, 16, 17, 18, 19, 20],
+  combine: [0, 4, 5, 16, 17, 18, 19, 20, 21],
 };
 
 export class GpuRadiation {
@@ -46,10 +47,19 @@ export class GpuRadiation {
   private readonly sunBuf: GPUBuffer;
   private readonly heatBuf: GPUBuffer;
   private uctl: GPUBuffer;
+  private readonly brushBuf: GPUBuffer;
+  /** je Wärmequelle: Stellgröße, Profilfaktor, α, T₀ (Task_17/35) */
+  private ctlU = new Float64Array(0);
+  private modScale: Float64Array | null = null;
+  private modAlpha: Float64Array | null = null;
+  private modRef: Float64Array | null = null;
+  private brushOn = false;
   private combineGroups: GPUBindGroup[];
   private counts = { nVF: 0, nTot: 0, nCells: 0 };
   private sweeps = 8;
   private needInit = true;
+  /** Radiosität J (warm gestartet, Zustand für den Verlauf, Task_26) */
+  private ja: GPUBuffer | null = null;
   private destroyed = false;
   private model: RadiationModel | null = null;
   private longwave = false;
@@ -91,6 +101,11 @@ export class GpuRadiation {
       usage: st,
     });
     this.uctl = device.createBuffer({ label: "radiation-u-ctl", size: 16, usage: st });
+    this.brushBuf = device.createBuffer({
+      label: "radiation-brush",
+      size: Math.max(16, this.n * 4),
+      usage: st,
+    });
     const none = new Uint32Array(2 * this.n);
     for (let p = 0; p < this.n; p++) none[2 * p] = NO_HEATER;
     device.queue.writeBuffer(this.heatBuf, 0, none);
@@ -115,6 +130,7 @@ export class GpuRadiation {
           { binding: 18, resource: { buffer: this.sunBuf } },
           { binding: 19, resource: { buffer: this.heatBuf } },
           { binding: 20, resource: { buffer: this.uctl } },
+          { binding: 21, resource: { buffer: this.brushBuf } },
         ],
       }),
     );
@@ -134,7 +150,7 @@ export class GpuRadiation {
   }
 
   private syncActive(): void {
-    this.heat.setRadiationActive(this.longwave || this.sunOn || this.heatersOn);
+    this.heat.setRadiationActive(this.active);
   }
 
   /**
@@ -240,6 +256,7 @@ export class GpuRadiation {
     };
     const JA = empty("radiation-ja", 4 * nVF);
     const JB = empty("radiation-jb", 4 * nVF);
+    this.ja = JA;
     const lo = this.heat.sensorSource().lo;
     const T = this.heat.buffers;
     const group = (pipe: Pipe, extra: Record<number, GPUBuffer>) =>
@@ -300,28 +317,69 @@ export class GpuRadiation {
       data[2 * p + 1] = u[0] as number;
     }
     this.device.queue.writeBuffer(this.heatBuf, 0, data);
-    if (this.uctl.size < Math.max(16, 4 * count)) {
+    if (this.uctl.size < Math.max(16, 16 * count)) {
       this.uctl.destroy();
       this.uctl = this.device.createBuffer({
         label: "radiation-u-ctl",
-        size: Math.max(16, 4 * count),
+        size: Math.max(16, 16 * count),
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       });
       this.combineGroups = this.makeCombineGroups();
     }
-    this.device.queue.writeBuffer(this.uctl, 0, new Float32Array(Math.max(4, count)).fill(1));
+    this.ctlU = new Float64Array(count).fill(1);
+    this.modScale = this.modAlpha = this.modRef = null;
+    this.writeCtl();
     this.heatersOn = !!cells && count > 0;
     this.syncActive();
   }
 
+  private writeCtl(): void {
+    const k = this.ctlU.length;
+    const d = new Float32Array(Math.max(4, 4 * k));
+    const tRef = this.heat.tRef;
+    for (let i = 0; i < k; i++) {
+      d[4 * i] = (this.ctlU[i] as number) * (this.modScale ? (this.modScale[i] as number) : 1);
+      const a = this.modAlpha ? (this.modAlpha[i] as number) : 0;
+      d[4 * i + 1] = a;
+      d[4 * i + 2] = a !== 0 && this.modRef ? (this.modRef[i] as number) - tRef : 0;
+    }
+    this.device.queue.writeBuffer(this.uctl, 0, d);
+  }
+
   /** Stellgrößen je Wärmequelle (1 = ungeregelt) */
   setControl(u: ArrayLike<number>): void {
-    if (u.length === 0) return;
-    this.device.queue.writeBuffer(this.uctl, 0, Float32Array.from(u));
+    if (u.length === 0 || u.length !== this.ctlU.length) return;
+    this.ctlU = Float64Array.from(u);
+    this.writeCtl();
+  }
+
+  /** Thermistor und Zeitprofil je Wärmequelle (Task_35); null = keine. */
+  setModulation(m: { scale: Float64Array; alpha: Float64Array; reference: Float64Array } | null): void {
+    if (m && m.scale.length !== this.ctlU.length) return;
+    this.modScale = m?.scale ?? null;
+    this.modAlpha = m?.alpha ?? null;
+    this.modRef = m?.reference ?? null;
+    this.writeCtl();
+  }
+
+  /** Wärmetropfer je Zelle, W/m (Task_35); null = keiner. */
+  setBrush(values: Float64Array | null): void {
+    if (!values) {
+      if (this.brushOn) {
+        const enc = this.device.createCommandEncoder();
+        enc.clearBuffer(this.brushBuf);
+        this.device.queue.submit([enc.finish()]);
+      }
+      this.brushOn = false;
+    } else {
+      this.device.queue.writeBuffer(this.brushBuf, 0, Float32Array.from(values));
+      this.brushOn = true;
+    }
+    this.syncActive();
   }
 
   get active(): boolean {
-    return this.longwave || this.sunOn || this.heatersOn;
+    return this.longwave || this.sunOn || this.heatersOn || this.brushOn;
   }
 
   /** Zellquellen für den Zustand nach allen bisher kodierten Schritten (vor den Schritten des Bilds). */
@@ -355,6 +413,25 @@ export class GpuRadiation {
     pass.end();
   }
 
+  /** Radiosität J je Flächenstück (Wärmestromsensoren, Task_37); null ohne langwelligen Austausch */
+  get radiosity(): GPUBuffer | null {
+    return this.ja && this.longwave && !this.needInit && this.counts.nVF > 0 ? this.ja : null;
+  }
+
+  /** Verlauf (Task_26): Radiosität J (nur mit langwelligem Austausch) */
+  stateRegions(): StateRegion[] {
+    const n = this.counts.nVF;
+    return this.ja && this.longwave && n > 0 ? [{ buffer: this.ja, offset: 0, size: 4 * n }] : [];
+  }
+
+  /** CPU-Teil des Zustands: ob J beim nächsten Bild neu gestartet wird */
+  get jInitPending(): boolean {
+    return this.needInit;
+  }
+  set jInitPending(v: boolean) {
+    this.needInit = v;
+  }
+
   /** Nur für Tests: Strahlungsbereich (A, Tb, B) als f64 je Zelle lesen. */
   async readSourcesForTest(): Promise<{ A: Float64Array; Tb: Float64Array; B: Float64Array }> {
     const { buffer, first } = this.heat.radiationTarget();
@@ -385,13 +462,14 @@ export class GpuRadiation {
     for (const b of this.bufs) b.destroy();
     this.bufs = [];
     this.groups = null;
+    this.ja = null;
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
     this.freeBuffers();
-    for (const b of [this.uni, this.rad, this.sunBuf, this.heatBuf, this.uctl]) b.destroy();
+    for (const b of [this.uni, this.rad, this.sunBuf, this.heatBuf, this.uctl, this.brushBuf]) b.destroy();
     this.heat.setRadiationActive(false);
   }
 }

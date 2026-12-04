@@ -99,4 +99,37 @@ describe("Konvektion in der App", () => {
     await waitFor(() => flowOf(rt)?.coupled === true);
     expect(q(el, "flow-west")).not.toBeNull();
   });
+
+  it("Schwerkraft (Task_32): Betrag und Art im Szenen-Tab, Pfeil im Feld, Löser übernimmt, Undo", async () => {
+    const el = start();
+    await waitFor(() => runtime !== null);
+    await loadFlowExample(el);
+    const rt = runtime as SimRuntime;
+    await waitFor(() => flowOf(rt)?.coupled === true);
+    const conv = () =>
+      (rt as unknown as { conv: { parameters: { gBeta: number; gravity?: unknown } } | null }).conv;
+    const gb0 = conv()?.parameters.gBeta as number;
+    expect(conv()?.parameters.gravity).toBeUndefined();
+    q(el, "tab-scene")?.click();
+    flushSync();
+    await waitFor(() => q(el, "gravity-magnitude") !== null);
+    expect(q(el, "gravity-mark")).toBeNull(); // Standard: kein Pfeil
+    const inp = q(el, "gravity-magnitude") as HTMLInputElement;
+    inp.value = "1,62";
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    flushSync();
+    await waitFor(() => q(el, "gravity-mark")?.dataset.kind === "uniform");
+    await waitFor(
+      () => Math.abs((conv()?.parameters.gBeta as number) - (gb0 * 1.62) / 9.80665) < 1e-12 * gb0,
+    );
+    q(el, "gravity-radial")?.click();
+    flushSync();
+    await waitFor(() => q(el, "gravity-mark")?.dataset.kind === "radial");
+    await waitFor(() => (conv()?.parameters.gravity as { kind?: string } | undefined)?.kind === "radial");
+    expect(q(el, "gravity-x")).not.toBeNull();
+    q(el, "undo")?.click();
+    flushSync();
+    await waitFor(() => q(el, "gravity-mark")?.dataset.kind === "uniform");
+  });
 });

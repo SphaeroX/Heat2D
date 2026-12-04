@@ -4,19 +4,38 @@ Heat2D selbst steht unter der MIT-Lizenz (siehe `LICENSE`). Ausgeliefert werden 
 
 Hinweis MPL-2.0: `mediabunny` (Video-Export) und einige Rust-Crates der Tauri-Hülle (z. B. `cssparser`, `selectors`) stehen unter der Mozilla Public License 2.0; Heat2D nutzt sie unverändert, der Quelltext ist unter der jeweils angegebenen Adresse verfügbar.
 
-## Web-App und MCP-Server (npm, 10 Pakete)
+Hinweis Schrift: Die PDF-Berichte betten die Schrift **Roboto** (Regular, Medium; Version 3.016, © The Roboto Project Authors) aus dem Paket `pdfmake` ein. Sie steht unter der SIL Open Font License 1.1 (https://openfontlicense.org); „Roboto“ ist eine Marke von Google.
+
+## Web-App und MCP-Server (npm, 27 Pakete)
 
 | Paket                             | Version | Lizenz            | Quelle                                                 |
 | --------------------------------- | ------- | ----------------- | ------------------------------------------------------ |
 | @modelcontextprotocol/core        | 2.4.0   | Apache-2.0        | https://github.com/modelcontextprotocol/typescript-sdk |
 | @modelcontextprotocol/server      | 2.4.0   | Apache-2.0        | https://github.com/modelcontextprotocol/typescript-sdk |
+| @noble/ciphers                    | 2.4.0   | MIT               | https://github.com/paulmillr/noble-ciphers             |
+| @noble/hashes                     | 2.4.0   | MIT               | https://github.com/paulmillr/noble-hashes              |
+| @pdfmake/svg-to-pdfkit            | 0.2.0   | MIT               | https://github.com/pdfmake/svg-to-pdfkit               |
 | @tauri-apps/api                   | 2.13.0  | Apache-2.0 OR MIT | https://github.com/tauri-apps/tauri                    |
 | @types/dom-mediacapture-transform | 0.1.12  | MIT               | https://github.com/DefinitelyTyped/DefinitelyTyped     |
 | @types/dom-webcodecs              | 0.1.13  | MIT               | https://github.com/DefinitelyTyped/DefinitelyTyped     |
+| brotli                            | 2.2.0   | MIT               | https://github.com/devongovett/brotli.js               |
+| clipper2-ts                       | 3.0.0   | BSL-1.0           | https://github.com/countertype/clipper2-ts             |
+| dfa                               | 2.0.0   | MIT               | ssh://git@github.com/devongovett/dfa                   |
+| fflate                            | 0.8.3   | MIT               | https://github.com/101arrowz/fflate                    |
+| fontkit                           | 3.0.0   | MIT               | git://github.com/foliojs/fontkit                       |
+| linebreak                         | 2.1.0   | MIT               | https://github.com/devongovett/linebreaker             |
 | mediabunny                        | 1.66.5  | MPL-2.0           | https://github.com/Vanilagy/mediabunny                 |
+| pdfkit                            | 0.21.0  | MIT               | https://github.com/foliojs/pdfkit                      |
+| pdfmake                           | 0.3.15  | MIT               | git://github.com/bpampuch/pdfmake                      |
+| png-js                            | 3.0.0   | MIT               | https://github.com/devongovett/png.js                  |
+| restructure                       | 3.0.2   | MIT               | git://github.com/devongovett/restructure               |
+| sax                               | 1.6.1   | BlueOak-1.0.0     | ssh://git@github.com/isaacs/sax-js                     |
 | svelte                            | 5.59.2  | MIT               | https://github.com/sveltejs/svelte                     |
+| unicode-properties                | 2.0.2   | MIT               | git://github.com/devongovett/unicode-properties        |
+| unicode-trie                      | 3.0.0   | MIT               | git://github.com/devongovett/unicode-trie              |
 | workbox-window                    | 7.4.1   | MIT               | https://github.com/googlechrome/workbox                |
 | ws                                | 8.23.1  | MIT               | https://github.com/websockets/ws                       |
+| xmldoc                            | 2.0.3   | MIT               | git://github.com/nfarina/xmldoc                        |
 | zod                               | 4.6.7   | MIT               | https://github.com/colinhacks/zod                      |
 
 ## Desktop-App (Rust-Crates der Tauri-Hülle, Windows, 249 Crates)

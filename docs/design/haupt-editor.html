@@ -377,6 +377,8 @@
 .time-readout { display: grid; padding: 0 var(--space-2); min-width: 112px; }
 .time-readout .t { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-md); line-height: var(--lh-md); color: var(--text-primary); }
 .time-select .select { width: auto; gap: var(--space-1); }
+/* Task_24: Leitungs-Zeitraffer mit Strömung – nur Warnsymbol neben der Betriebsart */
+.conv-flag { padding: 0 var(--space-1); color: var(--warn); flex: none; }
 .time-readout .sub { font-size: var(--fs-xs); line-height: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* Mini-Graph */
@@ -493,10 +495,19 @@
 .ed-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); overflow: visible; }
 .ed-overlay .ol-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 3; stroke-linejoin: round; }
 .ed-overlay .ol-ink { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.ed-overlay .ol-inner { fill: none; stroke: var(--overlay-ink); stroke-width: 1; stroke-dasharray: 4 3; stroke-linejoin: round; opacity: 0.8; } /* Task_31: Füllung im Behälter */
 .ed-overlay .ol-fixed { stroke-dasharray: 4 3; }
 .ed-overlay .ol-draft { stroke-dasharray: 3 3; }
 .ed-overlay .ol-vertex { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; }
 .ed-overlay .ol-vertex.is-first { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }
+/* === Pfadformen (Task_23, per Delegation ergänzt; nur Tokens, achromatisch) === */
+.ed-overlay .ol-multi { stroke-width: 3; }
+.ed-overlay .ol-tangent { stroke: var(--overlay-ink); stroke-width: 1; }
+.ed-overlay .ol-handle { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-overlay .ol-node.is-active { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 2; }
+.ed-overlay .ol-node.is-seg { stroke-width: 2; }
+.ed-overlay .ol-stroke { stroke-width: 2; stroke-linecap: round; }
+.ed-shape-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .ed-dim { position: absolute; transform: translate(var(--space-3), var(--space-3)); z-index: var(--z-overlay); display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-1-5); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
 .ed-sheet--right { left: auto; right: 0; top: 0; bottom: 0; width: 320px; height: auto; border-top: 0; border-left: 1px solid var(--border-subtle); border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
 .ed-sheet-body { flex: 1; overflow: auto; min-height: 0; }
@@ -551,8 +562,11 @@
 .ed-strip .meta .badge { height: 20px; }
 
 /* === Visualisierung Wärme (Task_10, per Delegation ergänzt; nur Tokens) === */
+/* Task_25: Materialebene (Canvas 2D in Bildschirmauflösung) zwischen Feld und Isothermen/Pfeilen */
+.ed-material { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); }
 .ed-overlay-gl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); }
 .ed-viewbar .switch { flex: none; }
+.ed-viewbar > .select, .ed-viewbar .segmented { flex: none; }
 .ramp-swatch { display: inline-block; width: var(--space-6); height: var(--space-2); border-radius: 1px; margin-right: var(--space-1-5); vertical-align: 1px; flex: none; }
 .ed-viewbar .select { width: 170px; }
 .ed-viewopts-anchor { position: relative; display: inline-flex; }
@@ -587,6 +601,108 @@
 .btn.steady-run .steady-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); pointer-events: none; transition: width var(--dur-fast) linear; }
 .toast .t-action { margin-top: var(--space-1); }
 .toast .t-text .num { font-variant-numeric: tabular-nums; }
+
+/* === Drehen und Sperren (Task_27, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.sel-box .rot-stem { position: absolute; left: calc(50% - 0.75px); top: -19px; width: 1.5px; height: 14px; background: var(--overlay-ink); box-shadow: 0 0 0 1px var(--overlay-halo); }
+.sel-box .h.rot { left: calc(50% - 5px); top: -29px; width: 10px; height: 10px; border-radius: 50%; }
+.ed-pivot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 1.5px solid var(--overlay-ink); border-radius: 50%; box-shadow: 0 0 0 1px var(--overlay-halo), inset 0 0 0 1px var(--overlay-halo); z-index: var(--z-overlay); pointer-events: none; }
+.ed-pivot::before, .ed-pivot::after { content: ""; position: absolute; background: var(--overlay-ink); }
+.ed-pivot::before { left: 3.75px; top: -5px; width: 1.5px; height: 19px; }
+.ed-pivot::after { top: 3.75px; left: -5px; height: 1.5px; width: 19px; }
+.ed-lockmark { position: absolute; transform: translate(-50%, -50%); z-index: var(--z-overlay); display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); pointer-events: none; }
+.ed-lockmark svg { width: 12px; height: 12px; }
+.ed-lock button { min-width: 0; padding: 0 var(--space-1-5); }
+/* === Verlauf (Task_26, per Delegation ergänzt; nur Tokens) === */
+.time-hist { display: inline-flex; align-items: center; gap: var(--space-1); padding-left: var(--space-2); margin-left: var(--space-1); border-left: 1px solid var(--border-subtle); }
+.time-hist .hist-range { width: 96px; height: var(--control-h); margin: 0; accent-color: var(--accent); cursor: pointer; }
+.time-hist .hist-range:disabled { cursor: default; opacity: 0.5; }
+.time-hist .hist-readout { min-width: 64px; font-size: var(--fs-xs); line-height: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.time-hist.is-rewound .hist-readout { color: var(--accent); font-weight: var(--fw-medium); }
+.time-hist-off { gap: var(--space-1); margin-left: var(--space-1); color: var(--text-muted); }
+.graph-cursor { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 2; pointer-events: none; }
+[data-density="touch"] .time-hist .hist-range { width: 200px; height: var(--touch-target); }
+
+/* === Ausströmrichtung (Task_30, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-overlay .ol-fan { stroke-linecap: round; }
+.ed-overlay .ol-fan-head { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; stroke-linejoin: round; }
+.ed-overlay .ol-outlet-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 6; stroke-linecap: round; }
+.ed-overlay .ol-outlet { fill: none; stroke: var(--overlay-ink); stroke-width: 3; stroke-linecap: round; }
+.ed-outlet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.ed-outlet .select { flex: 1 1 120px; min-width: 0; }
+.ed-outlet .btn.is-active { background: var(--bg-selected); border-color: var(--accent); color: var(--accent-text); }
+/* === Zusatzansichten (Task_33, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-overlay .ol-x { stroke-linecap: round; }
+.ed-overlay .ol-x-text { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 3; paint-order: stroke; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.vo-extras-row { align-items: flex-start; }
+.vo-extras { display: flex; flex-direction: column; gap: var(--space-1); }
+.ed-viewbar > .sel-anchor { flex: none; }
+/* === Beschriftungen und Bilder (Task_34, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-annot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); overflow: visible; }
+.ed-annot--back { z-index: auto; }
+.ed-viewport .ed-field.is-under { opacity: 0.6; }
+.ed-annot .ol-annot-text { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 3; stroke-linejoin: round; paint-order: stroke; font-family: var(--font-ui); }
+.ed-annot .ol-clip { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ed-annot .ol-clip-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ed-annot .ol-annot-sel { fill: none; stroke: var(--overlay-ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.ed-fgraph { position: absolute; pointer-events: none; z-index: var(--z-overlay); background: color-mix(in srgb, var(--bg-panel) 85%, transparent); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; }
+.ed-fgraph.is-selected { box-shadow: 0 0 0 1px var(--overlay-ink); }
+.ed-fgraph-empty { display: grid; place-items: center; height: 100%; color: var(--text-muted); font-size: var(--fs-xs); }
+.annot-title { flex: 1; font-weight: var(--fw-semibold); }
+.annot-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.annot-sensors { display: flex; flex-direction: column; gap: var(--space-1); }
+.annot-check { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-sm); }
+.annot-error { color: var(--error); }
+/* === Wärmetropfer und veränderliche Quellen (Task_35, per Delegation ergänzt; nur Tokens, Feld-Overlays achromatisch) === */
+.ed-overlay .ol-brush { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-overlay .ol-brush-halo { fill: none; stroke: var(--overlay-halo); stroke-width: 3.5; }
+.ed-overlay .ol-brush.is-cool { stroke-dasharray: 4 3; }
+.ed-overlay .ol-brush-sign { stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linecap: round; }
+.brush-panel { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.sched-row .input-wrap { flex: 1 1 160px; min-width: 0; }
+.sched-check { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-sm); }
+.ed-balance .row--sub .label { padding-left: var(--space-3); color: var(--text-muted); }
+/* === Tiefenverlust und Randprofile (Task_36, per Delegation ergänzt; nur Tokens) === */
+.depth-biot.is-warn { color: var(--warn); }
+.depth-biot.is-warn::before { content: "▲ "; font-size: var(--fs-xs); }
+/* === Wärmestromanteile (Task_37, per Delegation ergänzt; nur Tokens) === */
+.ed-sensorlist .list-item.has-parts { flex-wrap: wrap; padding-bottom: var(--space-1); }
+.ed-sensorlist .sensor-parts { flex-basis: 100%; padding-left: calc(var(--space-2) * 3); color: var(--text-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* === Partikel (Task_38, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-particle { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; }
+.ed-overlay .ol-particle.is-driven { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-overlay .ol-feeder { stroke-dasharray: 4 3; stroke-linecap: round; }
+.ed-pcard { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
+.ed-pcard-head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; }
+.ed-pcard-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+/* === Partikel II (Task_39, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-particle.is-thermal { stroke-width: 2.5; }
+.ed-pheat { align-items: center; min-height: 28px; }
+/* === Sonne II: Heliostat und Photovoltaik (Task_40, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-helio { stroke-width: 3; stroke-linecap: round; }
+.ed-overlay .ol-helio-ray { fill: none; stroke: var(--overlay-ink); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.7; }
+.ed-overlay .ol-helio-target { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; }
+.ed-solar-target { gap: var(--space-1); }
+/* === Verschatter (Task_41, per Delegation ergänzt; nur Tokens) === */
+.ed-overlay .ol-shade-body { fill: var(--overlay-ink); fill-opacity: var(--shade-o); stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ed-overlay .ol-shade-trunk { stroke: var(--overlay-ink); stroke-width: 3; stroke-linecap: round; opacity: 0.6; }
+/* === Lektionen und Alles verschieben (Task_42, per Delegation ergänzt; nur Tokens) === */
+.ed-lesson { position: absolute; left: var(--space-3); top: var(--space-3); width: min(360px, calc(100% - 2 * var(--space-3))); display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-toast); }
+.ed-lesson-head { display: flex; align-items: center; gap: var(--space-1); }
+.ed-lesson-kicker { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-xs); }
+.ed-lesson-title { margin: 0; color: var(--text-primary); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.ed-lesson-text { margin: 0; max-height: 40vh; overflow: auto; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; }
+.ed-lesson-foot { display: flex; align-items: center; gap: var(--space-2); }
+.ed-lesson-count { flex: 1; text-align: center; color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ed-lesson-steps { margin: 0; padding-left: var(--space-4); color: var(--text-secondary); font-size: var(--fs-sm); }
+.ed-xform { width: min(420px, calc(100vw - 2 * var(--space-4))); }
+
+/* === Verlauf Stufe 2: Zeitleiste mit Vorschau (Task_43, per Delegation ergänzt; nur Tokens) === */
+.time-hist { position: relative; }
+.time-hist .hist-track { position: relative; display: inline-flex; align-items: center; }
+.time-hist .hist-scene { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--text-muted); border-radius: var(--radius-xs); pointer-events: none; }
+.time-hist .hist-preview { position: absolute; top: calc(100% + var(--space-2)); transform: translateX(-50%); display: grid; gap: var(--space-1); justify-items: center; padding: var(--space-1); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-2); z-index: var(--z-popover); pointer-events: none; }
+.time-hist .hist-preview canvas { width: 96px; height: auto; image-rendering: pixelated; border-radius: var(--radius-sm); }
+.time-hist .hist-preview span { color: var(--text-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
 html, body { margin: 0; }
@@ -641,6 +757,18 @@ const ICONS = {
   rect: '<rect x="2.5" y="4" width="11" height="8" rx=".5"/>',
   ellipse: '<ellipse cx="8" cy="8" rx="5.5" ry="4"/>',
   polygon: '<path d="M3 11.5 4.5 4 10 2.5 13.5 8 9 13z"/>',
+  spline:
+    '<path d="M2.5 12.5C4 5 7 3 13.5 3.5"/><path d="M2.5 12.5h4M10 3.5h3.5" stroke-width="1"/><rect x="1.5" y="11.5" width="2" height="2" fill="currentColor"/><rect x="12.5" y="2.5" width="2" height="2" fill="currentColor"/>',
+  freehand: '<path d="M2.5 11c1.5-4 3-6 4.5-4.5S6 12 8.5 11.5 11 5 13.5 4"/>',
+  nodes:
+    '<path d="M3.5 12.5 6 4l7 3.5"/><rect x="2.5" y="11.5" width="2" height="2"/><rect x="5" y="3" width="2" height="2" fill="currentColor"/><rect x="12" y="6.5" width="2" height="2"/>',
+  union:
+    '<rect x="2" y="2" width="8" height="8" rx=".5"/><rect x="6" y="6" width="8" height="8" rx=".5"/><path d="M6 6h4v4H6z" fill="currentColor" stroke="none"/>',
+  subtract:
+    '<rect x="2" y="2" width="8" height="8" rx=".5"/><rect x="6" y="6" width="8" height="8" rx=".5" stroke-dasharray="1.6 1.4"/>',
+  intersect:
+    '<rect x="2" y="2" width="8" height="8" rx=".5" stroke-dasharray="1.6 1.4"/><rect x="6" y="6" width="8" height="8" rx=".5" stroke-dasharray="1.6 1.4"/><path d="M6 6h4v4H6z" fill="currentColor" stroke="none"/>',
+  split: '<rect x="2" y="4" width="5" height="8" rx=".5"/><rect x="9" y="4" width="5" height="8" rx=".5"/>',
   thermo: '<path d="M6.5 9.3V3.5a1.5 1.5 0 0 1 3 0v5.8a2.8 2.8 0 1 1-3 0z"/><path d="M8 7v4"/>',
   flux: '<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5 8h6M9 6l2 2-2 2"/>',
   anemo: '<path d="M2 6h7.5a2 2 0 1 0-2-2M2 10h9.5a2 2 0 1 1-2 2"/>',
@@ -649,6 +777,7 @@ const ICONS = {
   play: '<path d="M5 3.3v9.4L12.6 8z" fill="currentColor"/>',
   pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/>',
   step: '<path d="M4 3.5v9L10 8z" fill="currentColor"/><path d="M12 3.5v9" stroke-width="1.8"/>',
+  stepBack: '<path d="M12 3.5v9L6 8z" fill="currentColor"/><path d="M4 3.5v9" stroke-width="1.8"/>',
   reset: '<path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3.2 2.3v2.6h2.6"/>',
   steady: '<path d="M2 13c3.2 0 4-7 8-7h4"/><path d="M2 3.5h12" stroke-dasharray="1.4 2"/>',
   chevDown: '<path d="M4.5 6.2 8 9.8l3.5-3.6"/>',
@@ -812,6 +941,7 @@ const L = {
     s1: 'T1 Chip-Oberseite', s2: 'T2 Rippenspitze', s3: 'T3 Luft oben', s4: 'Q1 Wand rechts',
     noSensors: 'Noch keine Sensoren', noSensorsHint: 'Mit S einen Sensor ins Feld setzen.', noGraph: 'Hier erscheint der Verlauf, sobald ein Sensor misst.', noBalance: 'Startet mit der Simulation.',
     grid: 'Gitter', dt: 'Δt', sps: 'Schritte/s', rt: 'Echtzeit', gpu: 'GPU (WebGPU)', cursor: 'Zeiger',
+    timeMode: 'Zeit-Betriebsart', modeConduction: 'Leitungs-Zeitraffer', convFlag: 'ohne Konvektion', flowFrozen: 'Strömung eingefroren · nur Leitung', convTitle: 'Konvektion wird nicht gerechnet', convText: 'Leitungs-Zeitraffer: Die Strömung ist eingefroren, Wärmetransport durch Konvektion wird nicht gerechnet. Für Konvektion auf „Transient“ wechseln.', convBtn: 'Zu „Transient“ wechseln',
     cpuBadge: 'CPU-Modus (kein WebGPU)', cpuTitle: 'WebGPU ist nicht verfügbar', cpuText: 'Dieser Browser unterstützt WebGPU nicht oder es ist abgeschaltet. Heat2D rechnet deshalb im CPU-Modus (f64-Referenzlöser in einem Web Worker). Im CPU-Modus hat das Gitter höchstens 256 Zellen je Seite. Die Szene wurde von 256 × 256 auf 128 × 128 Zellen heruntergerechnet.',
     emptyTitle: 'Zeichne den ersten Körper', emptyText: 'Das Feld steht auf Umgebungstemperatur. Wähle Rechteck, Ellipse oder Polygon und ziehe im Feld. Die Simulation startet, sobald du auf Start tippst.',
     emptyDraw: 'Rechteck zeichnen', emptyExample: 'Beispiel öffnen', amb: 'Umgebung 20,0 °C',
@@ -833,6 +963,7 @@ const L = {
     s1: 'T1 Chip top', s2: 'T2 Fin tip', s3: 'T3 Air above', s4: 'Q1 Right wall',
     noSensors: 'No sensors yet', noSensorsHint: 'Press S to place a sensor.', noGraph: 'The history appears once a sensor measures.', noBalance: 'Starts with the simulation.',
     grid: 'Grid', dt: 'Δt', sps: 'steps/s', rt: 'Real time', gpu: 'GPU (WebGPU)', cursor: 'Pointer',
+    timeMode: 'Time mode', modeConduction: 'Conduction time-lapse', convFlag: 'no convection', flowFrozen: 'Flow frozen · conduction only', convTitle: 'Convection is not computed', convText: 'Conduction time-lapse: the flow is frozen, heat transport by convection is not computed. Switch to “Transient” for convection.', convBtn: 'Switch to “Transient”',
     cpuBadge: 'CPU mode (no WebGPU)', cpuTitle: 'WebGPU is not available', cpuText: 'This browser does not support WebGPU or it is disabled. Heat2D therefore runs in CPU mode (f64 reference solver in a web worker). In CPU mode the grid has at most 256 cells per side. The scene was reduced from 256 × 256 to 128 × 128 cells.',
     emptyTitle: 'Draw the first body', emptyText: 'The field is at ambient temperature. Pick rectangle, ellipse or polygon and drag in the field. The simulation starts when you press Run.',
     emptyDraw: 'Draw rectangle', emptyExample: 'Open example', amb: 'Ambient 20.0 °C',
@@ -853,8 +984,9 @@ function timeCtl(t, f) {
     <button class="icon-btn" type="button" aria-label="${t.reset}" title="${t.reset}">${ic('reset')}</button>
     <button class="icon-btn" type="button" aria-label="${t.step}" title="${t.step}" ${run ? 'disabled' : ''}>${ic('step')}</button>
     <button class="icon-btn play" type="button" aria-pressed="${run}" aria-label="${run ? t.pause : t.play}">${ic(run ? 'pause' : 'play')}</button>
-    <div class="time-readout"><span class="t">${f.empty ? '00:00:00,0' : f.lang === 'en' ? '00:02:41.3' : '00:02:41,3'}</span><span class="sub">${run ? t.running : f.empty ? t.simTime : t.paused}</span></div>
+    <div class="time-readout"><span class="t">${f.empty ? '00:00:00,0' : f.lang === 'en' ? '00:02:41.3' : '00:02:41,3'}</span><span class="sub">${run ? t.running : f.empty ? t.simTime : t.paused}</span></div>${f.hist ? `<div class="time-hist is-rewound" title="Verlauf: 58 s in 32 Einträgen · −00:00:14,2 · 24/32"><button class="icon-btn" type="button" aria-label="Schritt zurück im Verlauf">${ic('stepBack')}</button><input class="hist-range" type="range" min="0" max="31" value="23" aria-label="Verlauf"><span class="hist-readout">−00:00:14,2</span></div>` : ''}
     <button class="select" type="button" style="width:auto;gap:4px" aria-label="Zeitraffer"><span class="num">× 100</span>${ic('chevDown')}</button>
+    ${f.convOff ? `<button class="select" type="button" style="width:auto;gap:4px" aria-label="${t.timeMode}">${t.modeConduction}${ic('chevDown')}</button><span class="badge badge--warn conv-flag" role="img" aria-label="${t.convFlag}" title="${t.convText}">${ic('warn')}</span>` : ''}
   </div>`;
 }
 function badgeAcc(t, f) {
@@ -872,7 +1004,8 @@ function tools(t, horizontal) {
 }
 function fieldBox(f, w, h) {
   const overlays = f.empty ? `<div class="ed-amb"><span class="badge" style="background:color-mix(in srgb, var(--overlay-chip) 88%, transparent);color:var(--overlay-chip-text)">${L[f.lang].amb}</span></div>` : `
-    ${f.selected ? '<div class="sel-box" style="left:37.5%;top:65%;width:16.67%;height:8.33%"><i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i><i class="h t"></i><i class="h b"></i><i class="h l"></i><i class="h r"></i></div>' : ''}
+    ${f.selected ? `<div class="sel-box" style="left:37.5%;top:65%;width:16.67%;height:8.33%"><i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i><i class="h t"></i><i class="h b"></i><i class="h l"></i><i class="h r"></i>${f.rot ? '<i class="rot-stem"></i><i class="h rot" title="Drehgriff"></i>' : ''}</div>` : ''}
+    ${f.rot ? `<i class="ed-pivot" title="Drehpunkt" style="left:45.83%;top:69.17%"></i><span class="ed-dim ed-angle" style="left:52%;top:58%">${n(f.lang, 30)}°</span><span class="ed-lockmark" role="img" aria-label="gesperrt" style="left:20%;top:30%">${ic('lock')}</span>` : ''}
     <div class="sensor is-selected" style="left:45.8%;top:62.5%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-1)"></span><span class="id">T1</span> ${n(f.lang, 71.4)} °C</span></div>
     <div class="sensor" style="left:45.4%;top:25%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-2)"></span><span class="id">T2</span> ${n(f.lang, 48.9)} °C</span></div>
     <div class="sensor" style="left:45.8%;top:9%"><span class="pin"></span><span class="chip"><span class="swatch" style="background:var(--series-3)"></span><span class="id">T3</span> ${n(f.lang, 31.2)} °C</span></div>
@@ -981,6 +1114,7 @@ function statusbar(t, f) {
     <span class="item">${t.dt} <span class="num">${f.empty ? '–' : n(lg, 4, 1) + ' ms'}</span></span>
     <span class="item"><span class="num">${f.running ? n(lg, 2380, 0) : '–'}</span> ${t.sps}</span>
     <span class="item">${t.rt} <span class="num">${f.running ? '× 96' : '–'}</span></span>
+    ${f.convOff ? `<span class="item"><span class="badge badge--warn" style="height:18px" title="${t.convText}"><span class="dot"></span>${t.flowFrozen}</span></span>` : ''}
     <span class="spacer"></span>
     <span class="item">${t.cursor} <span class="num">x ${n(lg, 112.4)} mm</span> <span class="num">y ${n(lg, 41)} mm</span> <span class="num">T ${f.empty ? n(lg, 20) : n(lg, 58.3)} °C</span></span>
     <span class="item">${f.cpu ? 'f64' : 'f32'}</span>
@@ -1017,6 +1151,7 @@ function desktop(f) {
         ${f.empty ? `<div class="ed-hint" style="left:calc(50% - 36px)"><h3>${t.emptyTitle}</h3><p>${t.emptyText}</p><div class="ds-row"><button class="btn btn--primary" type="button">${ic('rect')}${t.emptyDraw}<span class="kbd" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.5)">R</span></button><button class="btn" type="button">${t.emptyExample}</button></div></div>` : ''}
         ${f.warn ? `<div class="ed-toasts"><div class="toast toast--warn" role="status"><span>${ic('warn')}</span><div class="t-body"><span class="t-title">${t.warnTitle}</span><span class="t-text">${t.warnText}</span><span style="margin-top:4px"><button class="btn btn--sm" type="button">${t.warnBtn}</button></span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
         ${f.steadyToast ? `<div class="ed-toasts"><div class="toast toast--ok" role="status"><span>${ic('check')}</span><div class="t-body"><span class="t-title">${t.steadyDone}</span><span class="t-text">${t.steadyText}</span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
+        ${f.convOff ? `<div class="ed-toasts"><div class="toast toast--warn" role="status"><span>${ic('warn')}</span><div class="t-body"><span class="t-title">${t.convTitle}</span><span class="t-text">${t.convText}</span><span class="t-action"><button class="btn btn--sm" type="button">${t.convBtn}</button></span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
         ${f.cpu ? `<div class="ed-toasts"><div class="toast" role="status"><span>${ic('cpu')}</span><div class="t-body"><span class="t-title">${t.cpuTitle}</span><span class="t-text">${t.cpuText}</span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
       </div>
     </section>
@@ -1354,11 +1489,48 @@ const FRAMES = [
     notes: ['Nur in Szenen mit Strömung (`scene.flow`): Ansicht-Leiste beginnt mit „Feld“ als `.segmented` (Temperatur | Geschwindigkeit). „Geschwindigkeit“ zeigt |u| in den Zellmitten mit Viridis (Grundsatz: Geschwindigkeit = Viridis), unabhängig von der gewählten Temperatur-Farbskala; Schalter Isothermen/Wärmestrom sind dann deaktiviert (Tooltip „gehören zur Ansicht Temperatur“).', 'Legende im Feld „Geschwindigkeit“: Titel „|u| m/s“, Bereich immer automatisch 0 … schöne Obergrenze (Text „auto“ statt Schloss-Knopf), Ticks 1-2-5, keine Isothermen-Marken, kein Referenzpfeil.', 'Statusleiste: zusätzliches Element „Strömung Δt 6,5 ms · 4 Teilschritte/Bild“ (Tabellenziffern, Tooltip mit Strömungszeit und Erklärung der CFL-Teilschritte); bei NaN/Inf `badge--error` „Strömung angehalten (NaN/Inf) – Reset auf t = 0“, bei ungültiger Szene `badge--error` mit Grund, im CPU-Modus `badge--warn` „Strömung: nur mit WebGPU“ und „Geschwindigkeit“ deaktiviert mit Begründung als Tooltip.', 'Datei-Menü: „Beispiel: Kanal mit Hindernis“. Strömungsränder und μ werden in Task_13 nur über die Szenendatei gesetzt (Bedienung im Szenen-Tab folgt mit Task_14). Kein neues CSS, nur vorhandene Bausteine. Echte Ansicht: Screenshot `app-stroemung.png` aus `tests/e2e/flow.spec.ts` mit `HEAT2D_E2E_SHOTS`.'] },
   { id: 'cpu-modus', nav: 'CPU-Modus', title: 'Task_12 – Desktop 1440 × 900, dunkel: CPU-Modus ohne WebGPU, Hinweis-Toast, Statusleiste', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive', cpu: true,
     notes: ['Ohne WebGPU (oder mit dem Adresszusatz `?backend=cpu`) rechnet Heat2D mit dem f64-Referenzlöser einsträngig in einem Web Worker; Feld und Overlays werden mit Canvas 2D gezeichnet (gleiche Farbskalen, Isothermen, Pfeile). Keine Meldungskarte mehr in der Feldmitte.', 'Beim Start erscheint ein Hinweis-Toast (`.toast`, Akzent-Rand, Icon `cpu`) mit dem Grund (kein WebGPU, kein Adapter, Fehler, manuell gewählt), der Gittergrenze (höchstens 256 Zellen je Seite) und – falls nötig – der Herunterrechnung der Szene (geladene Szenen höchstens 128 Zellen je Seite). Er lässt sich schließen.', 'Statusleiste: Badge `badge--warn` „CPU-Modus (kein WebGPU)“ (bei manueller Wahl „CPU-Modus“) mit Erklärung als Tooltip, Gitter und Schritte/s wie gewohnt, rechts „Genauigkeit f64“. Auflösung im Inspector nur 32…256.'] },
+  { id: 'materialdarstellung', nav: 'Materialdarstellung', title: 'Task_25 – Desktop 1440 × 900, dunkel: Materialien als Saum + Muster über dem Temperaturfeld, Inspector „Darstellung“ mit Farbwähler', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, mode: 'interactive', cmap: 'inferno', mats: true,
+    notes: ['Ausnahme von Grundsatz 2: Materialfarbe nur als Saum (4 px, innen an der Kontur, höchstens ¼ der kleineren Körperausdehnung); im Körper achromatisches Muster als Doppelstrich (Halo schwarz 32 % / 2,5 px, Kern weiß 38 % / 1 px) – ≥ 75 % des Körperinneren bleiben frei, die Temperaturfarbe bleibt lesbar. Muster je Kategorie (Metall gebürstet, Elektronik Schraffur, Glas/Keramik Glanzstriche, Bau/Naturstoff Körnung, Dämmung Faser, Holz Maserung, Ziegel Mauerwerk, Kunststoff Punkte, Fluide ohne). Periode 12–24 px in Zweierstufen, an die Form gebunden.', 'Ansicht-Leiste: Schalter „Materialien“ (M, Standard an; mit Strömung im Popover „Ansichtsoptionen“), Feld-Umschalter mit „Material“: Körper und Hintergrund deckend in Materialfarbe, Muster als schwarze bzw. weiße Tinte (50 %), Isothermen bleiben; Legende unten links (`.legend` auf `--bg-raised`, Farbfeld + Name je verwendetem Material).', 'Inspector, Objekt-Tab unter dem Material (Szenen-Tab: unter dem Hintergrund): Zeile „Darstellung“ – quadratisches Farbfeld in Steuerhöhe öffnet den Farbwähler (`.menu`, Palette 6 × 2 Felder 24 px, aktive mit 2 px Akzentrand, Hex-Feld `#RRGGBB` mit `is-error` bei ungültiger Eingabe), Muster-Dropdown, „Zurücksetzen“ als Symbolknopf (`icon-btn`, Icon `undo`, Name und Erklärung als Tooltip; nur bei eigener Darstellung aktiv). Wirkt auf alle Körper aus dem Material, ein Undo-Schritt, ändert die Physik nicht.', 'Statusleiste: Material unter dem Zeiger nach der Temperatur. Bibliothek: eigene Materialien zeigen ihre (automatische) Farbe. PNG und Video folgen dem Schalter; Einbettung mit `materials=0` ohne Ebene. Echte Ansicht: `tests/browser/ui/material-appearance.test.ts`.'] },
+  { id: 'drehen-sperren', nav: 'Drehen/Sperren', title: 'Task_27 – Desktop 1440 × 900, dunkel: Form beim Drehen am Griff, Drehpunkt, Winkel-Chip, gesperrter Nachbarkörper', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: true, rot: true, mode: 'interactive', cmap: 'inferno',
+    notes: ['Drehgriff (`.h.rot`, Kreis 10 px) an einem Stiel (`.rot-stem`) 24 px über der oberen Kantenmitte, dreht mit; Winkel-Chip (`.ed-dim.ed-angle`) während der Geste, Umschalt rastet auf 15°. Die Drehzone außerhalb der Ecken bleibt.', 'Drehpunkt (`.ed-pivot`, Kreis mit Fadenkreuz) = Lage der Form bzw. Mitte der gemeinsamen Hülle; am Standardort mit Alt ziehbar (sonst verschiebt Ziehen an der Mitte die Form), versetzt direkt; rastet auf Mitte, Ecken, Kantenmitten. Tasten `[`/`]` ±15° (Umschalt ±1°), Bearbeiten-Menü: 90° links/rechts, Spiegeln, Sperren (Strg+L). Zwei Finger auf der ausgewählten Form drehen sie.', 'Gesperrte Körper: Schloss-Marke (`.ed-lockmark`) an der rechten oberen Hüllecke, gesperrte Griffe fehlen; Inspector-Zeile „Sperren“ (`.ed-lock`: Größe, Lage, Drehung, Schloss = alles), gesperrte Felder deaktiviert. Gesperrte Körper bleiben auswählbar.'] },
+  { id: 'verlauf', nav: 'Verlauf', title: 'Task_26 – Desktop 1440 × 900, dunkel: angehalten und zurückgespult – Zeitleiste neben der Zeit, Graph-Cursor, Hinweis beim Weiterrechnen', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: false, selected: false, mode: 'interactive', cmap: 'inferno', hist: true,
+    notes: ['Zeitleiste (`.time-hist`) rechts neben der simulierten Zeit: Knopf „Schritt zurück“ (Icon `stepBack`), Regler über die gespeicherten Einträge (rastet ein, 96 px; Touch 200 px und `--touch-target`), Abstand zur Gegenwart („−00:00:14,2“, in `--accent`, solange zurückgespult) bzw. „Gegenwart“. Spanne, Eintragszahl und Position i/n stehen im Tooltip und in `aria-valuetext`. Nur angehalten bedienbar; während des Laufs ausgegraut.', 'Tasten: Komma = ein Eintrag zurück (Umschalt: 10), ←/→ ohne Auswahl = zurück/vor. Der Sensorgraph zeigt am gewählten Zeitpunkt einen gestrichelten Cursor (`.graph-cursor`, `--accent`); Feld, Sensoren und Bilanz zeigen den Stand des Eintrags.', 'Weiterrechnen ab einem früheren Eintrag (Start, Einzelschritt, Bearbeiten) verwirft die Zukunft: `toast--warn` „Zukunft verworfen“ mit der Zeit, 6 s. Ohne Verlauf (Einstellung „Aus“ oder zu wenig Speicher) statt der Zeitleiste ein Badge „Verlauf aus“ mit Grund als Tooltip. Einstellung „Verlaufsspeicher“ im Szenen-Tab nach den Anzeigeeinheiten (Design-Dropdown 32 MiB … 1 GiB, Standard, Aus). Echte Ansicht: Screenshot `app-verlauf.png` aus `tests/e2e/history.spec.ts`.'] },
+  { id: 'konvektion-aus', nav: 'Ohne Konvektion', title: 'Task_24 – Desktop 1440 × 900, dunkel: Leitungs-Zeitraffer in einer Strömungsszene – Konvektion wird nicht gerechnet', w: 1440, h: 900, theme: 'dark', lang: 'de', device: 'desktop', running: true, selected: false, mode: 'interactive', cmap: 'inferno', convOff: true,
+    notes: ['Leitungs-Zeitraffer bei eingeschalteter Strömung: Strömung eingefroren, Advektion aus – Konvektion fehlt. Dauerhaft sichtbar, solange der Zustand gilt: `badge--warn` nur mit Warnsymbol (`.conv-flag`, Name „ohne Konvektion“, Erklärung als Tooltip; ohne Text, weil die Kopfleiste bei 1440 px sonst überläuft) neben der Betriebsart-Auswahl und Statusleisten-Element `badge--warn` „Strömung eingefroren · nur Leitung“ (beide mit Erklärung als Tooltip).', 'Beim Umschalten und beim Laden/Öffnen einer Strömungsszene mit gespeichertem Leitungs-Zeitraffer (Galerie, Teilen-Link, Einbettung): `toast--warn` „Konvektion wird nicht gerechnet“ mit Aktion „Zu „Transient“ wechseln“ (`.t-action`, Muster wie „Zu „Genau“ wechseln“). Schließen blendet nur den Toast aus. Kein automatisches Umschalten; die Genauigkeitsampel bleibt unverändert.'] },
+  { id: 'konvektion-aus-hell-en', nav: 'No convection light (EN)', title: 'Task_24 – Desktop 1440 × 900, light, English: conduction time-lapse in a flow scene', w: 1440, h: 900, theme: 'light', lang: 'en', device: 'desktop', running: true, selected: false, mode: 'interactive', cmap: 'inferno', convOff: true,
+    notes: ['Same state in the light theme with English texts; tablet: the flag sits in the time bar, the toast above it (same components).'] },
 ];
+/* === Task_25: Materialdarstellung (per Delegation ergänzt; nur Tokens, Materialfarben nur als Saum) === */
+function mats25(f, html) {
+  const de = f.lang === 'de';
+  const si = '#4A5468';
+  const pal = ['#70B3F7', '#767700', '#E07A9B', '#3FA796', '#B98CF0', '#D9822B', '#4C6FD1', '#9C5A3C', '#2E8B57', '#C4A000', '#8E44AD', '#5D7B8A'];
+  const layer = `<svg class="ed-material" viewBox="0 0 900 450" preserveAspectRatio="none" aria-hidden="true">
+      <defs><pattern id="m25-hatch" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="18" stroke="#000" stroke-opacity=".32" stroke-width="2.5"/><line x1="0" y1="0" x2="0" y2="18" stroke="#fff" stroke-opacity=".38" stroke-width="1"/></pattern>
+      <clipPath id="m25-clip"><rect x="337.5" y="292.5" width="150" height="37.5"/></clipPath></defs>
+      <rect x="337.5" y="292.5" width="150" height="37.5" fill="url(#m25-hatch)"/>
+      <rect x="337.5" y="292.5" width="150" height="37.5" fill="none" stroke="${si}" stroke-width="8" clip-path="url(#m25-clip)"/></svg>`;
+  const legend = `<div class="legend" style="position:absolute;left:var(--space-2);bottom:var(--space-2);padding:var(--space-1-5) var(--space-2);background:var(--bg-raised);border:1px solid var(--border-subtle);border-radius:var(--radius-md);box-shadow:var(--shadow-1);z-index:var(--z-overlay)" role="list">
+      <div style="display:flex;align-items:center;gap:var(--space-1-5)"><span class="swatch" style="background:#DCE6F0;border:1px solid var(--border-control)"></span>${de ? 'Luft' : 'Air'}</div>
+      <div style="display:flex;align-items:center;gap:var(--space-1-5)"><span class="swatch" style="background:${si};border:1px solid var(--border-control)"></span>${de ? 'Silizium' : 'Silicon'}</div></div>`;
+  html = html.replace(/(<div class="ed-field"[^>]*><canvas[^>]*><\/canvas>)/, `$1${layer}`);
+  html = html.replace(/(<div class="ed-field"[\s\S]*?)(<\/div>\s*<div class="legend)/, `$1${legend}$2`);
+  const row = `<div class="field-row"><span class="label">${de ? 'Darstellung' : 'Appearance'}</span><div style="display:flex;align-items:center;gap:var(--space-1-5);min-width:0">
+      <span style="position:relative;display:inline-flex"><button type="button" aria-expanded="true" style="width:var(--control-h);height:var(--control-h);padding:0;border:1px solid var(--border-control);border-radius:var(--radius-sm);background:${si}" aria-label="${de ? 'Farbe' : 'Color'}"></button>
+        <div class="menu" role="dialog" style="position:absolute;left:0;top:calc(100% + var(--space-1));min-width:0;width:184px;display:grid;gap:var(--space-2);padding:var(--space-2)">
+          <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:var(--space-1)">${pal.map((c, i) => `<span style="width:24px;height:24px;border:1px solid var(--border-control);border-radius:var(--radius-sm);background:${c};${i === 6 ? 'outline:2px solid var(--accent);outline-offset:1px' : ''}"></span>`).join('')}</div>
+          <label style="display:flex;align-items:center;gap:var(--space-2)"><span class="label">${de ? 'Hex-Farbe' : 'Hex color'}</span><span class="input-wrap" style="width:96px"><input class="input" value="${si}"></span></label></div></span>
+      <button class="select" type="button" style="flex:1;min-width:0"><span>${de ? 'Schraffur' : 'Hatch'}</span>${ic('chevDown')}</button>
+      <button class="icon-btn" type="button" disabled aria-label="${de ? 'Zurücksetzen' : 'Reset'}">${ic('undo')}</button></div></div>`;
+  html = html.replace('<div class="ed-prop"><span>λ</span>', `${row}<div class="ed-prop"><span>λ</span>`);
+  html = html.replace(/(<span class="switch" role="switch" aria-checked="false"><span class="knob"><\/span>[^<]*<\/span>)/, `$1<span class="switch" role="switch" aria-checked="true"><span class="knob"></span>${de ? 'Materialien' : 'Materials'}</span>`);
+  return html;
+}
 const box = document.getElementById('frames');
 document.getElementById('pg-nav').innerHTML = FRAMES.map((f) => `<a href="#${f.id}">${f.nav}</a>`).join('');
 for (const f of FRAMES) {
-  const html = f.device === 'desktop10' ? desktop10(f) : f.device === 'desktop9' ? desktop9(f) : f.device === 'desktop8' ? desktop8(f) : f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
+  let html = f.device === 'desktop10' ? desktop10(f) : f.device === 'desktop9' ? desktop9(f) : f.device === 'desktop8' ? desktop8(f) : f.device === 'desktop' ? desktop(f) : f.device === 'tablet-l' ? tabletL(f) : tabletP(f);
+  if (f.mats) html = mats25(f, html);
   box.insertAdjacentHTML('beforeend', `<section class="pg-frame" id="${f.id}"><h2>${f.title}</h2><ul class="notes">${f.notes.map((x) => `<li>${x}</li>`).join('')}</ul><div class="pg-scaler" data-w="${f.w}" data-h="${f.h}"><div class="pg-device" style="width:${f.w}px;height:${f.h}px">${html}</div></div></section>`);
 }
 document.querySelectorAll('.ed canvas').forEach((c) => {

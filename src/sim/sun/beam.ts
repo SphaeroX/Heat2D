@@ -4,9 +4,13 @@
 // Streifens exakt auf die Zellen verteilt, Glas je Körperdurchquerung (α_s, τ_s, ρ_s = 1 − α_s − τ_s),
 // diffuse Reflexion als kurzwellige Stoßfolge über die Sichtfaktoren aus Task_16. Ergebnis je Einheits-
 // Bestrahlungsstärke (G₂D = 1 W/m²): Zellquellen S (W/m je Zelle) und Konten. Aufarbeitung:
-// docs/research/Task_17-sonne-thermostat.md, 3–4 und 8. Kein DOM.
+// docs/research/Task_17-sonne-thermostat.md, 3–4 und 8. Task_40 (docs/research/Task_40-spiegel-heliostat.md):
+// spiegelnder Anteil der Reflexion mit Mehrfachreflexion, Heliostaten (Normale = Winkelhalbierende von Sonne
+// und Ziel), Photovoltaik (η des Absorbierten als elektrische Leistung). Kein DOM.
 
 import { materialSolar } from "../../core/materials/library";
+import { expandScene } from "../../core/scene/container";
+import { sceneShades, shadeOutline } from "../../core/scene/shades";
 import type { Material, SceneDocument } from "../../core/scene/types";
 import { type RadiationModel, sceneSampler } from "../radiation/model";
 import { buildBuckets, type PatchGeom, RAY_OFFSET, traceRay } from "../radiation/view-factors";
@@ -24,10 +28,74 @@ export interface SunDeposit {
   reflectedOut: number;
   /** Stöße der diffusen Reflexion */
   bounces: number;
+  /** elektrisch entnommene Leistung der Photovoltaik bei G₂D = 1, W/m (Task_40; 0 ohne) */
+  electric: number;
+  /** elektrische Leistung je Form (ID) bei G₂D = 1, W/m (Task_40) */
+  electricByShape: Record<string, number>;
+  /** von Verschattern abgefangene Leistung bei G₂D = 1, W/m (Task_41; 0 ohne) */
+  shaded: number;
+}
+
+/** Höchstzahl gerichteter Reflexionen je Streifen (Task_40) */
+const MAX_SPECULAR = 64;
+
+/**
+ * Normale eines Heliostaten (Task_40): Winkelhalbierende der Richtungen zur Sonne (cos β, sin β) und vom
+ * Spiegel (cx, cy) zum Ziel (tx, ty). Spiegelung von −ŝ an n ergibt die Richtung zum Ziel.
+ */
+export function heliostatNormal(
+  beta: number,
+  cx: number,
+  cy: number,
+  tx: number,
+  ty: number,
+): [number, number] {
+  const sx = Math.cos(beta);
+  const sy = Math.sin(beta);
+  const L = Math.hypot(tx - cx, ty - cy);
+  if (!(L > 0)) return [sx, sy];
+  const nx = sx + (tx - cx) / L;
+  const ny = sy + (ty - cy) / L;
+  const n = Math.hypot(nx, ny);
+  return n > 0 ? [nx / n, ny / n] : [sx, sy];
 }
 
 const BOUNCE_TOL = 1e-9;
 const MAX_BOUNCES = 200;
+
+/**
+ * Schnitt der Geraden o + t·d mit einem konvexen Polygon (gegen den Uhrzeigersinn), Cyrus-Beck: [t_ein, t_aus]
+ * oder null (Task_41).
+ */
+function clipConvex(
+  pts: readonly [number, number][],
+  ox: number,
+  oy: number,
+  dx: number,
+  dy: number,
+): [number, number] | null {
+  let t0 = Number.NEGATIVE_INFINITY;
+  let t1 = Number.POSITIVE_INFINITY;
+  const n = pts.length;
+  for (let k = 0; k < n; k++) {
+    const p = pts[k] as [number, number];
+    const q = pts[(k + 1) % n] as [number, number];
+    // äußere Normale der Kante p→q
+    const nx = q[1] - p[1];
+    const ny = -(q[0] - p[0]);
+    const num = nx * (ox - p[0]) + ny * (oy - p[1]);
+    const den = nx * dx + ny * dy;
+    if (den === 0) {
+      if (num > 0) return null;
+      continue;
+    }
+    const t = -num / den;
+    if (den < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 >= t1) return null;
+  }
+  return [t0, t1];
+}
 
 /** Schnittparameter des Strahls o + t·d mit der Geraden durch das Stück (∞ bei Parallelität). */
 function lineHit(p: PatchGeom, ox: number, oy: number, dx: number, dy: number): number {
@@ -55,10 +123,10 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
   const diag = Math.hypot(W, H);
   const off = RAY_OFFSET * diag;
   // Laufrichtung d (zur Szene hin) und Querachse p
-  const dX = -Math.cos(beta);
-  const dY = -Math.sin(beta);
-  const pX = -dY;
-  const pY = dX;
+  const dX0 = -Math.cos(beta);
+  const dY0 = -Math.sin(beta);
+  const pX = -dY0;
+  const pY = dX0;
   const cellOf = (x: number, y: number) => {
     const i = Math.min(nx - 1, Math.max(0, Math.floor(x / cw)));
     const j = Math.min(ny - 1, Math.max(0, Math.floor(y / ch)));
@@ -97,7 +165,68 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
   // Konten
   let transmittedOut = 0;
   let reflectedOut = 0;
+  let electric = 0;
+  const electricByShape: Record<string, number> = {};
+  // Task_41: Verschatter (nur Direktstrahl), konvexe Umrisse
+  let shaded = 0;
+  const shades = sceneShades(doc).map((s) => ({ tau: s.transmittance, pts: shadeOutline(s) }));
+  /**
+   * Abschwächung längs o + t·d für t ∈ (ta, tb): jeder noch nicht gekreuzte Verschatter mit Schnittlänge > 0
+   * lässt τ durch; `crossed` hält die Verschatter dieser Geraden (jeder zählt je Gerade einmal).
+   */
+  const attenuate = (
+    crossed: Set<number>,
+    ox: number,
+    oy: number,
+    dx: number,
+    dy: number,
+    ta: number,
+    tb: number,
+    P: number,
+  ) => {
+    for (let k = 0; k < shades.length && P > 0; k++) {
+      if (crossed.has(k)) continue;
+      const sh = shades[k] as (typeof shades)[number];
+      const c = clipConvex(sh.pts, ox, oy, dx, dy);
+      if (!c || !(Math.min(c[1], tb) - Math.max(c[0], ta) > 1e-12 * diag)) continue;
+      crossed.add(k);
+      const lost = P * (1 - sh.tau);
+      shaded += lost;
+      P -= lost;
+    }
+    return P;
+  };
   const bounce = new Float64Array(patches.length);
+  // Task_40: je Stück spiegelnder Anteil, Heliostat-Normale, Photovoltaik
+  const ex = expandScene(doc);
+  const spec = new Float64Array(patches.length);
+  const helio: ([number, number] | null)[] = patches.map(() => null);
+  const pvEta = new Float64Array(patches.length);
+  const pvId: string[] = patches.map(() => "");
+  patches.forEach((q, j) => {
+    if (q.kind !== "surface") return;
+    const m = doc.materials[q.material];
+    const { transmittance: tr } = solarOf(q.material, m ?? null);
+    if (m?.solarSpecular && tr <= 0) spec[j] = m.solarSpecular;
+    const sh = q.owner !== undefined && q.owner >= 0 ? ex.shapes[q.owner] : undefined;
+    if (!sh) return;
+    if (sh.heliostat)
+      helio[j] = heliostatNormal(beta, sh.transform.x, sh.transform.y, sh.heliostat.x, sh.heliostat.y);
+    if (sh.photovoltaic && sh.photovoltaic.efficiency > 0) {
+      pvEta[j] = sh.photovoltaic.efficiency;
+      pvId[j] = sh.id;
+    }
+  });
+  /** Anteil η·absorbiert als Strom buchen; Rückgabe: als Wärme abzulegen */
+  const heatPart = (j: number, absb: number): number => {
+    const eta = pvEta[j] as number;
+    if (eta === 0) return absb;
+    const e = eta * absb;
+    electric += e;
+    const id = pvId[j] as string;
+    electricByShape[id] = (electricByShape[id] ?? 0) + e;
+    return absb - e;
+  };
 
   /**
    * Weg durch einen (oder mehrere aneinanderliegende) halbdurchlässige Festkörper ab Punkt (x, y) im Körper:
@@ -109,6 +238,8 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
     y0: number,
     P0: number,
     entry: number,
+    dX: number,
+    dY: number,
   ): [number, number, number] | null => {
     let x = x0;
     let y = y0;
@@ -159,29 +290,42 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
   };
 
   /** Strahl ab Eintrittspunkt mit Leistung P; `w0`, `w1` = Querlage der Streifengrenzen relativ zur Mitte. */
-  const traceStrip = (ex: number, ey: number, P0: number, w0: number, w1: number) => {
-    let x = ex;
-    let y = ey;
+  const traceStrip = (ex0: number, ey0: number, P0: number, w0: number, w1: number) => {
+    let x = ex0;
+    let y = ey0;
     let P = P0;
+    // Laufrichtung: nach gerichteter Reflexion neu (Task_40); Fußabdruck nur bis zur ersten Reflexion
+    let dX = dX0;
+    let dY = dY0;
+    let straight = true;
+    let self = -1;
+    // Task_41: Verschatter vor dem Gebiet (Gerade bis zur Sonne verlängert)
+    let crossed = new Set<number>();
+    if (shades.length > 0) {
+      P = attenuate(crossed, x, y, dX, dY, Number.NEGATIVE_INFINITY, 0, P);
+      if (!(P > 0)) return;
+    }
     // Eintritt in einen Festkörper am Gebietsrand
     const first = at(x, y);
     if (first.m && first.m.phase !== "fluid") {
-      const r = throughSolids(x, y, P, -1);
+      const r = throughSolids(x, y, P, -1, dX, dY);
       if (!r) return;
       [x, y, P] = r;
     }
-    for (let guard = 0; guard < 64 && P > 0; guard++) {
-      const j = traceRay(patches, bk, dom, -1, x, y, dX, dY);
-      if (j < 0) {
-        transmittedOut += P;
-        return;
-      }
-      const pj = patches[j] as (typeof patches)[number];
-      if (pj.kind !== "surface") {
+    for (let guard = 0; guard < 64 + MAX_SPECULAR && P > 0; guard++) {
+      const j = traceRay(patches, bk, dom, self, x, y, dX, dY);
+      self = -1;
+      const pj = j >= 0 ? (patches[j] as (typeof patches)[number]) : null;
+      if (!pj || pj.kind !== "surface") {
+        if (shades.length > 0) P = attenuate(crossed, x, y, dX, dY, 0, Number.POSITIVE_INFINITY, P);
         transmittedOut += P;
         return;
       }
       const t = lineHit(pj, x, y, dX, dY);
+      if (shades.length > 0) {
+        P = attenuate(crossed, x, y, dX, dY, 0, t, P);
+        if (!(P > 0)) return;
+      }
       const hx = x + t * dX;
       const hy = y + t * dY;
       const key = pj.material;
@@ -194,23 +338,51 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
         const ox = -pj.nx * 0.5 * hmin;
         const oy = -pj.ny * 0.5 * hmin;
         const absb = a * P;
-        if (Number.isFinite(t0) && Number.isFinite(t1)) {
+        const heat = heatPart(j, absb);
+        if (straight && Number.isFinite(t0) && Number.isFinite(t1)) {
           depositSegment(
             x + w0 * pX + t0 * dX + ox,
             y + w0 * pY + t0 * dY + oy,
             x + w1 * pX + t1 * dX + ox,
             y + w1 * pY + t1 * dY + oy,
-            absb,
+            heat,
           );
-        } else depositAt(hx + ox, hy + oy, absb);
-        bounce[j] = (bounce[j] as number) + (P - absb);
-        return;
+        } else depositAt(hx + ox, hy + oy, heat);
+        // Task_40: gerichteter Anteil läuft weiter (Heliostat: nachgeführte Normale, nur Vorderseite)
+        const refl = P - absb;
+        const sj = spec[j] as number;
+        const [nX, nY] = helio[j] ?? [pj.nx, pj.ny];
+        const dn = dX * nX + dY * nY;
+        const sP = sj > 0 && dn < 0 && guard < 64 + MAX_SPECULAR - 1 ? sj * refl : 0;
+        bounce[j] = (bounce[j] as number) + (refl - sP);
+        if (!(sP > 0)) return;
+        let rx = dX - 2 * dn * nX;
+        let ry = dY - 2 * dn * nY;
+        const rl = Math.hypot(rx, ry);
+        rx /= rl;
+        ry /= rl;
+        // Reflexion in die Fläche hinein (nachgeführte Normale gegen die Geometrie): diffus statt gerichtet
+        if (rx * pj.nx + ry * pj.ny <= 0) {
+          bounce[j] = (bounce[j] as number) + sP;
+          return;
+        }
+        dX = rx;
+        dY = ry;
+        x = hx + pj.nx * off;
+        y = hy + pj.ny * off;
+        P = sP;
+        straight = false;
+        self = j;
+        crossed = new Set<number>();
+        continue;
       }
       // halbdurchlässig: in den Körper hinein
-      const r = throughSolids(hx + dX * off, hy + dY * off, P, j);
+      const r = throughSolids(hx + dX * off, hy + dY * off, P, j, dX, dY);
       if (!r) return;
       [x, y, P] = r;
     }
+    // Wächter erschöpft: Rest verlässt das Gebiet (Bilanz exakt)
+    if (P > 0) reflectedOut += P;
   };
 
   // Querschnitt des Gebiets und Ereignisse
@@ -229,6 +401,12 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
     if (p.kind !== "surface") continue;
     for (const u of [p.x0 * pX + p.y0 * pY, p.x1 * pX + p.y1 * pY]) if (u > umin && u < umax) ev.push(u);
   }
+  // Task_41: Schattenkanten der Verschatter als Streifengrenzen
+  for (const sh of shades)
+    for (const [x, y] of sh.pts) {
+      const u = x * pX + y * pY;
+      if (u > umin && u < umax) ev.push(u);
+    }
   ev.sort((a, b) => a - b);
   const wmax = Math.max(cw, ch);
   const eps = 1e-12 * inflow;
@@ -250,8 +428,8 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
       let s0 = Number.NEGATIVE_INFINITY;
       let s1 = Number.POSITIVE_INFINITY;
       for (const [o, d, hi] of [
-        [ox, dX, W],
-        [oy, dY, H],
+        [ox, dX0, W],
+        [oy, dY0, H],
       ] as const) {
         if (d === 0) continue;
         const ta = (0 - o) / d;
@@ -264,7 +442,7 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
         transmittedOut += P;
         continue;
       }
-      traceStrip(ox + s0 * dX + off * dX, oy + s0 * dY + off * dY, P, u0 - uc, u1 - uc);
+      traceStrip(ox + s0 * dX0 + off * dX0, oy + s0 * dY0 + off * dY0, P, u0 - uc, u1 - uc);
     }
   }
 
@@ -300,8 +478,9 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
       const { absorptance: a, transmittance: tr } = solarOf(q.material, m);
       const absb = a * aj;
       const trans = tr * aj;
+      const heat = heatPart(j, absb);
       q.cells.forEach((c, k) => {
-        S[c] = (S[c] as number) + absb * (q.weights[k] as number);
+        S[c] = (S[c] as number) + heat * (q.weights[k] as number);
       });
       reflectedOut += trans; // v1: diffus durch Glas Tretendes wird nicht weiterverfolgt
       next[j] = (next[j] as number) + (aj - absb - trans);
@@ -320,5 +499,5 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
       S[c] = (S[c] as number) + r * (q.weights[k] as number);
     });
   });
-  return { beta, S, inflow, transmittedOut, reflectedOut, bounces };
+  return { beta, S, inflow, transmittedOut, reflectedOut, bounces, electric, electricByShape, shaded };
 }

@@ -37,6 +37,14 @@ export class SensorLog {
     for (const c of this.cols.values()) c.fill(Number.NaN);
   }
 
+  /** Zeilen nach der Zeit `t` verwerfen (Verlauf zurückgespult, Task_26); frühere bleiben unverändert. */
+  truncateAfter(t: number): void {
+    let n = this.n;
+    while (n > 0 && (this.t[n - 1] as number) > t) n--;
+    for (const c of this.cols.values()) c.fill(Number.NaN, n, this.n);
+    this.n = n;
+  }
+
   /** Neue Zeile (Werte in Spaltenreihenfolge). Gleiche Zeit ersetzt, frühere Zeit beginnt neu. */
   push(time: number, values: ArrayLike<number>): void {
     const n = this.n;

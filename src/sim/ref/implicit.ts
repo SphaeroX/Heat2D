@@ -71,6 +71,10 @@ function solveSystem(
   const d = diagonal(c);
   const mDiag = new Float64Array(n);
   for (let p = 0; p < n; p++) mDiag[p] = c.fixed[p] === 1 ? 1 : (capOverDt[p] ?? 0) + (d[p] ?? 0);
+  // Thermistor mit α < 0 (Task_35): linearisierter Anteil in der Diagonale (Newton-Schritt der Kennlinie)
+  const aimp = c.rad?.Aimp;
+  if (aimp)
+    for (let p = 0; p < n; p++) if (c.fixed[p] !== 1) mDiag[p] = (mDiag[p] as number) + (aimp[p] as number);
 
   // Ausgangsfeld mit festen Zellen auf T_fix; rechte Seite = Netto-Zufuhr R(T⁰), feste Zeilen 0.
   const base = new Float64Array(n);
@@ -113,6 +117,7 @@ export function isAnchored(c: Coefficients): boolean {
     else anyFree = true;
   }
   if (!anyFree) return true;
+  if (c.depth && c.depth.A > 0) return true;
   // k > 0 überall → jede Zusammenhangskomponente freier Zellen grenzt an eine feste Zelle, sobald es eine gibt.
   if (anyFixed) return true;
   for (const side of SIDES) {

@@ -2,7 +2,13 @@
 // `materials.json`. Die Bibliothek füllt nur `scene.materials` (Szenendateien bleiben selbstständig);
 // Quellen gehören in die Bibliothek, nicht ins Szenenformat. Liste mit Quellen: docs/materials.md.
 
-import { DEFAULT_EMISSIVITY, DEFAULT_SOLAR_ABSORPTANCE, type Material } from "../scene/types";
+import {
+  DEFAULT_EMISSIVITY,
+  DEFAULT_SOLAR_ABSORPTANCE,
+  isTextureId,
+  type Material,
+  type TextureId,
+} from "../scene/types";
 import libraryJson from "./materials.json";
 
 export const LIBRARY_FORMAT = "heat2d-material-library";
@@ -58,8 +64,10 @@ export interface LibraryMaterial {
   /** solarer Absorptions- bzw. Transmissionsgrad (Task_17, optional, nur Festkörper) */
   solarAbsorptance?: number;
   solarTransmittance?: number;
-  /** Kennfarbe für die Liste (Datenwert, keine UI-Farbe) */
+  /** Kennfarbe für Liste und Feld (materialnah, Datenwert, keine UI-Farbe; Task_25) */
   color: string;
+  /** Muster auf dem Feld (optional, sonst Kategorie-Standard; Task_25) */
+  texture?: TextureId;
   /** Gültigkeitsbereich (Temperatur, Zustand, Feuchte) */
   validity: string;
   note: string;
@@ -150,6 +158,7 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
     if (phase !== "solid" && phase !== "fluid") fail(`${p}.phase`, 'muss "solid" oder "fluid" sein');
     const color = str(x, "color", p);
     if (!/^#[0-9A-F]{6}$/.test(color)) fail(`${p}.color`, "muss #RRGGBB sein");
+    if (x.texture !== undefined && !isTextureId(x.texture)) fail(`${p}.texture`, "unbekannte Textur");
     let emissivity: number | null = null;
     if (x.emissivity !== null) {
       emissivity = pos(x, "emissivity", p);
@@ -204,6 +213,7 @@ export function decodeLibrary(raw: unknown): MaterialLibrary {
     };
     if (mu !== undefined) entry.mu = mu;
     if (beta !== undefined) entry.beta = beta;
+    if (x.texture !== undefined) entry.texture = x.texture as TextureId;
     Object.assign(entry, solar);
     return entry;
   });
