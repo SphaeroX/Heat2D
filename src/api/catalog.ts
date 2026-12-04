@@ -68,7 +68,10 @@ import type {
 } from "../core/scene/types";
 import { COLOR_RE, TEXTURES } from "../core/scene/types";
 import { decodeScene } from "../core/scene/validate";
-import { traceImage } from "../core/trace/trace";
+import { brushTrace } from "../core/trace/brush";
+import { pathTrace } from "../core/trace/livewire";
+import { objectTrace } from "../core/trace/object";
+import { type Frame, type TraceResult, type TraceSelection, traceImage, type UV } from "../core/trace/trace";
 import { TEMP_UNITS } from "../core/units/units";
 import { FIELD_COLORMAP_NAMES } from "../render/colormap";
 import { SECTION_IDS, type SectionId, TEMPLATES, type TemplateId } from "../report/model";
@@ -365,6 +368,30 @@ const CONTAINER_DESCRIPTION =
 
 const L = (description: string, optional = false) =>
   ({ type: "number", quantity: "length", description, ...(optional ? { optional } : {}) }) as const;
+
+// ------------------------------------------------------------------ Umrisse erkennen (Task_46)
+const UV_POINT = {
+  type: "array",
+  items: { type: "number", min: 0, max: 1, description: "Bildanteil" },
+  description: "Punkt [u, v] in Bildanteilen (u nach rechts, v nach unten, 0 … 1)",
+} as const;
+const UV_LIST = (description: string) =>
+  ({ type: "array", optional: true, items: UV_POINT, description }) as const;
+const UV_LISTS = (description: string) =>
+  ({
+    type: "array",
+    optional: true,
+    items: { type: "array", items: UV_POINT, description: "Punktfolge" },
+    description,
+  }) as const;
+
+/** Punkte prüfen (je genau zwei Bildanteile) */
+function uvList(v: unknown, name: string): UV[] {
+  const pts = (v ?? []) as number[][];
+  for (const [k, p] of pts.entries())
+    if (p.length !== 2) throw new ApiError("invalid_params", `${name}[${k}]: [u, v] erwartet`, name);
+  return pts as unknown as UV[];
+}
 
 // ------------------------------------------------------------------ Import (Task_44)
 /** gemeinsame Parameter von shape.importSvg und shape.importOutlines */
@@ -1889,9 +1916,69 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "image",
     edit: true,
     summary:
-      "Erkennt die Umrisse eines Bilds im Feld (Task_45: Schwelle fest oder nach Otsu, Marching Squares mit Teilpixeln, Löcher, Ecken und Kurvenanpassung) und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).",
+      "Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. Verfahren (Task_45/46): threshold = Schwelle fest oder nach Otsu; object = Farbmodell im Rahmen mit Saaten; brush = Pinselstriche über der Kontur (innen Objekt, außen Hintergrund, Kante im Streifen); path = Anker, verbunden über Kantenwege. Auswahl per Punkt, größtes Teil, Löcher. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).",
     params: {
       id: { type: "string", description: "ID des Bild-Feldobjekts" },
+      mode: {
+        type: "string",
+        enum: ["threshold", "object", "brush", "path"],
+        optional: true,
+        description: "Verfahren (Standard threshold)",
+      },
+      frame: {
+        type: "array",
+        optional: true,
+        items: { type: "number", min: 0, max: 1, description: "Bildanteil" },
+        description:
+          "Rahmen [u0, v0, u1, v1] (threshold, object, path; object ohne Rahmen: Bild mit 2 % Einzug)",
+      },
+      object: UV_LIST("object: Objekt-Saaten"),
+      background: UV_LIST("object: Hintergrund-Saaten"),
+      tolerateLightness: {
+        type: "boolean",
+        optional: true,
+        description: "object, brush: Helligkeit schwächer gewichten (Schatten, Glanz)",
+      },
+      strokes: UV_LISTS("brush: Striche als Punktfolgen; mindestens einer muss das Objekt umschließen"),
+      radius: {
+        type: "number",
+        min: 1,
+        max: 512,
+        optional: true,
+        description: "brush: Pinselradius in Bildpixeln (Standard 8)",
+      },
+      path: UV_LISTS("path: geschlossene Züge, je mindestens 3 Anker"),
+      snap: {
+        type: "boolean",
+        optional: true,
+        description: "path: Anker über Kantenwege verbinden (Standard true)",
+      },
+      select: UV_LIST("nur Teile, die einen dieser Punkte enthalten"),
+      keep: {
+        type: "string",
+        enum: ["all", "largest"],
+        optional: true,
+        description: "Standardauswahl ohne select (Standard all; object: largest)",
+      },
+      fillHoles: {
+        type: "boolean",
+        optional: true,
+        description: "Löcher weglassen (Standard false; object: true)",
+      },
+      holes: UV_LIST("Punkte in Löchern: kehren fillHoles je Loch um"),
+      maxNodes: {
+        type: "number",
+        integer: true,
+        min: 8,
+        max: 2048,
+        optional: true,
+        description: "Knotenobergrenze über alle gewählten Teile (Toleranz wird bis 8 px erhöht)",
+      },
+      levelGround: {
+        type: "boolean",
+        optional: true,
+        description: "längste untere Hüllkante waagerecht drehen (0,2° … 15°)",
+      },
       channel: {
         type: "string",
         enum: ["luma", "alpha", "color"],
@@ -1958,7 +2045,7 @@ export const COMMANDS: readonly CommandDef[] = [
       },
     },
     returns:
-      "{ ids, threshold (verwendete Schwelle 0…1), trace: { parts, holes, nodes }, stats, warnings } (dryRun ohne ids)",
+      "{ ids, mode, threshold (verwendete Schwelle 0…1), detected, selected, unmatched, angle (°), detail (px), trace: { parts, holes, nodes }, stats, warnings } (dryRun ohne ids)",
     example: { id: "N2", detail: 1, dryRun: true },
     run: async (ctx, p) => {
       const d = ctx.host.doc();
@@ -1974,17 +2061,80 @@ export const COMMANDS: readonly CommandDef[] = [
         const h = p.color as string;
         color = [1, 3, 5].map((k) => Number.parseInt(h.slice(k, k + 2), 16)) as [number, number, number];
       }
-      const res = traceImage(img, {
-        channel: p.channel ?? "luma",
-        color,
-        threshold: p.threshold ?? "otsu",
-        invert: p.invert ?? false,
-        ...(p.blur !== undefined ? { blur: p.blur } : {}),
-        ...(p.minArea !== undefined ? { minArea: p.minArea } : {}),
-        ...(p.detail !== undefined ? { detail: p.detail } : {}),
-        ...(p.maxSide !== undefined ? { maxSide: p.maxSide } : {}),
-      });
-      const head = { threshold: res.threshold, trace: res.stats };
+      const mode = (p.mode as string | undefined) ?? "threshold";
+      const frame = p.frame as number[] | undefined;
+      if (
+        frame !== undefined &&
+        (frame.length !== 4 ||
+          !((frame[0] as number) < (frame[2] as number) && (frame[1] as number) < (frame[3] as number)))
+      )
+        throw new ApiError(
+          "invalid_params",
+          "frame: [u0, v0, u1, v1] mit u0 < u1 und v0 < v1 erwartet",
+          "frame",
+        );
+      const sel: Partial<TraceSelection> = {
+        select: uvList(p.select, "select"),
+        holes: uvList(p.holes, "holes"),
+        ...(p.keep !== undefined ? { keep: p.keep as TraceSelection["keep"] } : {}),
+        ...(p.fillHoles !== undefined ? { fillHoles: p.fillHoles as boolean } : {}),
+        ...(p.maxNodes !== undefined ? { maxNodes: p.maxNodes as number } : {}),
+        ...(p.levelGround !== undefined ? { levelGround: p.levelGround as boolean } : {}),
+      };
+      const common = {
+        ...(frame !== undefined ? { frame: frame as unknown as Frame } : {}),
+        ...(p.blur !== undefined ? { blur: p.blur as number } : {}),
+        ...(p.minArea !== undefined ? { minArea: p.minArea as number } : {}),
+        ...(p.detail !== undefined ? { detail: p.detail as number } : {}),
+        ...(p.maxSide !== undefined ? { maxSide: p.maxSide as number } : {}),
+        ...(p.tolerateLightness !== undefined ? { tolerateLightness: p.tolerateLightness as boolean } : {}),
+      };
+      let res: TraceResult;
+      if (mode === "object")
+        res = objectTrace(img, {
+          ...common,
+          object: uvList(p.object, "object"),
+          background: uvList(p.background, "background"),
+          ...sel,
+        });
+      else if (mode === "brush") {
+        const strokes = ((p.strokes ?? []) as unknown[]).map((z, k) => uvList(z, `strokes[${k}]`));
+        if (strokes.length === 0) throw new ApiError("invalid_params", "brush: strokes erwartet", "strokes");
+        res = brushTrace(img, {
+          ...common,
+          strokes,
+          ...(p.radius !== undefined ? { radius: p.radius as number } : {}),
+          ...sel,
+        });
+      } else if (mode === "path") {
+        const path = ((p.path ?? []) as unknown[]).map((z, k) => uvList(z, `path[${k}]`));
+        if (path.length === 0 || path.some((z) => z.length < 3))
+          throw new ApiError("invalid_params", "path: je Zug mindestens 3 Anker", "path");
+        res = pathTrace(img, {
+          ...common,
+          path,
+          ...(p.snap !== undefined ? { snap: p.snap as boolean } : {}),
+          ...sel,
+        });
+      } else
+        res = traceImage(img, {
+          channel: p.channel ?? "luma",
+          color,
+          threshold: p.threshold ?? "otsu",
+          invert: p.invert ?? false,
+          ...common,
+          ...sel,
+        });
+      const head = {
+        mode,
+        threshold: res.threshold,
+        detected: res.detected,
+        selected: res.selected,
+        unmatched: res.unmatched,
+        angle: res.angle,
+        detail: res.detail,
+        trace: res.stats,
+      };
       if (res.source.outlines.length === 0) {
         if (p.dryRun === true) return { ...head, stats: null, warnings: [] };
         throw reject("Keine Umrisse erkannt – Schwelle, Invertieren oder Mindestfläche ändern");

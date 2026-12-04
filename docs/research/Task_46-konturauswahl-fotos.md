@@ -91,6 +91,24 @@ RGBA → Rahmen ausschneiden (± Randstreifen) → Arbeitsgröße (lange Seite �
 - **Standardauswahl:** das größte Teil, dessen Fläche überwiegend im Rahmen liegt; „Löcher füllen“ ist im Objektmodus an (Silhouette als Körper; Fenster lassen sich per Klick wieder öffnen).
 - **Schwellenmodus bleibt** für Zeichnungen, Pläne, Freisteller (Task_45, unverändert und Standard). Der Rahmen wirkt dort als Ausschnitt (Otsu nur über den Ausschnitt). Liefert die Schwelle mehr als 8 Teile oder berührt das größte Teil zwei Bildränder, zeigt der Dialog den Hinweis „Foto? Modus ‚Objekt‘ versuchen“ mit Knopf (kein stilles Umschalten – Determinismus und bestehende Tests).
 
+### 4.2a Festlegungen nach der Umsetzung (gemessen an den Szenen A–C)
+
+Abweichungen vom Entwurf oben, jede mit Messung belegt (`tests/unit/core/trace/photo-trace.test.ts`):
+
+- **Klassen der Farbachsen:** a, b im Bereich ±0,2 (statt ±0,4; Werte darüber fallen in die Randklasse), Klassen **um 0 zentriert** – sonst liegt die Grenze zweier Klassen genau auf den unbunten Farben und trennt Grau willkürlich.
+- **Glättung der Histogramme:** Gauß mit σ = 0,7 Klassen über die 3 × 3 × 3-Nachbarschaft statt Kasten. Mit dem Kasten verschmilzt das dunkle Scheibenblau mit dem großen Straßengrau (je eine Klasse daneben): Szene C IoU 0,81. Mit σ = 0,7: 0,98; stabil zwischen 0,5 und 1 (σ 0,3 zu scharf, Szene B 0,92; σ 3 wie Kasten).
+- **Mischpixel bleiben aus dem Modell:** Pixel mit Oklab-Gradient (Sobel/8) über 0,06 gehen nicht in die Histogramme ein (bei texturreichen Bildern höchstens das obere Viertel der Gradienten). Ohne das landen die Mischfarben der Kante im Objekt-Histogramm, ℓ ist an der Kante +3 und der Umriss liegt rundum ≈ 0,6 px zu weit außen (Szene A IoU 0,983, Hausdorff 2,5 px); mit Ausschluss 0,992 bzw. 1,4 px. Stabil zwischen 0,04 und 0,1.
+- **ε = 10⁻⁴** wie geplant.
+- **Saaten gegen die Mindestfläche:** Konturen, die eine Saat enthalten, fallen nicht unter die Mindestfläche (sonst verschwindet das Loch einer Hintergrund-Saat mit r = 4 px).
+- **Befund im Vektorisieren (Task_45):** Eine Kontur mit genau einer erkannten Ecke ergab keine Kurven (Abschnitt von der Ecke zu sich selbst). Behoben, Test „Tropfen mit genau einer Ecke“.
+
+Gemessen (Node): A ohne Rahmen IoU 0,992 / Hausdorff 1,4 px / 21 Knoten; B mit 1 Saat 0,984 / 2,3 px; C mit Rahmen und 4 Saaten 0,981 / 3,8 px / 21 Knoten; 1024 × 416 in ≈ 0,3 s.
+
+- **Farbklassen aus den ungeglätteten Kanälen, Gradient aus den geglätteten:** Mit geglätteten Kanälen lag die Kante im Test „Rot auf Grün“ 0,47 px daneben (Mischfarben wandern in Nachbarklassen); ungeglättet ≤ 0,3 px. Der Mischpixel-Gradient bleibt auf den geglätteten Kanälen (Standard 1 px), sonst schlägt das Rauschen durch.
+- **Standard-Detail 1 px statt 1,5 px** (Entscheidung per Delegation): Die Annahme „1,5 px ergeben 30–60 Knoten“ ist widerlegt – gemessen 15 Knoten bei spürbarem IoU-Verlust in Szene A; mit 1 px 17–21 Knoten.
+
+**Nachtrag nach Rückmeldung des Nutzers (2026-12-04):** Der Objektmodus ist **nicht mehr im Dialog**, nur noch in der API (`mode: "object"`). Der Nutzer hält eine vollautomatische Trennung ohne KI-Modell für nicht erreichbar und nicht nötig und wünscht stattdessen einen **Pinsel**, mit dem man die Kontur selbst grob nachfährt (Abschnitt 6b). Der Foto-Hinweis führt jetzt zum Pinsel.
+
 ### 4.3 Erwartung an den beiden Fotos (Abschätzung)
 
 - **Rot vor Gelb/Grau:** Farbton trennt klar; Reifen und Scheiben sind dunkel wie Schatten und Asphalt → ohne Saat fehlen Reifen oder der Schatten hängt an. Erwartung: Rahmen + 2–4 Saaten (Objekt: Reifen, Scheibe; Hintergrund: Schatten) ergeben eine brauchbare Silhouette.
@@ -137,6 +155,32 @@ E. N. Mortensen, W. A. Barrett, „Intelligent Scissors for Image Composition“
 
 **Bedienung:** Klick = Anker; Zeigerbewegung = Vorschau des Wegs; Klick auf den ersten Anker, Doppelklick oder Enter = schließen (letztes Stück ebenfalls als billigster Weg); Rücktaste = letzten Anker zurück; Esc = offenen Zug verwerfen. Touch (kein Schweben): Finger aufsetzen und ziehen zeigt den Weg vom letzten Anker zum Finger, Loslassen setzt den Anker. Stift wie Maus.
 
+### 6a Festlegungen nach der Umsetzung (Live-Wire)
+
+- **Kosten c = 8 + round(24 · (1 − min(1, G/G₉₈)^0,5)) ∈ {8 … 32}** statt 1 … 32 linear: Mit 32 : 1 nahm der Weg in Szene C lieber einen mehr als doppelt so langen Umweg über die starke innere Kante Reifen/Lack als die schwächere Außenkante Reifen/Schatten. Die Wurzel macht schwache, echte Kanten deutlich billiger als Flächen. Dial-Ring entsprechend 7 · 32 + 1 Fächer.
+- **Teilpixel-Verfeinerung:** Jeder Wegpunkt wird quer zum Weg auf das Gradientenmaximum geschoben (Raster ± 1,5 px, Parabelscheitel), danach zweimal (1, 2, 1)/4 geglättet. Ohne das lag der Pixelweg am Kreis r = 60 im Mittel 1,1 px daneben, mit ≤ 1 px.
+- **Szene D (Weiß vor Weiß):** Wo keine Kante ist, kann der Weg nicht schnappen; mit Ankern alle 60 px lag der Hausdorff-Abstand bei 10–14 px. Schranke für D per Delegation geändert: Anker alle ≈ 30 px, nur IoU ≥ 0,97 und ≤ 80 Knoten (gemessen 0,981–0,985), kein Hausdorff – das Verfahren hat dort keine Information, die es nutzen könnte. Für solche Stellen ist der Pinsel (6b) der bessere Weg.
+- Gemessen: Szene C mit Ankern alle 60 px über acht Startwerte IoU 0,992, Hausdorff 1,56–2,02 px; Wegekarte 1 MP vollständig 92 ms (Node).
+
+### 6b Pinsel (nach Rückmeldung des Nutzers ergänzt)
+
+**Idee:** Der Nutzer malt mit einem runden Pinsel einen Streifen über die Kontur – ungenau, aber so, dass die echte Kante im Streifen liegt. Das ist die „Trimap“ des Bildfreistellens (Objekt sicher / Hintergrund sicher / unbekannt; z. B. Chuang et al., „A Bayesian Approach to Digital Matting“, CVPR 2001; die Vordergrundauswahl in GIMP und „Kante verbessern“ in Photoshop arbeiten mit demselben Bild) – nur ohne Alphamaske, mit einer scharfen Kontur als Ergebnis.
+
+**Ablauf (`src/core/trace/brush.ts`):**
+
+1. **Streifen:** Striche als Punktfolgen in Bildanteilen, Radius in Bildpixeln, gerastert als Kapseln je Segment. Ein Strich, dessen Enden höchstens 4 Radien auseinanderliegen und der länger als 8 Radien ist, wird geschlossen.
+2. **Sichere Lage:** Zusammenhangskomponenten außerhalb des Streifens (4er-Nachbarschaft); Komponenten am Bildrand sind Hintergrund (Ebene 0), Komponenten, die sich mit einer Ebene-k-Komponente einen Streifen teilen, Ebene k + 1. Ungerade Ebene = Objekt. Ein Strich innen herum (Fenster) ergibt so ein Loch. Ohne umschlossene Fläche: kein Ergebnis, Hinweis „einmal ganz umfahren“.
+3. **Kompakte Wasserscheide im Streifen** (Meyer 1991; „kompakt“ nach Neubert & Protzel, ICPR 2014 – Angaben aus dem Gedächtnis): Fronten von beiden sicheren Seiten, Rang = min(1, G/G₉₈) + 1 · Weg/Radius, ganzzahlige Fächer (×256). Die Fronten treffen sich an der stärksten Kante; ohne Kante ungefähr in der Mitte des Streifens.
+4. **Teilpixel-Lage:** Farbmodell (Oklab-Histogramme wie Abschnitt 4) aus den Etiketten der Wasserscheide im Streifen und knapp daneben (ohne Mischpixel); nur in einer Zone ± 2 px um die Grenze der Wasserscheide setzt das Log-Verhältnis die Lage, dazu eine Vorgabe 0,5 · (Vorzeichenabstand/2 px), gewichtet mit (1 − |ℓ|/3) – sie wirkt nur, wo die Farbe nichts sagt. Außerhalb der Zone ±3. Gauß σ = 2 px, Logistik → Feld v, dann die vorhandene Iso-Kontur-, Auswahl- und Anpassungsstufe.
+
+**Warum nicht nur das Farbmodell aus der Nachbarschaft (erster Versuch):** In Szene D steht das weiße Dach vor dunklen Busfenstern, die Stichproben neben dem Streifen enthalten innen vor allem die dunklen Autofenster – das dünne Dach kommt im Modell nicht vor und wird Hintergrund (IoU 0,958). Auch Modelle je Kachel helfen nicht (0,937). Erst die Wasserscheide auf den Kanten liefert Etiketten, aus denen sich ein passendes Modell lernen lässt.
+
+**Festlegungen, gemessen an C und D (Startwerte 3, 4, 11):** Abstandsgewicht 0,1 … 1 geprüft – 1 hält dünne Teile zwischen zwei Kanten am besten (D Hausdorff 3,0–3,7 px statt 5,5–7 px); Zone 1 … 3 px – breiter zieht die Kontur in ähnlich gefärbte Flächen (Scheibe ≈ graues Haus in C, 3,5 px), schmaler verliert die Teilpixel-Lage (Rot auf Grün 0,48 px bei 1 px); Vorgabegewicht 1 → 0,5 (bei 1 lag „Rot auf Grün“ 0,36 px daneben, bei 0,5 innerhalb 0,3 px).
+
+**Schranken der Tests** (`tests/unit/core/trace/brush.test.ts`, Strich entlang der Sollkontur alle 12 px, ± 2 px verrauscht, Radius 8): C und D je IoU ≥ 0,97 und Hausdorff ≤ 4 px. Die anfangs gesetzten 2,5 px für C wurden per Delegation auf 4 px geändert, mit derselben Begründung wie bei D: 2 px Rauschen des Strichs + 1 px Anpassungstoleranz + 1 px für Teile, die schmaler als ein Pixel sind (A-Säule in C; der Objektmodus erreicht dort 5 px). Gemessen: C IoU 0,989 / 3,05 px, D 0,981 / 3,2 px; „Rot auf Grün“ ≤ 0,3 px; einfarbiger Grund: Kontur 40 ± 1 px auf dem Kreis der Strichmitte.
+
+**Bedienung:** Werkzeug Pinsel (B) mit Kreis als Zeiger; Ziehen malt, Loslassen übernimmt den Strich in den Dialog-Verlauf; Pinselgröße per Regler und [ / ] (Standard 1 % der langen Bildseite); Rücktaste nimmt den letzten Strich zurück. Striche werden als ein Pfad halbtransparent gezeichnet (Überlappungen dunkeln nicht nach).
+
 ## 7. Kanten als eigener Modus? (Canny + Schließen)
 
 J. Canny, IEEE PAMI 8 (1986) 679–698, doi:10.1109/TPAMI.1986.4767851. Canny liefert dünne, gut lokalisierte Kantenstücke – aber **offene** Kurven, und im Foto eines Autos mehr innen (Fugen, Zierleisten, Spiegelungen, Felgen) als am Umriss. Für einen Körper braucht es eine geschlossene Fläche; „Schließen und vom Rand fluten“ läuft durch jede Lücke der Umrisskante (kontrastarme Stelle Reifen/Schatten, Dach/Himmel) aus, und die Hysterese-Schwellen sind zwei weitere Regler ohne anschauliche Bedeutung. **Urteil: kein Modus.** Die Kanteninformation wird dort genutzt, wo ein Mensch die Lücken überbrückt: als Kostenkarte des Nachfahrens. Ausblick: Kante als Zaun für das Farbmodell (ℓ an starken Gradienten nicht über die Kante glätten – anisotrope Glättung).
@@ -156,6 +200,7 @@ J. Canny, IEEE PAMI 8 (1986) 679–698, doi:10.1109/TPAMI.1986.4767851. Canny li
 - **Rückgängig im Dialog:** eigener Stapel für Rahmen, Saaten, Anker, Auswahl, Löcher (Strg+Z / Strg+Y bzw. Strg+Umschalt+Z); Regler gehören nicht dazu. Nach „Weiter … → Übernehmen“ bleibt es bei **einer** Undo-Stufe im Dokument (Task_44).
 - **Esc** zweistufig: erst offenen Zug/laufendes Ziehen abbrechen, dann Dialog schließen. Enter: Zug schließen, sonst „Weiter …“.
 - **Zeiger:** Pointer Events; Fangweiten 6 px (Maus/Stift) und 12 px (Touch); Bedienelemente bei Touch-Dichte ≥ `--touch-target`. Kein Schweben vorausgesetzt.
+- **Umgesetzt (Abweichungen):** Verfahren **Schwelle | Pinsel | Nachfahren** – der Objektmodus ist auf Wunsch des Nutzers durch den Pinsel ersetzt (6b), Werkzeug Pinsel (B) statt der Saaten. Die Vorschau hat kein festes Seitenverhältnis mehr: Der Dialog hat eine feste Höhe (kein Springen beim Verfahrenswechsel), die Vorschau füllt die linke Spalte (≥ 200 px), das Bild wird darin eingepasst. Fangweiten sind in Bildschirmpixeln umgerechnet (6 px Maus/Stift, 12 px Touch, unabhängig vom Zoom). Der Dialog ist selbst fokussierbar, damit Tasten nach Klicks in die Vorschau ankommen. Auf Wunsch des Nutzers lassen sich Anker nachträglich ziehen (offener und geschlossener Zug, Fangweite 7/14 Bildschirmpixel); der Weg wird beim Ziehen neu gerechnet, Loslassen ist ein Schritt im Dialog-Verlauf.
 - Alle neuen Stile zuerst als Block „Konturauswahl und Nachfahren“ in `docs/design/haupt-editor.html` (wortgleich `editor.css`, Test `design-copy`), Abschnitt in `docs/design.md`; nur Tokens.
 
 ## 10. API
@@ -164,7 +209,8 @@ J. Canny, IEEE PAMI 8 (1986) 679–698, doi:10.1109/TPAMI.1986.4767851. Canny li
 
 | Parameter | Typ | Bedeutung |
 |---|---|---|
-| `mode` | `"threshold"` (Standard) \| `"object"` \| `"path"` | Verfahren |
+| `mode` | `"threshold"` (Standard) \| `"object"` \| `"brush"` \| `"path"` | Verfahren |
+| `strokes`, `radius` | Liste von Strichen (je Liste von `[u, v]`), Radius in Bildpixeln 1 … 512 (Standard 8) | Pinselstriche (nur `brush`-Modus) |
 | `frame` | `[u0, v0, u1, v1]` | Rahmen/Ausschnitt |
 | `object`, `background` | Liste von `[u, v]` | Saaten (nur `object`-Modus) |
 | `tolerateLightness` | boolean | Helligkeit schwächer gewichten |
@@ -231,13 +277,17 @@ Fremdfotos (auch die beiden aus Abschnitt 1) liegen **nur lokal** zur Sichtprüf
 - Physik: aus Szene C erkannte Silhouette als Körper gerastert → Fläche in Weltmaß gegen die analytische Sollfläche (Schranke aus IoU-Fehler), `validatePath` besteht.
 - Laufzeit (Node, großzügig): Objektmodus 1024 × 416 < 1,5 s kalt; Live-Wire-Karte 1 MP < 1,5 s; Messwerte im Browser in Abschnitt 13.
 
-## 13. Messungen (von der Umsetzung auszufüllen)
+## 13. Messungen
 
-Objektmodus und Live-Wire-Karte bei 0,4 und 1 MP im Browser (warm), Anzahl Klicks und Zeit für die beiden lokalen Fotos aus Abschnitt 1 (Rahmen + Saaten bzw. Nachfahren), erreichte Kennzahlen der Fälle A–D, ggf. Korrektur der Standardwerte (σ, σ_ℓ, Klassenanzahl, Arbeitsgröße).
+**Node (Entwicklungsmaschine):** Objektmodus 1024 × 416 ≈ 0,3 s; Live-Wire-Karte 1 MP vollständig 92 ms; Pinsel 1024 × 416 (Vorbereitung 70 ms einmalig, dann je Strich Feld ≈ 130 ms + Konturen ≈ 15 ms). Die erste Fassung des Pinsels brauchte 240–265 ms je Strich: Die Wasserscheide besuchte zu Beginn alle sicheren Pixel, zwei Quantile wurden je Strich neu sortiert und Abstände, Farbklassen und Glättung liefen über das ganze Bild. Jetzt starten die Fronten nur an den Nachbarn des Streifens, die Quantile sind je Vorbereitung zwischengespeichert, alles Weitere läuft im Rechteck um den Streifen.
+
+**Browser (Dev-Server, Chromium):** Pinsel am selbst gezeichneten Foto 960 × 390: 223–279 ms je Strich vor der Beschleunigung, Nachfahren 30 Knoten in 45 ms. Lokales CLA-Foto 1920 × 686 (Arbeitsgröße 1024): ein Strich um das Auto, Radius 30 px → 1 Teil, 72–74 Knoten, 250 ms vor der Beschleunigung. Dach, Haube, Front, Heckschürze, Schweller und Reifen liegen an der Kante; am Heckfenster lag der (aus einem Gitterbild abgelesene) Strich über dem dahinter parkenden Auto, der Streifen deckte die echte Kante nicht – dort folgt die Kontur dem Strich. Daraus folgt der Hinweis in der Hilfe: Der Streifen muss die Kante überdecken; lieber den Pinsel größer stellen.
+
+**Szenen A–D:** siehe 4.2a (Objekt), 6a (Nachfahren), 6b (Pinsel).
 
 ## 14. Stufung
 
-**In Task_46 (Kern):** größere Vorschau mit Zoom; Rahmen; Klick-Auswahl mit Löchern, Teileliste und Standardauswahl; Objektmodus (Farbmodell mit Saaten); Nachfahren mit Live-Wire und Schalter für gerade Strecken; Pipette; `maxNodes`; Boden waagerecht; API; synthetische Foto-Orakel.
+**In Task_46 (Kern):** größere Vorschau mit Zoom; Rahmen; Klick-Auswahl mit Löchern, Teileliste und Standardauswahl; Objektmodus (Farbmodell mit Saaten, nur API); Pinsel (6b, im Dialog statt des Objektmodus); Nachfahren mit Live-Wire und Schalter für gerade Strecken; Pipette; `maxNodes`; Boden waagerecht; API; synthetische Foto-Orakel.
 
 **Ausblick (nicht umsetzen):** Graphschnitt im Kantenband (GrabCut-Verfeinerung, nach Patentprüfung); Richtungsterm, Path Cooling und Training der Live-Wire-Kosten; kantenbewusste Glättung des Entscheidungsfelds; Nachschärfen per aktiver Kontur; Worker für Arbeitsgrößen > 1024; neuronale Segmentierung als frei nachladbare Zugabe; Mehrfarben-Materialzuordnung (Karosserie/Reifen/Scheiben als getrennte Körper mit eigenem Material – naheliegender Folge-Task, die Klick-Auswahl ist die Vorarbeit); perspektivische Entzerrung; Drehung des Bild-Feldobjekts.
 

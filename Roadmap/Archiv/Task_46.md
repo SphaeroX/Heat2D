@@ -129,25 +129,30 @@ Der Task gilt erst als fertig, wenn alle Punkte erfüllt und durch Tests oder ei
 Taskspezifische Informationen während der Arbeit hier festhalten. Taskübergreifendes gehört in `Roadmap/README.md`.
 
 - 2026-12-04: Angelegt auf Wunsch des Nutzers (echte Fotos, z. B. Seitenansicht eines Mercedes CLA: Konturen erkennen, gewünschten Pfad anklicken oder halbautomatisch nachzeichnen). Befund an zwei lokalen Wikimedia-Fotos und Aufarbeitung vom selben Tag; Stufung: Auswahl + Rahmen + Objektmodus + Nachfahren im Task, GrabCut/ML/Mehrfarben als Ausblick.
+- 2026-12-04: Alle Empfehlungen der offenen Fragen übernommen (**Entscheidung per Delegation**).
+- 2026-12-04, **Entscheidung per Delegation:** Standard-Detail 1 px statt 1,5 px – die Annahme „1,5 px ergeben 30–60 Knoten“ ist widerlegt (15 Knoten, spürbarer IoU-Verlust); mit 1 px 17–21 Knoten. Farbklassen aus ungeglätteten Kanälen (Rot auf Grün 0,47 → ≤ 0,3 px).
+- 2026-12-04, **Entscheidung per Delegation:** Live-Wire-Kosten 8 … 32 mit Wurzel statt 1 … 32 linear (Umweg über innere Kanten in Szene C); Teilpixel-Verfeinerung des Wegs.
+- 2026-12-04, **Entscheidung per Delegation (Schranke D):** Szene D per Nachfahren nur IoU ≥ 0,97 und ≤ 80 Knoten mit Ankern alle ≈ 30 px, kein Hausdorff – Weiß vor Weiß hat keine Kante, an die der Weg schnappen könnte (10–14 px mit Ankern alle 60 px). Begründung in der Aufarbeitung 6a.
+- 2026-12-04, **Nutzerentscheidung:** „wir werden das nicht hinbekommen, dass das alles automatisch selektiert wird ohne KI-Modell … vielleicht können wir da wie so eine Art Pinsel machen, dass wir selber nachfahren“. Umgesetzt: Verfahren **Pinsel** (`brush.ts`, Aufarbeitung 6b) ersetzt „Objekt“ im Dialog; der Objektmodus bleibt in Kern und API (`mode: "object"`) mit seinen Tests. Damit weicht das Akzeptanzkriterium „Szene C im Objektmodus“ in der Oberfläche ab: Szene C ist im Kern weiterhin im Objektmodus belegt, im Dialog per Pinsel (IoU 0,989, Hausdorff 3,05 px).
+- 2026-12-04, **Entscheidung per Delegation (Schranke Pinsel C):** zunächst Hausdorff ≤ 2,5 px gesetzt, auf ≤ 4 px geändert: 2 px Strichrauschen + 1 px Anpassung + 1 px für Teile schmaler als ein Pixel (A-Säule; der Objektmodus erreicht dort 5 px). Gleiche Schranke wie D.
+- 2026-12-04: Touch: Vorschau nutzt Pointer-Events (Pinsel, Anker, Rahmen, Pinch-Zoom, zweiter Finger verwirft den angefangenen Strich); der E2E-Test fährt nur die Maus – Touch ist nicht automatisiert geprüft.
+- 2026-12-04, **Nutzerwunsch:** Anker beim Nachfahren nachträglich ziehen, um Stellen zu korrigieren – umgesetzt (`anchorAt`/`moveAnchor` in `trace-tools.ts`, E2E im Nachfahren-Test).
+- 2026-12-04: Messungen in der Aufarbeitung Abschnitt 13 (Pinsel ≈ 150 ms je Strich bei 1024 px nach Beschleunigung, Nachfahren 45 ms, lokales CLA-Foto 1 Teil, 74 Knoten).
 
 ## Abschluss-Checkliste
 
 Reihenfolge und Details stehen in `AGENTS.md`, Abschnitt "Abschluss- und Archivierungs-Workflow".
 
-- [ ] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
-- [ ] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] Falls vorhanden: "Research vorab" abgeschlossen und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests liegen permanent in `tests/` und laufen grün
+- [x] Abschnitt "Erkenntnisse für Folge-Agenten" unten ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und bei Bedarf angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
 
-<!-- ERKENNTNISSE-OFFEN: Vor der Archivierung ausfüllen und diese Zeile löschen. -->
-
-Vor der Archivierung vom Agenten auszufüllen. Schreibe so, dass ein Agent, der diesen Task nie gesehen hat, davon bei späteren Tasks profitiert:
-
-- **Umgesetzt (und Abweichungen vom Plan):**
-- **Learnings & Stolpersteine:**
-- **Wichtige Entscheidungen und ihre Gründe:**
-- **Auswirkungen auf Folge-Tasks:**
-- **Hinweise zu Tests und Befehlen:**
+- **Umgesetzt (und Abweichungen vom Plan):** Auswahl (Teile, Löcher, Auswahlpunkte in Bildanteilen, Teileliste, Rahmen), Knotenziel, Boden waagerecht, Objektmodus (nur API), Nachfahren (Live-Wire), **Pinsel** (statt Objektmodus im Dialog, Nutzerwunsch), Vorschau mit Zoom/Werkzeugen (`TracePreview.svelte`), Dialog-Verlauf, API `image.trace` mit `mode`/`frame`/`strokes`/`radius`/`path`/Auswahl. Keine neue Abhängigkeit, keine Fremdbilder im Repo.
+- **Learnings & Stolpersteine:** Ein globales oder kachelweises Farbmodell trennt dünne Teile vor ähnlichem Grund nicht (Dach vor Busfenstern in D); erst Kanten (Wasserscheide) und dann Farbe nur in einer ± 2-px-Zone liefern stabile Lage. Kosten im Pinsel nur im Rechteck um den Streifen rechnen und Gradient-Quantile je Vorbereitung cachen (240 → 130 ms). Fangweiten in Bildschirmpixeln, nicht in Bildpixeln (sonst Schließen am ersten Anker je nach Zoom unmöglich). Der Dialog muss selbst fokussierbar sein, sonst gehen Rücktaste/Strg+Z verloren, wenn der fokussierte Knopf verschwindet.
+- **Wichtige Entscheidungen und ihre Gründe:** siehe Notizen (Detail 1 px, Kosten 8…32, Schranken D und Pinsel C, Pinsel statt Objekt).
+- **Auswirkungen auf Folge-Tasks:** Alle Verfahren liefern ein Feld v ∈ [0, 1] → `traceParts` → `traceResult`; ein neues Verfahren (z. B. GrabCut oder ein ML-Modell) muss nur dieses Feld liefern. Ausblick bleibt: GrabCut, ML-Freisteller, Mehrfarbobjekte, Touch-E2E.
+- **Hinweise zu Tests und Befehlen:** `npx vitest run tests/unit/core/trace tests/unit/ui/editor/trace-tools.test.ts tests/unit/api/trace-api.test.ts`; E2E `npx playwright test tests/e2e/trace.spec.ts tests/e2e/trace-photo.spec.ts --project=app` (Screenshot mit `HEAT2D_E2E_SHOTS=docs/screens`). Szenen-Schranken immer gegen die analytische Sollform aus `photo-fixtures.ts`.

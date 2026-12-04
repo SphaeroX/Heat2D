@@ -6,6 +6,7 @@
 import { fitCubics } from "../scene/fit";
 import type { ImportOutline, ImportSource } from "../scene/import/types";
 import { type Cubic, cubicArea } from "../scene/path";
+import { hierarchy, type Part, type Poly, pointInPolygon, polyOf, signedArea } from "./geom";
 
 type Pt = readonly [number, number];
 
@@ -17,6 +18,10 @@ export interface RgbaImage {
 }
 
 export type TraceChannel = "luma" | "alpha" | "color";
+/** Punkt in Bildanteilen (u nach rechts, v nach unten, 0…1) */
+export type UV = readonly [number, number];
+/** Rahmen in Bildanteilen [u0, v0, u1, v1] */
+export type Frame = readonly [number, number, number, number];
 
 export interface TraceOptions {
   /** luma: dunkel = Vordergrund; alpha: deckend = Vordergrund; color: weit weg von `color` = Vordergrund */
@@ -34,7 +39,32 @@ export interface TraceOptions {
   detail: number;
   /** lange Seite der Arbeitsgröße in px */
   maxSide: number;
+  /** Ausschnitt (Task_46); null = ganzes Bild */
+  frame: Frame | null;
 }
+
+/** Auswahl und Aufbereitung des Ergebnisses (Task_46) */
+export interface TraceSelection {
+  /** nur Teile, die einen der Punkte enthalten (leer = Standardauswahl `keep`) */
+  select: readonly UV[];
+  keep: "all" | "largest";
+  /** Löcher weglassen; Punkte in `holes` kehren das je Loch um */
+  fillHoles: boolean;
+  holes: readonly UV[];
+  /** Knotenobergrenze über alle gewählten Teile (null = aus) */
+  maxNodes: number | null;
+  /** längste untere Hüllkante waagerecht drehen (0,2° < |α| ≤ 15°) */
+  levelGround: boolean;
+}
+
+export const DEFAULT_SELECTION: TraceSelection = {
+  select: [],
+  keep: "all",
+  fillHoles: false,
+  holes: [],
+  maxNodes: null,
+  levelGround: false,
+};
 
 export const DEFAULT_TRACE: TraceOptions = {
   channel: "luma",
@@ -45,6 +75,7 @@ export const DEFAULT_TRACE: TraceOptions = {
   minArea: 0.001,
   detail: 1,
   maxSide: 1024,
+  frame: null,
 };
 
 /** Grenzen der Regler (Oberfläche und API) */
@@ -63,6 +94,16 @@ export interface TraceResult {
   width: number;
   height: number;
   stats: { parts: number; holes: number; nodes: number };
+  /** erkannte Teile (vor der Auswahl), gewählte Teile, Auswahlpunkte ohne Treffer */
+  detected: number;
+  selected: number;
+  unmatched: number;
+  /** Drehung für „Boden waagerecht“ in Grad (0 = keine) */
+  angle: number;
+  /** verwendete Toleranz (Detailgrad bzw. aus der Knotenobergrenze) */
+  detail: number;
+  /** "maxNodes": Knotenobergrenze auch bei größter Toleranz nicht erreichbar */
+  warnings: string[];
 }
 
 // ------------------------------------------------------------------ Kanal, Größe, Glättung, Schwelle
@@ -297,82 +338,6 @@ export function isoContours(v: Float32Array, w: number, h: number, t: number): F
 
 // ------------------------------------------------------------------ Hierarchie
 
-function signedArea(c: Float64Array): number {
-  let a = 0;
-  const n = c.length;
-  for (let k = 0; k < n; k += 2)
-    a += (c[k] as number) * (c[(k + 3) % n] as number) - (c[(k + 2) % n] as number) * (c[k + 1] as number);
-  return a / 2;
-}
-
-function pointInPolygon(c: Float64Array, x: number, y: number): boolean {
-  let inside = false;
-  const n = c.length;
-  for (let k = 0, m = n - 2; k < n; m = k, k += 2) {
-    const yi = c[k + 1] as number;
-    const yj = c[m + 1] as number;
-    if (yi > y !== yj > y) {
-      const xi = c[k] as number;
-      const xj = c[m] as number;
-      if (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-    }
-  }
-  return inside;
-}
-
-interface Poly {
-  c: Float64Array;
-  area: number;
-  box: [number, number, number, number];
-}
-
-function polyOf(c: Float64Array): Poly {
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (let k = 0; k < c.length; k += 2) {
-    const x = c[k] as number;
-    const y = c[k + 1] as number;
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
-    if (y < y0) y0 = y;
-    if (y > y1) y1 = y;
-  }
-  return { c, area: Math.abs(signedArea(c)), box: [x0, y0, x1, y1] };
-}
-
-/** Teile mit ihren Löchern: gerade Schachtelungstiefe = Rand, ungerade = Loch (direkter Elternteil) */
-function hierarchy(polys: Poly[]): { outer: Poly; holes: Poly[] }[] {
-  const n = polys.length;
-  const depth = new Int32Array(n);
-  const parent = new Int32Array(n).fill(-1);
-  for (let k = 0; k < n; k++) {
-    const p = polys[k] as Poly;
-    const x = p.c[0] as number;
-    const y = p.c[1] as number;
-    for (let m = 0; m < n; m++) {
-      if (m === k) continue;
-      const q = polys[m] as Poly;
-      if (q.area <= p.area) continue;
-      if (q.box[0] > p.box[0] || q.box[1] > p.box[1] || q.box[2] < p.box[2] || q.box[3] < p.box[3]) continue;
-      if (!pointInPolygon(q.c, x, y)) continue;
-      depth[k] = (depth[k] as number) + 1;
-      const cur = parent[k] as number;
-      if (cur < 0 || q.area < (polys[cur] as Poly).area) parent[k] = m;
-    }
-  }
-  const parts = new Map<number, { outer: Poly; holes: Poly[] }>();
-  for (let k = 0; k < n; k++)
-    if ((depth[k] as number) % 2 === 0) parts.set(k, { outer: polys[k] as Poly, holes: [] });
-  for (let k = 0; k < n; k++)
-    if ((depth[k] as number) % 2 === 1) parts.get(parent[k] as number)?.holes.push(polys[k] as Poly);
-  // stabile Reihenfolge: oben vor unten, links vor rechts
-  return [...parts.values()].sort(
-    (a, b) => a.outer.box[1] - b.outer.box[1] || a.outer.box[0] - b.outer.box[0],
-  );
-}
-
 // ------------------------------------------------------------------ Vektorisieren
 
 const CORNER_ANGLE = (55 * Math.PI) / 180;
@@ -533,7 +498,12 @@ function fitContour(pts: readonly Pt[], tol: number): Cubic[] {
     return fitCubics(ring, tol, { closed: true });
   }
   const m = cs.length;
-  const secs = cs.map((i, k) => section(pts, i, cs[(k + 1) % m] as number));
+  // eine einzige Ecke: der Abschnitt ist der ganze Umlauf (zurück zur Ecke), nicht nur der Eckpunkt
+  const secs = cs.map((i, k) =>
+    m === 1
+      ? [...section(pts, i, (i - 1 + n) % n), pts[i] as Pt]
+      : section(pts, i, cs[(k + 1) % m] as number),
+  );
   const straight = secs.map((s) => chordDistance(s, s[0] as Pt, s[s.length - 1] as Pt) <= tol);
   // Eckrekonstruktion: zwei angrenzende Strecken → Schnittpunkt der Ausgleichsgeraden (≤ 2 px entfernt)
   const corner: Pt[] = cs.map((i) => pts[i] as Pt);
@@ -573,78 +543,355 @@ function fitContour(pts: readonly Pt[], tol: number): Cubic[] {
   return out;
 }
 
-// ------------------------------------------------------------------ Gesamtablauf
+// ------------------------------------------------------------------ Gesamtablauf (Stufen: Bild → Teile → Ergebnis)
 
-/** Vorbereitetes Bild: Kanal, Arbeitsgröße und Glättung (teuer; für Regler zwischenspeichern) */
+/** Vorbereitetes Bild: Ausschnitt, Kanal, Arbeitsgröße und Glättung (teuer; für Regler zwischenspeichern).
+ * Arbeitspixel (x, y) → Bildpixel (ox + x·sx, oy + y·sy). */
 export interface PreparedTrace {
   v: Float32Array;
   w: number;
   h: number;
   imageWidth: number;
   imageHeight: number;
+  ox: number;
+  oy: number;
+  sx: number;
+  sy: number;
+}
+
+/** Pixelrechteck eines Rahmens in Bildanteilen (ganze Pixel, mindestens 2 × 2) */
+export function framePixels(img: { width: number; height: number }, frame: Frame | null | undefined) {
+  if (!frame) return { x0: 0, y0: 0, x1: img.width, y1: img.height };
+  const snap = (u: number, n: number, up: boolean) => {
+    const x = Math.min(1, Math.max(0, u)) * n;
+    const r = Math.round(x);
+    if (Math.abs(x - r) < 1e-6) return r;
+    return up ? Math.ceil(x) : Math.floor(x);
+  };
+  let x0 = snap(Math.min(frame[0], frame[2]), img.width, false);
+  let y0 = snap(Math.min(frame[1], frame[3]), img.height, false);
+  let x1 = snap(Math.max(frame[0], frame[2]), img.width, true);
+  let y1 = snap(Math.max(frame[1], frame[3]), img.height, true);
+  if (x1 - x0 < 2)
+    [x0, x1] = [Math.max(0, Math.min(x0, img.width - 2)), Math.max(0, Math.min(x0, img.width - 2)) + 2];
+  if (y1 - y0 < 2)
+    [y0, y1] = [Math.max(0, Math.min(y0, img.height - 2)), Math.max(0, Math.min(y0, img.height - 2)) + 2];
+  return { x0, y0, x1, y1 };
+}
+
+/** Ausschnitt als eigenes Bild (Kopie) */
+export function cropImage(img: RgbaImage, r: { x0: number; y0: number; x1: number; y1: number }): RgbaImage {
+  if (r.x0 === 0 && r.y0 === 0 && r.x1 === img.width && r.y1 === img.height) return img;
+  const w = r.x1 - r.x0;
+  const h = r.y1 - r.y0;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w * 4; i++)
+      data[j * w * 4 + i] = img.data[((j + r.y0) * img.width + r.x0) * 4 + i] as number;
+  return { width: w, height: h, data };
 }
 
 export function prepareTrace(
   img: RgbaImage,
-  options: Partial<Pick<TraceOptions, "channel" | "color" | "invert" | "blur" | "maxSide">> = {},
+  options: Partial<Pick<TraceOptions, "channel" | "color" | "invert" | "blur" | "maxSide" | "frame">> = {},
 ): PreparedTrace {
   const o = { ...DEFAULT_TRACE, ...options };
-  const work = downscale(channelValues(img, o), img.width, img.height, o.maxSide);
+  const r = framePixels(img, o.frame);
+  const sub = cropImage(img, r);
+  const work = downscale(channelValues(sub, o), sub.width, sub.height, o.maxSide);
   return {
     v: gaussBlur(work.v, work.w, work.h, o.blur),
     w: work.w,
     h: work.h,
     imageWidth: img.width,
     imageHeight: img.height,
+    ox: r.x0,
+    oy: r.y0,
+    sx: sub.width / work.w,
+    sy: sub.height / work.h,
   };
 }
 
-export function traceImage(img: RgbaImage, options: Partial<TraceOptions> = {}): TraceResult {
+/** Stufe 3: Iso-Konturen, Mindestfläche, Hierarchie (Teile mit Löchern, Arbeitspixel) */
+export interface TraceParts {
+  prep: PreparedTrace;
+  parts: Part[];
+  threshold: number;
+}
+
+export function traceParts(
+  prep: PreparedTrace,
+  options: Partial<Pick<TraceOptions, "threshold" | "minArea">> = {},
+  /** Haltepunkte (Bildanteile): Konturen, die einen enthalten, fallen nicht unter die Mindestfläche (Saaten) */
+  keep: readonly UV[] = [],
+): TraceParts {
+  const o = { ...DEFAULT_TRACE, ...options };
+  const raw = o.threshold === "otsu" ? otsu(prep.v) : o.threshold;
+  const t = Math.min(1 - 1e-6, Math.max(1e-6, raw));
+  const pts = keep.map((p) => toWork(prep, p));
+  return {
+    prep,
+    parts: partsOf(isoContours(prep.v, prep.w, prep.h, t), o.minArea * prep.w * prep.h, pts),
+    threshold: t,
+  };
+}
+
+/** Geschlossene Polygone (Arbeitspixel) → Teile mit Löchern ab Mindestfläche (oder mit Haltepunkt) */
+export function partsOf(
+  polys: Float64Array[],
+  minPx: number,
+  keep: readonly [number, number][] = [],
+): Part[] {
+  return hierarchy(
+    polys
+      .map(polyOf)
+      .filter((p) => p.area >= Math.max(minPx, 0.5) || keep.some(([x, y]) => pointInPolygon(p.c, x, y))),
+  );
+}
+
+export function traceImage(
+  img: RgbaImage,
+  options: Partial<TraceOptions & TraceSelection> = {},
+): TraceResult {
   return tracePrepared(prepareTrace(img, options), options);
 }
 
-/** Schwelle, Konturen, Hierarchie und Anpassung auf einem vorbereiteten Bild */
-export function tracePrepared(prep: PreparedTrace, options: Partial<TraceOptions> = {}): TraceResult {
-  const o: TraceOptions = { ...DEFAULT_TRACE, ...options };
-  const { v } = prep;
-  const work = { w: prep.w, h: prep.h };
-  const img = { width: prep.imageWidth, height: prep.imageHeight };
-  const raw = o.threshold === "otsu" ? otsu(v) : o.threshold;
-  const t = Math.min(1 - 1e-6, Math.max(1e-6, raw));
-  const minPx = o.minArea * work.w * work.h;
-  const polys = isoContours(v, work.w, work.h, t)
-    .map(polyOf)
-    .filter((p) => p.area >= Math.max(minPx, 0.5));
-  const parts = hierarchy(polys);
-  const sx = img.width / work.w;
-  const sy = img.height / work.h;
-  const scale = (cs: Cubic[]): Cubic[] =>
-    cs.map(
-      (c) =>
-        [c[0] * sx, c[1] * sy, c[2] * sx, c[3] * sy, c[4] * sx, c[5] * sy, c[6] * sx, c[7] * sy] as Cubic,
+/** Schwelle, Konturen, Hierarchie, Auswahl und Anpassung auf einem vorbereiteten Bild */
+export function tracePrepared(
+  prep: PreparedTrace,
+  options: Partial<TraceOptions & TraceSelection> = {},
+): TraceResult {
+  return traceResult(traceParts(prep, options), options);
+}
+
+/** Bildanteile (u nach rechts, v nach unten) → Arbeitspixel */
+export function toWork(prep: PreparedTrace, p: UV): [number, number] {
+  return [(p[0] * prep.imageWidth - prep.ox) / prep.sx, (p[1] * prep.imageHeight - prep.oy) / prep.sy];
+}
+
+const GROUND_MAX = 15;
+const GROUND_MIN = 0.2;
+
+/** Stufe 4: Auswahl, Löcher, Vektorisieren (Detail bzw. Knotenobergrenze), Boden waagerecht */
+export function traceResult(
+  tp: TraceParts,
+  options: Partial<Pick<TraceOptions, "detail"> & TraceSelection> = {},
+): TraceResult {
+  const o = { ...DEFAULT_TRACE, ...DEFAULT_SELECTION, ...options };
+  const { prep, parts } = tp;
+  const sel = resolveSelection(tp, o);
+  const warnings: string[] = [];
+  const build = (tol: number) => {
+    let nodes = 0;
+    let holes = 0;
+    const outlines: ImportOutline[] = [];
+    for (const k of sel.parts) {
+      const p = parts[k] as Part;
+      const open = p.holes.filter((_, h) => !sel.filled.has(`${k}:${h}`));
+      const contours = [p.outer, ...open].map((q) => {
+        const cubics = vectorizeContour(q.c, tol).map(
+          (c) => c.map((v, e) => (e % 2 ? prep.oy + v * prep.sy : prep.ox + v * prep.sx)) as unknown as Cubic,
+        );
+        nodes += cubics.length;
+        return { cubics, closed: true };
+      });
+      holes += open.length;
+      outlines.push({ contours, fillRule: "evenodd", fill: true, group: "trace", name: `Umriss ${k + 1}` });
+    }
+    return { outlines, nodes, holes };
+  };
+  let tol = o.detail;
+  let out = build(tol);
+  if (o.maxNodes !== null && out.nodes > o.maxNodes) {
+    const top: number = TRACE_LIMITS.detail[1];
+    const atTop = build(top);
+    if (atTop.nodes > o.maxNodes) {
+      tol = top;
+      out = atTop;
+      warnings.push("maxNodes");
+    } else {
+      let lo = tol;
+      let hi = top;
+      let best = atTop;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) / 2;
+        const r = build(mid);
+        if (r.nodes <= o.maxNodes) {
+          hi = mid;
+          best = r;
+        } else lo = mid;
+      }
+      tol = hi;
+      out = best;
+    }
+  }
+  let angle = 0;
+  if (o.levelGround) {
+    const g = groundAngle(
+      sel.parts.map((k) => (parts[k] as Part).outer.c),
+      prep,
     );
-  let holes = 0;
-  let nodes = 0;
-  const outlines: ImportOutline[] = parts.map((p, k) => {
-    const contours = [p.outer, ...p.holes].map((q) => {
-      const cubics = scale(vectorizeContour(q.c, o.detail));
-      nodes += cubics.length;
-      return { cubics, closed: true };
-    });
-    holes += p.holes.length;
-    return { contours, fillRule: "evenodd", fill: true, group: "trace", name: `Umriss ${k + 1}` };
-  });
+    if (g && Math.abs(g.angle) > GROUND_MIN && Math.abs(g.angle) <= GROUND_MAX) {
+      angle = g.angle;
+      const a = (-angle * Math.PI) / 180;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const [mx, my] = g.mid;
+      for (const ol of out.outlines)
+        for (const ct of ol.contours)
+          ct.cubics = ct.cubics.map((q) => {
+            const r = q.slice() as unknown as number[];
+            for (let e = 0; e < 8; e += 2) {
+              const dx = (q[e] as number) - mx;
+              const dy = (q[e + 1] as number) - my;
+              r[e] = mx + c * dx - s * dy;
+              r[e + 1] = my + s * dx + c * dy;
+            }
+            return r as unknown as Cubic;
+          });
+    }
+  }
   return {
     source: {
-      outlines,
+      outlines: out.outlines,
       yDown: true,
       unit: null,
       ignored: [],
-      viewport: { x: 0, y: 0, width: img.width, height: img.height },
+      viewport: { x: 0, y: 0, width: prep.imageWidth, height: prep.imageHeight },
     },
-    threshold: t,
-    width: work.w,
-    height: work.h,
-    stats: { parts: outlines.length, holes, nodes },
+    threshold: tp.threshold,
+    width: prep.w,
+    height: prep.h,
+    stats: { parts: out.outlines.length, holes: out.holes, nodes: out.nodes },
+    detected: parts.length,
+    selected: sel.parts.length,
+    unmatched: sel.unmatched,
+    angle,
+    detail: tol,
+    warnings,
+  };
+}
+
+/** Gewählte Teile (Indizes) und gefüllte Löcher („k:h“) aus Auswahl- und Lochpunkten */
+export function resolveSelection(
+  tp: TraceParts,
+  o: Pick<TraceSelection, "select" | "keep" | "fillHoles" | "holes">,
+): { parts: number[]; filled: Set<string>; unmatched: number } {
+  const { parts, prep } = tp;
+  let chosen: Set<number>;
+  let unmatched = 0;
+  if (o.select.length > 0) {
+    chosen = new Set();
+    for (const p of o.select) {
+      const k = containingPart(parts, toWork(prep, p));
+      if (k < 0) unmatched++;
+      else chosen.add(k);
+    }
+  } else if (o.keep === "largest" && parts.length > 0) {
+    let best = 0;
+    parts.forEach((p, k) => {
+      if (p.outer.area > (parts[best] as Part).outer.area) best = k;
+    });
+    chosen = new Set([best]);
+  } else chosen = new Set(parts.map((_, k) => k));
+  const filled = new Set<string>();
+  const holePts = o.holes.map((p) => toWork(prep, p));
+  for (const k of chosen)
+    (parts[k] as Part).holes.forEach((h, m) => {
+      const hit = holePts.some(([x, y]) => pointInPolygon(h.c, x, y));
+      if (o.fillHoles !== hit) filled.add(`${k}:${m}`);
+    });
+  // Inseln in einem gefüllten Loch eines gewählten Teils entfallen
+  const sorted = [...chosen]
+    .sort((a, b) => a - b)
+    .filter((k) => {
+      const q = (parts[k] as Part).outer.c;
+      for (const f of filled) {
+        const [pk, h] = f.split(":").map(Number) as [number, number];
+        if (pk === k) continue;
+        if (pointInPolygon(((parts[pk] as Part).holes[h] as Poly).c, q[0] as number, q[1] as number))
+          return false;
+      }
+      return true;
+    });
+  return { parts: sorted, filled, unmatched };
+}
+
+/** Teil, dessen Rand den Punkt am engsten enthält (−1: keins) */
+export function containingPart(parts: readonly Part[], [x, y]: readonly [number, number]): number {
+  let best = -1;
+  parts.forEach((p, k) => {
+    const b = p.outer.box;
+    if (x < b[0] || x > b[2] || y < b[1] || y > b[3] || !pointInPolygon(p.outer.c, x, y)) return;
+    if (best < 0 || p.outer.area < (parts[best] as Part).outer.area) best = k;
+  });
+  return best;
+}
+
+/** Konvexe Hülle (Andrew) der Randpunkte in Bildpixeln → längste untere Kante: Winkel (Grad) und Mitte */
+export function groundAngle(
+  outers: readonly Float64Array[],
+  prep: Pick<PreparedTrace, "ox" | "oy" | "sx" | "sy">,
+): { angle: number; mid: [number, number] } | null {
+  const pts: [number, number][] = [];
+  for (const c of outers)
+    for (let k = 0; k < c.length; k += 2)
+      pts.push([prep.ox + (c[k] as number) * prep.sx, prep.oy + (c[k + 1] as number) * prep.sy]);
+  if (pts.length < 3) return null;
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [];
+  for (const p of pts) {
+    while (
+      lower.length >= 2 &&
+      cross(lower[lower.length - 2] as [number, number], lower[lower.length - 1] as [number, number], p) <= 0
+    )
+      lower.pop();
+    lower.push(p);
+  }
+  const upper: [number, number][] = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i] as [number, number];
+    while (
+      upper.length >= 2 &&
+      cross(upper[upper.length - 2] as [number, number], upper[upper.length - 1] as [number, number], p) <= 0
+    )
+      upper.pop();
+    upper.push(p);
+  }
+  const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
+  let cx = 0;
+  let cy = 0;
+  for (const [x, y] of hull) {
+    cx += x;
+    cy += y;
+  }
+  cx /= hull.length;
+  cy /= hull.length;
+  let best: { len: number; a: [number, number]; b: [number, number] } | null = null;
+  const cosMax = Math.cos((20 * Math.PI) / 180);
+  for (let k = 0; k < hull.length; k++) {
+    const a = hull[k] as [number, number];
+    const b = hull[(k + 1) % hull.length] as [number, number];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (len === 0) continue;
+    let nx = dy / len;
+    let ny = -dx / len;
+    if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    // Bild-y zeigt nach unten: „unten“ = (0, 1)
+    if (ny < cosMax) continue;
+    if (!best || len > best.len) best = { len, a, b };
+  }
+  if (!best) return null;
+  const [a, b] = best.a[0] <= best.b[0] ? [best.a, best.b] : [best.b, best.a];
+  return {
+    angle: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI,
+    mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
   };
 }

@@ -101,3 +101,92 @@ describe("image.trace", () => {
     if (!r.ok) expect(r.error.code).toBe("unavailable");
   });
 });
+
+// Task_46: Verfahren (Schwelle, Objekt, Pinsel, Nachfahren) und Auswahl über die API; Punkte in Bildanteilen 0 … 1
+type Res = {
+  mode: string;
+  threshold: number;
+  selected: number;
+  angle: number;
+  detail: number;
+  trace: { parts: number; holes: number; nodes: number };
+};
+const circle = (R: number, n = 24) =>
+  Array.from({ length: n + 1 }, (_, k) => [
+    (50 + R * Math.cos((2 * Math.PI * k) / n)) / 100,
+    (50 + R * Math.sin((2 * Math.PI * k) / n)) / 100,
+  ]);
+
+describe("image.trace: Verfahren und Auswahl (Task_46)", () => {
+  it("ohne neue Parameter wie bisher; Rückgabe nennt Verfahren, Auswahl, Winkel und Detail", async () => {
+    const { call } = await setup();
+    const a = (await call("image.trace", { id: "N1", dryRun: true })) as Res;
+    const b = (await call("image.trace", { id: "N1", dryRun: true, mode: "threshold" })) as Res;
+    expect(b).toEqual(a);
+    expect(a).toMatchObject({ mode: "threshold", selected: 1, angle: 0, detail: 1 });
+  });
+  it("Auswahl: fillHoles schließt das Loch, Klick ins Leere zählt als nicht getroffen", async () => {
+    const { call } = await setup();
+    const f = (await call("image.trace", { id: "N1", dryRun: true, fillHoles: true })) as Res;
+    expect(f.trace).toMatchObject({ parts: 1, holes: 0 });
+    const s = (await call("image.trace", { id: "N1", dryRun: true, select: [[0.02, 0.02]] })) as Res & {
+      unmatched: number;
+    };
+    expect(s.unmatched).toBe(1);
+  });
+  it("Pinsel: Strich über den Außenrand → volle Scheibe; zweiter Strich über den Innenrand → Loch", async () => {
+    const { call } = await setup();
+    const one = (await call("image.trace", {
+      id: "N1",
+      dryRun: true,
+      mode: "brush",
+      strokes: [circle(40)],
+      radius: 6,
+    })) as Res;
+    expect(one.mode).toBe("brush");
+    expect(one.trace).toMatchObject({ parts: 1, holes: 0 });
+    const two = (await call("image.trace", {
+      id: "N1",
+      dryRun: true,
+      mode: "brush",
+      strokes: [circle(40), circle(20)],
+      radius: 6,
+    })) as Res;
+    expect(two.trace).toMatchObject({ parts: 1, holes: 1 });
+  });
+  it("Nachfahren und Objekt liefern je ein Teil", async () => {
+    const { call } = await setup();
+    const p = (await call("image.trace", {
+      id: "N1",
+      dryRun: true,
+      mode: "path",
+      path: [circle(40, 12).slice(0, 12)],
+    })) as Res;
+    expect(p.trace.parts).toBe(1);
+    const o = (await call("image.trace", {
+      id: "N1",
+      dryRun: true,
+      mode: "object",
+      frame: [0.05, 0.05, 0.95, 0.95],
+    })) as Res;
+    expect(o.trace.parts).toBe(1);
+  });
+  it("Fehler: Punkt außerhalb, leerer Rahmen, Zug mit < 3 Ankern, Pinsel ohne Strich, unbekanntes Verfahren", async () => {
+    const { api } = await setup();
+    const bad = async (p: Record<string, unknown>) =>
+      expect((await api.call("image.trace", { id: "N1", ...p })).ok).toBe(false);
+    await bad({ select: [[1.2, 0.5]] });
+    await bad({ mode: "object", frame: [0.5, 0.5, 0.5, 0.9] });
+    await bad({
+      mode: "path",
+      path: [
+        [
+          [0.1, 0.1],
+          [0.2, 0.2],
+        ],
+      ],
+    });
+    await bad({ mode: "brush" });
+    await bad({ mode: "magic" });
+  });
+});

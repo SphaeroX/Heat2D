@@ -316,3 +316,27 @@
 .ed-trace-color { width: 48px; height: var(--control-h); padding: 0; background: var(--bg-raised); border: 1px solid var(--border-control); border-radius: var(--radius-sm); cursor: pointer; }
 .ed-trace-color:focus-visible, .ed-trace-range:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 [data-density="touch"] .ed-trace-range { height: var(--touch-target); }
+
+/* === Konturauswahl und Nachfahren (Task_46, per Delegation ergänzt; nur Tokens, Marken achromatisch nach Form) === */
+.dialog--trace { width: min(1280px, calc(100vw - 2 * var(--space-4))); height: calc(100vh - 2 * var(--space-4)); } /* feste Höhe: kein Springen beim Verfahrenswechsel */
+.dialog--trace .dialog-body { grid-template-columns: minmax(0, 1fr) 340px; align-items: stretch; }
+.dialog--trace:focus { outline: none; }
+.dialog--trace .ed-import-settings { align-content: start; }
+.ed-trace-work { display: grid; grid-template-rows: auto minmax(200px, 1fr); align-content: start; gap: var(--space-2); min-width: 0; min-height: 0; } /* Vorschau füllt die Höhe */
+.ed-trace-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.ed-trace-toolbar .icon-btn[aria-pressed="true"] { background: var(--bg-raised); color: var(--text-primary); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--border-control); }
+.ed-trace-toolbar-gap { flex: 1; }
+.ed-trace-stage { width: 100%; height: 100%; min-height: 200px; background: var(--bg-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+.ed-trace-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
+.ed-trace-canvas[data-tool="frame"], .ed-trace-canvas[data-tool="brush"], .ed-trace-canvas[data-tool="anchor"], .ed-trace-canvas[data-tool="pipette"] { cursor: crosshair; }
+.ed-trace-canvas.is-pan { cursor: grab; }
+.ed-trace-hint { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0; }
+.ed-trace-nodes { width: 96px; justify-self: start; }
+.ed-trace-parts { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-panel); }
+.ed-trace-parts legend { padding: 0 var(--space-1); }
+.ed-trace-parts-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-1); }
+.ed-trace-part { display: flex; gap: var(--space-2); align-items: center; color: var(--text-secondary); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.ed-trace-part input { margin: 0; }
+.ed-trace-part input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+[data-density="touch"] .ed-trace-part { min-height: var(--touch-target); }
+@media (max-width: 900px) { .dialog--trace .dialog-body { grid-template-columns: minmax(0, 1fr); } .ed-trace-work { grid-template-rows: auto 50vh; } }

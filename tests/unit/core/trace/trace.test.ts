@@ -255,6 +255,32 @@ describe("traceImage: Formen mit bekannter Sollkontur", () => {
   });
 });
 
+describe("Vektorisieren: Sonderfälle", () => {
+  it("Tropfen mit genau einer Ecke (Task_46-Befund): Kontur bleibt erhalten, Fläche bis 1 %", () => {
+    // Kreis r = 30 um (60, 60) und Drachenviereck bis zur Spitze (120, 60); Tangentenpunkte bei ±60° → glatte Übergänge
+    const r = 30;
+    const t = [75, 60 - r * Math.sin(Math.PI / 3), 75, 60 + r * Math.sin(Math.PI / 3)] as const;
+    const kite = (x: number, y: number) => {
+      if (x < 60 || x > 120) return false;
+      const half = x <= 75 ? ((x - 60) / 15) * (t[3] - 60) : ((120 - x) / 45) * (t[3] - 60);
+      return Math.abs(y - 60) <= half;
+    };
+    const res = traceImage(
+      image(
+        140,
+        120,
+        coverage((x, y) => disc(60, 60, r)(x, y) || kite(x, y)),
+      ),
+      { blur: 0 },
+    );
+    expect(parts(res)).toHaveLength(1);
+    const soll = (2 / 3) * Math.PI * r * r + r * Math.sqrt(60 * 60 - r * r);
+    const cs = parts(res)[0]?.contours[0]?.cubics as Cubic[];
+    expect(cs.length).toBeGreaterThan(0);
+    expect(Math.abs(area(cs) / soll - 1)).toBeLessThan(0.01);
+  });
+});
+
 describe("Laufzeit", () => {
   it("2048 × 2048 mit vielen Konturen unter 3 s (großzügige Schranke, Node)", () => {
     const n = 2048;

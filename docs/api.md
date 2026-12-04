@@ -850,14 +850,29 @@ await heat.call("image.delete", {"id":"N2"});
 
 ### `image.trace`
 
-Erkennt die Umrisse eines Bilds im Feld (Task_45: Schwelle fest oder nach Otsu, Marching Squares mit Teilpixeln, Löcher, Ecken und Kurvenanpassung) und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).
+Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. Verfahren (Task_45/46): threshold = Schwelle fest oder nach Otsu; object = Farbmodell im Rahmen mit Saaten; brush = Pinselstriche über der Kontur (innen Objekt, außen Hintergrund, Kante im Streifen); path = Anker, verbunden über Kantenwege. Auswahl per Punkt, größtes Teil, Löcher. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).
 
 - Bearbeitung: ja
-- Rückgabe: { ids, threshold (verwendete Schwelle 0…1), trace: { parts, holes, nodes }, stats, warnings } (dryRun ohne ids)
+- Rückgabe: { ids, mode, threshold (verwendete Schwelle 0…1), detected, selected, unmatched, angle (°), detail (px), trace: { parts, holes, nodes }, stats, warnings } (dryRun ohne ids)
 
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
 | `id` | Text | ja | ID des Bild-Feldobjekts |
+| `mode` | `threshold` \\| `object` \\| `brush` \\| `path` | nein | Verfahren (Standard threshold) |
+| `frame` | Liste von Zahl | nein | Rahmen [u0, v0, u1, v1] (threshold, object, path; object ohne Rahmen: Bild mit 2 % Einzug) |
+| `object` | Liste von Liste von Zahl | nein | object: Objekt-Saaten |
+| `background` | Liste von Liste von Zahl | nein | object: Hintergrund-Saaten |
+| `tolerateLightness` | true/false | nein | object, brush: Helligkeit schwächer gewichten (Schatten, Glanz) |
+| `strokes` | Liste von Liste von Liste von Zahl | nein | brush: Striche als Punktfolgen; mindestens einer muss das Objekt umschließen |
+| `radius` | Zahl | nein | brush: Pinselradius in Bildpixeln (Standard 8) |
+| `path` | Liste von Liste von Liste von Zahl | nein | path: geschlossene Züge, je mindestens 3 Anker |
+| `snap` | true/false | nein | path: Anker über Kantenwege verbinden (Standard true) |
+| `select` | Liste von Liste von Zahl | nein | nur Teile, die einen dieser Punkte enthalten |
+| `keep` | `all` \\| `largest` | nein | Standardauswahl ohne select (Standard all; object: largest) |
+| `fillHoles` | true/false | nein | Löcher weglassen (Standard false; object: true) |
+| `holes` | Liste von Liste von Zahl | nein | Punkte in Löchern: kehren fillHoles je Loch um |
+| `maxNodes` | Ganzzahl | nein | Knotenobergrenze über alle gewählten Teile (Toleranz wird bis 8 px erhöht) |
+| `levelGround` | true/false | nein | längste untere Hüllkante waagerecht drehen (0,2° … 15°) |
 | `channel` | `luma` \\| `alpha` \\| `color` | nein | Kanal: luma = dunkel ist Vordergrund (Standard), alpha = deckend, color = weit weg von color |
 | `color` | Text | nein | Hintergrundfarbe #rrggbb für channel color (Standard #ffffff) |
 | `threshold` | Zahl | nein | Schwelle 0…1 auf dem Kanal (Standard: automatisch nach Otsu) |

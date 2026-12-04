@@ -32,7 +32,7 @@ Heat2D ist ein Sandkasten für Wärmeübertragung im Stil von Energy2D – neu g
 ## Funktionen
 
 - **Physik:** Wärmeleitung (explizit, RKL2-Superschritte, implizit, „stationär lösen“ per Mehrgitter-PCG) · inkompressible Strömung und Konvektion (Boussinesq, konjugiert, Ventilatoren) · graue diffuse Wärmestrahlung mit Sichtfaktoren · Sonne aus Ort und Zeit mit Schatten und Glas · Zweipunkt- und PI-Thermostate.
-- **Editor:** Rechtecke, Ellipsen, Polygone und Freiformen live bearbeiten, während die Simulation läuft · Körper aus SVG-Dateien importieren oder aus Bildern nachzeichnen (Konturerkennung) · Materialbibliothek mit 69 Stoffen und Quelle je Wert · Ränder je Seite · Undo/Redo · Maus, Stift und Touch · Deutsch/Englisch, hell/dunkel.
+- **Editor:** Rechtecke, Ellipsen, Polygone und Freiformen live bearbeiten, während die Simulation läuft · Körper aus SVG-Dateien importieren oder aus Bildern und Fotos nachzeichnen (Konturerkennung, Pinsel, Nachfahren) · Materialbibliothek mit 69 Stoffen und Quelle je Wert · Ränder je Seite · Undo/Redo · Maus, Stift und Touch · Deutsch/Englisch, hell/dunkel.
 - **Messen:** Thermometer, Wärmestromlinien, Bereichsmittel, Anemometer · Live-Graph und CSV · Energiebilanz und Genauigkeitsampel · Kennzahlen Ra, Re, Pr, Nu.
 - **Darstellung:** vier Farbskalen, Isothermen, Wärmestrompfeile, Tracer, Stromlinien, Wirbelstärke · Zeitraffer bis ×1000.
 - **Teilen:** Link mit der ganzen Szene im URL-Fragment (nichts wird hochgeladen) · iframe-Einbettung für Lernplattformen · Export als PNG, Video (WebM), CSV und VTK.

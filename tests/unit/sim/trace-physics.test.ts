@@ -4,9 +4,11 @@
 import { describe, expect, it } from "vitest";
 import { applyCommand } from "../../../src/core/scene/commands";
 import { imageMatrix, importCommand, planImport } from "../../../src/core/scene/import/outlines";
-import { traceImage } from "../../../src/core/trace/trace";
+import { objectTrace } from "../../../src/core/trace/object";
+import { type TraceResult, traceImage } from "../../../src/core/trace/trace";
 import { F, fieldValues } from "../../../src/sim/raster/fields";
 import { rasterizeScene } from "../../../src/sim/raster/raster-cpu";
+import { carArea, GROUND, H, scenePhoto, W } from "../core/trace/photo-fixtures";
 import { scene } from "./raster/helpers";
 
 describe("Erkannte Scheibe im Feld", () => {
@@ -38,5 +40,39 @@ describe("Erkannte Scheibe im Feld", () => {
     for (const v of solid) A += v * V;
     const exact = Math.PI * ((r * 0.24) / n) * ((r * 0.12) / n);
     expect(Math.abs(A / exact - 1)).toBeLessThan(0.005);
+  });
+});
+
+/** Ergebnis als Körper über das ganze Gebiet (1 Bildpixel = 1 mm) → gerasterte Fläche in m² */
+function bodyArea(res: TraceResult): number {
+  const d = scene({ domain: { width: W / 1000, height: H / 1000 }, grid: { nx: 320, ny: 130 }, shapes: [] });
+  const m = imageMatrix(res.source.viewport as never, {
+    x: W / 2000,
+    y: H / 2000,
+    width: W / 1000,
+    height: H / 1000,
+  });
+  const plan = planImport(d, res.source, { placement: { mode: "matrix", m }, simplify: 0 });
+  const doc = applyCommand(d, importCommand(d, plan).command).doc;
+  const solid = fieldValues(rasterizeScene(doc), F.SOLID);
+  const V = (W / 1000 / 320) * (H / 1000 / 130);
+  let A = 0;
+  for (const v of solid) A += v * V;
+  return A;
+}
+
+describe("Task_46: Silhouette aus einem farbigen Foto (Szene C) als Körper", () => {
+  it("Objektmodus mit Rahmen und 4 Saaten: Fläche = Sollfläche innerhalb (1 − 0,95)/0,95 + 0,5 %", () => {
+    // Schranke aus der IoU-Schranke ≥ 0,95: |A − S| ≤ |A △ S| = (1 − IoU)·|A ∪ S| → |A/S − 1| ≤ 0,05 / 0,95;
+    // dazu 0,5 % für die flächentreue Rasterung (Task_23)
+    const u = (x: number, y: number) => [x / W, y / H] as const;
+    const res = objectTrace(scenePhoto("C"), {
+      frame: [(128 - 23) / W, (70 - 9) / H, (512 + 23) / W, (GROUND + 9) / H],
+      object: [u(200, 212), u(270, 100)],
+      background: [u(320, 218), u(560, 226)],
+    });
+    expect(res.stats.parts).toBe(1);
+    const exact = carArea() * 1e-6;
+    expect(Math.abs(bodyArea(res) / exact - 1)).toBeLessThan(0.05 / 0.95 + 0.005);
   });
 });
