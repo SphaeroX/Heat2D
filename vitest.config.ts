@@ -27,6 +27,9 @@ export default defineConfig({
           name: "unit",
           environment: "node",
           include: ["tests/unit/**/*.test.ts"],
+          // Referenzlöser-Tests (ref/flow, ref/two-bodies, raster/path) brauchen unter Volllast bzw. auf
+          // dem CI-Runner 5–7 s; das Zeitlimit prüft keine Physik, Laufzeitziele stehen in eigenen Tests
+          testTimeout: 30_000,
         },
       },
       {

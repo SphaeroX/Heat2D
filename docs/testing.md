@@ -4,7 +4,7 @@
 
 ## Testing-Suite
 
-- **Vitest 5** mit zwei Projekten (`vitest.config.ts`): `unit` (Node) und `browser` (echtes Chromium über Playwright, mit WebGPU-Flags). Ein Runner für Logik- und GPU-Tests, nativ mit Vite/TypeScript.
+- **Vitest 5** mit zwei Projekten (`vitest.config.ts`): `unit` (Node, Zeitlimit 30 s je Test – einige Referenzlöser-Tests brauchen auf dem CI-Runner > 5 s) und `browser` (echtes Chromium über Playwright, mit WebGPU-Flags, 60 s). Ein Runner für Logik- und GPU-Tests, nativ mit Vite/TypeScript.
 - **Playwright Test** für wenige End-to-End-Abläufe der fertigen App (`playwright.config.ts`, seit Task_07): startet bzw. nutzt den Vite-Server auf Port 5173 (`HEAT2D_E2E_PORT`), gleiche WebGPU-Flags wie das Vitest-Browserprojekt (`HEAT2D_WEBGPU=swiftshader` gilt auch hier). E2E läuft nicht in `npm test`, sondern mit `npm run test:e2e`.
 
 ## TDD-Ablauf (verbindlich)
