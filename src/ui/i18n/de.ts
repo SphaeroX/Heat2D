@@ -648,7 +648,8 @@ export const de = {
   "pwa.reload": "Neu laden",
   "gallery.title": "Galerie",
   "gallery.menu": "Beispiele und Galerie …",
-  "gallery.flowHint": "Strömung braucht WebGPU – im CPU-Modus läuft das Beispiel ohne Strömung (nur Wärmeleitung)",
+  "gallery.flowHint":
+    "Strömung braucht WebGPU – im CPU-Modus läuft das Beispiel ohne Strömung (nur Wärmeleitung)",
   "gallery.coarse": "grobes Gitter",
   "gallery.coarseHint":
     "Dünne Bauteile (Fensterglas) haben nur wenige Zellen – Temperaturen darin sind grob; die Genauigkeitsampel kann warnen.",
