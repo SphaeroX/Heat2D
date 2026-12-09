@@ -38,6 +38,10 @@ Der Umlaufsinn hängt von der Dreiecksorientierung ab, die in Dateien oft inkons
 
 Feine Netze liefern Schleifen mit zehntausenden Punkten. Vorstufe: Ramer–Douglas–Peucker (`simplifyRdp`, Task_23) mit Toleranz `1e-4 · Diagonale` (unterhalb jeder Zellweite), geschlossene Schleifen werden am Startpunkt und am davon entferntesten Punkt geteilt. Die eigentliche Vereinfachung auf ½ Zellweite macht die Pipeline (Task_44).
 
+## 6a. Silhouette in der Vorschau (Nachtrag)
+
+Die blasse Projektion des Modells in beiden Ansichten wurde zuerst als **ein** Canvas-Pfad mit einem Teilpfad je Dreieck gefüllt („nonzero“). Mit einem echten Modell (3,5 MB STL, 69 970 Dreiecke) brauchte Chrome dafür 23 s und 34 s je Canvas; jedes Verschieben der Ebene zeichnete die Seitenansicht neu – die Oberfläche fror ein. Lesen (68 ms) und Schnitt (3–11 ms) waren nicht der Engpass. Lösung ohne GPU: `silhouetteMask` rastert die Projektion selbst (Pixelmitte im Dreieck per Kantenfunktionen, Aufwand ~ Dreiecke + bedeckte Pixel, einige Millisekunden), der Dialog färbt die Maske einmal ein und speichert das Bild je Ansicht, Canvasgröße und Farbe; jedes Bild ist danach nur `drawImage`. Ergebnis: Dialog offen in 0,35 s statt 58 s, keine langen Aufgaben beim Ziehen. WebGPU wäre für diese Größenordnung unnötig; bei Netzen nahe der Obergrenze (Millionen Dreiecke) könnten Lesen, Verschweißen und Schnitt in einen Worker wandern.
+
 ## 7. Testorakel
 
 - **Würfel** Kante 2, Mitte 0: jeder Schnitt |p| < 1 auf jeder Achse → ein Quadrat, Fläche exakt 4; auch p = Eckhöhe ±1 − 0 (Ecke auf der Ebene) gültig.
@@ -45,3 +49,4 @@ Feine Netze liefern Schleifen mit zehntausenden Punkten. Vorstufe: Ramer–Dougl
 - **Torus** (R, r) als Parameter-Gitter: Z-Schnitt durch die Mitte → 2 Schleifen, evenodd-Fläche ≈ π((R+r)² − (R−r)²) = 4πRr; X-Schnitt durch die Mitte → 2 getrennte Kreise je ≈ πr².
 - Formatgleichheit: binäres und ASCII-STL desselben Netzes sowie OBJ (Vierecke, negative Indizes) → gleiche Schnittfläche.
 - Schnitt außerhalb der Hülle → leer.
+- **Silhouette:** Würfel → Quadrat mit exakt (2s)² Pixeln in jeder Ansicht, Kugel → π r² s² Pixel, Torus von oben → Kreisring π((R+r)² − (R−r)²) s² mit leerer Mitte.

@@ -11,6 +11,7 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ### Geändert
 
+- **3D-Modell schneiden schneller:** Große Netze (getestet mit ~70 000 Dreiecken, 3,5 MB STL) öffnen in unter einer Sekunde statt rund einer Minute, das Verschieben der Schnittebene läuft flüssig; die Silhouette wird einmal gerastert und zwischengespeichert statt bei jedem Bild als Pfad gezeichnet.
 - **Beispiele nur noch in der Galerie:** Die Einträge „Beispiel öffnen“, „Beispiel: Kanal mit Hindernis“ und „Beispiel: Haus in der Sonne …“ sind aus dem Datei-Menü entfallen; „Haus in der Sonne mit geregelter Heizung“ steht jetzt in der Galerie (Badge „grobes Gitter“). Der Menüeintrag heißt „Beispiele und Galerie …“, die leere Szene bietet „Beispiele …“.
 
 ## [1.2.0] – 2026-12-04

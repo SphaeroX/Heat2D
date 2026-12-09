@@ -3,6 +3,7 @@
 // verschieben, Schnittfläche live; „Weiter“ übergibt die Schnittkontur als ImportSource an den
 // Übernahme-Dialog (Task_44). Gestaltung: docs/design.md „3D-Modell schneiden“, nur Tokens.
 import type { Axis, Mesh } from "../../core/mesh/read";
+import { silhouetteMask } from "../../core/mesh/silhouette";
 import {
   AXIS_INDEX,
   planeAxes,
@@ -110,28 +111,35 @@ function prepare(c: HTMLCanvasElement): CanvasRenderingContext2D | null {
 }
 
 /**
- * Projektion aller Dreiecke (Silhouette) als ein Pfad. Jedes Dreieck wird gleichsinnig umlaufen, sonst
- * heben sich Vorder- und Rückseite bei „nonzero“ auf.
+ * Silhouette (Projektion aller Dreiecke) als Bild in Gerätepixeln: Pixelmaske aus dem Kern, eingefärbt,
+ * je Ansicht, Canvasgröße und Farbe zwischengespeichert. Ein Canvas-Pfad mit einem Teilpfad je Dreieck
+ * brauchte in Chrome bei ~70 000 Dreiecken über 20 s je Bild; so kostet ein Bild nur noch drawImage.
  */
-function silhouette(ctx: CanvasRenderingContext2D, view: View, h: number, v: number) {
-  const P = mesh.positions;
-  const I = mesh.indices;
-  const xy = (i: number): [number, number] => {
-    const q = 3 * (I[i] as number);
-    return [view.ox + view.s * (P[q + h] as number), view.oy - view.s * (P[q + v] as number)];
-  };
-  ctx.beginPath();
-  for (let i = 0; i < I.length; i += 3) {
-    const a = xy(i);
-    let b = xy(i + 1);
-    let c = xy(i + 2);
-    if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0) [b, c] = [c, b];
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-    ctx.lineTo(c[0], c[1]);
-    ctx.closePath();
+const silCache = new Map<string, HTMLCanvasElement>();
+function silhouette(ctx: CanvasRenderingContext2D, c: HTMLCanvasElement, view: View, h: number, v: number) {
+  const W = c.width;
+  const H = c.height;
+  const color = String(ctx.fillStyle);
+  const key = `${h},${v},${W},${H},${color}`;
+  let img = silCache.get(key);
+  if (!img) {
+    const k = W / Math.max(1, c.clientWidth);
+    const mask = silhouetteMask(mesh, h, v, { s: view.s * k, ox: view.ox * k, oy: view.oy * k }, W, H);
+    img = document.createElement("canvas");
+    img.width = W;
+    img.height = H;
+    const g = img.getContext("2d");
+    if (!g) return;
+    const data = g.createImageData(W, H);
+    for (let i = 0; i < mask.length; i++) if (mask[i]) data.data[4 * i + 3] = 255;
+    g.putImageData(data, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = color;
+    g.fillRect(0, 0, W, H);
+    if (silCache.size >= 8) silCache.clear();
+    silCache.set(key, img);
   }
-  ctx.fill("nonzero");
+  ctx.drawImage(img, 0, 0, c.clientWidth, c.clientHeight);
 }
 
 $effect(() => {
@@ -144,7 +152,7 @@ $effect(() => {
   const [h, v] = side;
   const view = fitView(c, h, v);
   ctx.fillStyle = css.getPropertyValue("--text-disabled").trim() || "gray";
-  silhouette(ctx, view, h, v);
+  silhouette(ctx, c, view, h, v);
   // Schnittlinie mit Halo
   const line = () => {
     ctx.beginPath();
@@ -179,7 +187,7 @@ $effect(() => {
   const view = fitView(c, u, v);
   ctx.globalAlpha = 0.35;
   ctx.fillStyle = css.getPropertyValue("--text-disabled").trim() || "gray";
-  silhouette(ctx, view, u, v);
+  silhouette(ctx, c, view, u, v);
   ctx.globalAlpha = 1;
   ctx.beginPath();
   for (const l of s.loops) {
