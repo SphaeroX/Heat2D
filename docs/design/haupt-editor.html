@@ -462,6 +462,8 @@
 .ed-hint h3 { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-lg); }
 .ed-hint p { margin: 0; color: var(--text-secondary); font-size: var(--fs-md); line-height: var(--lh-md); }
 .ed-hint .ds-row { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+.ed-hint h3 { padding-right: var(--space-6); }
+.ed-hint-close { position: absolute; top: var(--space-2); right: var(--space-2); }
 .ed-amb { position: absolute; left: var(--space-2); bottom: var(--space-2); }
 .ed-toasts { position: absolute; right: var(--space-3); bottom: var(--space-3); display: grid; gap: var(--space-2); z-index: var(--z-toast); }
 .ed-rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; background: var(--bg-panel); border-left: 1px solid var(--border-subtle); }
@@ -1212,7 +1214,7 @@ function desktop(f) {
     ${tools(t)}
     <section class="ed-canvas">${viewbar(t)}
       <div class="ed-stage">${fieldBox(f, 960, 480)}${legendV(f, 420)}
-        ${f.empty ? `<div class="ed-hint" style="left:calc(50% - 36px)"><h3>${t.emptyTitle}</h3><p>${t.emptyText}</p><div class="ds-row"><button class="btn btn--primary" type="button">${ic('rect')}${t.emptyDraw}<span class="kbd" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.5)">R</span></button><button class="btn" type="button">${t.emptyExample}</button></div></div>` : ''}
+        ${f.empty ? `<div class="ed-hint" style="left:calc(50% - 36px)"><button class="icon-btn ed-hint-close" type="button" aria-label="${t.close || 'Schließen'}">${ic('close')}</button><h3>${t.emptyTitle}</h3><p>${t.emptyText}</p><div class="ds-row"><button class="btn btn--primary" type="button">${ic('rect')}${t.emptyDraw}<span class="kbd" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.5)">R</span></button><button class="btn" type="button">${t.emptyExample}</button></div></div>` : ''}
         ${f.warn ? `<div class="ed-toasts"><div class="toast toast--warn" role="status"><span>${ic('warn')}</span><div class="t-body"><span class="t-title">${t.warnTitle}</span><span class="t-text">${t.warnText}</span><span style="margin-top:4px"><button class="btn btn--sm" type="button">${t.warnBtn}</button></span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
         ${f.steadyToast ? `<div class="ed-toasts"><div class="toast toast--ok" role="status"><span>${ic('check')}</span><div class="t-body"><span class="t-title">${t.steadyDone}</span><span class="t-text">${t.steadyText}</span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}
         ${f.convOff ? `<div class="ed-toasts"><div class="toast toast--warn" role="status"><span>${ic('warn')}</span><div class="t-body"><span class="t-title">${t.convTitle}</span><span class="t-text">${t.convText}</span><span class="t-action"><button class="btn btn--sm" type="button">${t.convBtn}</button></span></div><button class="icon-btn" type="button" aria-label="×">${ic('close')}</button></div></div>` : ''}

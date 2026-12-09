@@ -48,6 +48,8 @@
 .ed-hint h3 { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-lg); }
 .ed-hint p { margin: 0; color: var(--text-secondary); font-size: var(--fs-md); line-height: var(--lh-md); }
 .ed-hint .ds-row { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+.ed-hint h3 { padding-right: var(--space-6); }
+.ed-hint-close { position: absolute; top: var(--space-2); right: var(--space-2); }
 .ed-amb { position: absolute; left: var(--space-2); bottom: var(--space-2); }
 .ed-toasts { position: absolute; right: var(--space-3); bottom: var(--space-3); display: grid; gap: var(--space-2); z-index: var(--z-toast); }
 .ed-rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; background: var(--bg-panel); border-left: 1px solid var(--border-subtle); }

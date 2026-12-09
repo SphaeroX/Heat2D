@@ -474,7 +474,7 @@ Smartphones sind kein Ziel für v1.0; unter 700 px Breite greift `tablet-portrai
 
 | Zustand | Darstellung |
 |---|---|
-| Leere Szene | Feld gleichmäßig auf Umgebungstemperatur, Legende fest 15–65 °C (20 °C ≈ fast schwarz), Chip „Umgebung 20,0 °C“ unten links, Hinweis-Karte (`--bg-raised`, `--shadow-2`, 340 px) mit Primäraktion „Rechteck zeichnen (R)“ und „Beispiel öffnen“; Inspector-Tab Szene; Sensorliste, Graph und Bilanz mit Leerzustand-Texten; Ampel neutral „–“; Statusleiste Δt/Schritte/s „–“ |
+| Leere Szene | Feld gleichmäßig auf Umgebungstemperatur, Legende fest 15–65 °C (20 °C ≈ fast schwarz), Chip „Umgebung 20,0 °C“ unten links, Hinweis-Karte (`--bg-raised`, `--shadow-2`, 340 px) mit Primäraktion „Rechteck zeichnen (R)“ und „Beispiel öffnen“ sowie Schließen-X oben rechts (`.ed-hint-close`, `icon-btn`; geschlossen bleibt die Karte für die Sitzung zu, auch bei weiteren neuen Szenen); Inspector-Tab Szene; Sensorliste, Graph und Bilanz mit Leerzustand-Texten; Ampel neutral „–“; Statusleiste Δt/Schritte/s „–“ |
 | Teil ausgewählt | `.sel-box` mit acht Griffen, Inspector-Tab Objekt |
 | Läuft | Play → Pause (neutral), Einzelschritt deaktiviert, Zeitanzeige mit „läuft, × N erreicht“, Statusleiste mit Schritten/s und Echtzeitfaktor |
 | Warnung Genauigkeit | Ampel `.badge--warn` in der Kopfleiste und am Bilanz-Kopf, Bilanzfehler-Zeile gelb, Toast unten rechts im Canvas-Bereich mit Aktion „Zu „Genau“ wechseln“ |

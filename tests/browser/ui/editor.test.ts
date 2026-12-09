@@ -173,6 +173,26 @@ describe("Editor: Zeichnen und Bearbeiten", () => {
     flushSync();
     expect(el.querySelector("[data-tool=rect]")?.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Leerzustand lässt sich mit dem X schließen und bleibt in der Sitzung zu", async () => {
+    const el = start({ autoplay: false });
+    await waitFor(() => el.querySelector("canvas")?.width === 256);
+    const newScene = () => {
+      (el.querySelector("[data-testid=file-menu]") as HTMLButtonElement).click();
+      flushSync();
+      (el.querySelector("[data-testid=file-new]") as HTMLButtonElement).click();
+      flushSync();
+    };
+    newScene();
+    await waitFor(() => el.querySelector("[data-testid=empty-hint]") !== null);
+    const close = el.querySelector("[data-testid=empty-hint-close]") as HTMLButtonElement;
+    expect(close.getAttribute("aria-label")).toBe("Schließen");
+    close.click();
+    flushSync();
+    expect(el.querySelector("[data-testid=empty-hint]")).toBeNull();
+    newScene();
+    expect(el.querySelector("[data-testid=empty-hint]")).toBeNull();
+  });
 });
 
 describe("Breakpoints", () => {

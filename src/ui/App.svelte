@@ -2179,6 +2179,8 @@ async function onTraceFile(e: Event) {
 }
 // 3D-Modell schneiden (Task_47): STL/OBJ lesen, Schnitt wählen, dann Übernahme wie beim SVG-Import
 let meshInput = $state<HTMLInputElement | null>(null);
+/** Leerzustand-Hinweis per X geschlossen: bleibt für die Sitzung zu (auch bei weiteren neuen Szenen). */
+let emptyHintClosed = $state(false);
 let meshSlice = $state.raw<{ mesh: Mesh; name: string } | null>(null);
 async function onMeshFile(e: Event) {
   const input = e.currentTarget as HTMLInputElement;
@@ -2748,7 +2750,11 @@ function openProps(id: string | null) {
           <MaterialLegend {t} doc={shown} />
         {/if}
         {#if shown.shapes.length === 0 && ready && !embedded}
+          {#if !emptyHintClosed}
           <div class="ed-hint" data-testid="empty-hint">
+            <button class="icon-btn ed-hint-close" type="button" aria-label={t("console.close")} data-testid="empty-hint-close" onclick={() => (emptyHintClosed = true)}>
+              <Icon name="close" />
+            </button>
             <h3>{t("empty.title")}</h3>
             <p>{t("empty.text")}</p>
             <div class="ds-row">
@@ -2758,6 +2764,7 @@ function openProps(id: string | null) {
               <button class="btn" type="button" data-testid="empty-examples" onclick={() => (galleryOpen = true)}>{t("empty.examples")}</button>
             </div>
           </div>
+          {/if}
           <div class="ed-amb">
             <span class="badge amb-chip">{t("empty.ambient", { v: formatQuantity(toUnit(shown.initialTemperature, "temperature", units.temperature), units.temperature, locale, 1) })}</span>
           </div>
