@@ -26,11 +26,22 @@ let {
 
 // Werkzeuge nach docs/design.md (Haupt-Editor). Sensor mit Flyout: Thermometer, Wärmestrom, Bereichsmittel.
 type Entry = { icon: IconName; key: MessageKey; tool: Tool | "sensor" | "insert" };
-type InsertKind = "image" | "svg" | "trace" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree";
+type InsertKind =
+  | "image"
+  | "svg"
+  | "trace"
+  | "mesh"
+  | "clipart"
+  | "graph"
+  | "particle"
+  | "feeder"
+  | "cloud"
+  | "tree";
 const INSERT: { kind: InsertKind; icon: IconName; key: MessageKey }[] = [
   { kind: "image", icon: "image", key: "toolbar.insert.image" },
   { kind: "svg", icon: "spline", key: "toolbar.insert.svg" },
   { kind: "trace", icon: "freehand", key: "trace.menu" },
+  { kind: "mesh", icon: "cube", key: "mesh.menu" },
   { kind: "clipart", icon: "sun", key: "toolbar.insert.clipart" },
   { kind: "graph", icon: "chart", key: "toolbar.insert.graph" },
   { kind: "particle", icon: "particle", key: "toolbar.insert.particle" },

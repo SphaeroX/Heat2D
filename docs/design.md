@@ -698,6 +698,15 @@ Erweitert den Dialog „Umrisse erkennen“; CSS wortgleich in Artefakt und `edi
 - **Foto-Hinweis** (`--warn`), wenn die Schwelle mehr als 8 Teile liefert oder das größte Teil zwei Bildränder berührt, mit Knopf „Pinsel verwenden“.
 - **Ergebnis:** „Höchstens Knoten“ (Zahlenfeld, leer = aus), „Boden waagerecht“ mit Hinweis auf den Drehwinkel, „Löcher füllen“, „An Kanten schnappen“ (Nachfahren), „Schatten und Glanz tolerieren“ (Pinsel).
 
+### 3D-Modell schneiden (Task_47, per Delegation)
+
+CSS-Block „3D-Modell schneiden“ wortgleich in [`docs/design/haupt-editor.html`](design/haupt-editor.html) und `editor.css` (Test); nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task47-3d-schnitt.png`. Aufarbeitung: [`docs/research/Task_47-3d-schnitt.md`](research/Task_47-3d-schnitt.md).
+
+- **Dialog** (`.dialog--mesh` auf `.dialog--import`, ≤ 1180 × 760 px): links oben die **Seitenansicht** (`.ed-mesh-side`, 2 Teile der Höhe) mit der Silhouette des Modells in `--text-disabled` und der Schnittlinie in `--overlay-ink` mit 4 px Halo `--overlay-halo`; Ziehen verschiebt die Ebene (Zeiger `col-resize` bei senkrechter Linie für X/Y, `row-resize` bei waagerechter Linie für Z). Links unten die **Schnittfläche** (3 Teile der Höhe): Projektion des Modells blass (`--text-disabled`, Deckkraft 0,35), Schnitt gefüllt in `--overlay-ink` (evenodd, Löcher frei), Rand `--overlay-halo`. Beide Canvas auf `--bg-sunken` mit `--border-subtle`, gemeinsamer Maßstab je Ansicht, 12 px Rand, v-Achse nach oben.
+- **Einstellungen** rechts (320 px): Dateiname, Kennzeile „Dreiecke · B × T × H Einheit“, **Schnittachse** `.segmented` X | Y | Z, **Lage der Ebene** als Regler im Muster `.ed-trace-slider` mit Wert „z = … mm“, **Modelleinheit** (Select mm/cm/m/in), Kennzahlen (`.ed-import-stats`: Teile, Löcher, Punkte), Hinweise in `.ed-import-warn` (leer, offene Ketten) und ein Tipp zur Strömung. Fuß: Abbrechen, **Weiter** (primär, gesperrt bei leerem Schnitt) → Dialog „Umrisse als Körper importieren“.
+- **Einstiege:** Einfügen-Flyout und Datei-Menü „3D-Modell schneiden …“ (Icon `cube`: Würfel mit gestrichelter Schnittlinie).
+- Unter 900 px Breite eine Spalte (Ansichten 30vh/40vh).
+
 ### Umrisse als Körper importieren (Task_44, per Delegation)
 
 CSS-Block „Umrisse als Körper importieren“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html), wortgleich in `src/ui/theme/editor.css` (Test); nur Tokens. **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer offen.** Screenshot: `docs/screens/task44-svg-import.png`.

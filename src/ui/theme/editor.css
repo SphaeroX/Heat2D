@@ -340,3 +340,14 @@
 .ed-trace-part input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 [data-density="touch"] .ed-trace-part { min-height: var(--touch-target); }
 @media (max-width: 900px) { .dialog--trace .dialog-body { grid-template-columns: minmax(0, 1fr); } .ed-trace-work { grid-template-rows: auto 50vh; } }
+
+/* === 3D-Modell schneiden (Task_47, per Delegation ergänzt; nur Tokens, Schnitt achromatisch: Fläche Tinte, Rand Halo, Silhouette blass) === */
+.dialog--mesh { width: min(1180px, calc(100vw - 2 * var(--space-4))); height: min(760px, calc(100vh - 2 * var(--space-4))); }
+.dialog--mesh .dialog-body { grid-template-columns: minmax(0, 1fr) 320px; align-items: stretch; }
+.dialog--mesh .ed-import-settings { align-content: start; }
+.ed-mesh-work { display: grid; grid-template-rows: minmax(140px, 2fr) minmax(200px, 3fr); gap: var(--space-2); min-width: 0; min-height: 0; }
+.ed-mesh-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--space-1); min-height: 0; }
+.ed-mesh-canvas { display: block; width: 100%; height: 100%; min-height: 0; background: var(--bg-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.ed-mesh-side { touch-action: none; cursor: row-resize; }
+.ed-mesh-side.is-vertical { cursor: col-resize; }
+@media (max-width: 900px) { .dialog--mesh .dialog-body { grid-template-columns: minmax(0, 1fr); } .ed-mesh-work { grid-template-rows: 30vh 40vh; } }

@@ -6,6 +6,7 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ### Neu
 
+- **3D-Modell schneiden:** STL (binär/ASCII) oder OBJ laden, Schnittebene auf der X-, Y- oder Z-Achse wählen und mit Vorschau verschieben (Regler oder Schnittlinie in der Seitenansicht ziehen); die Schnittfläche wird über die Import-Übernahme zu rechnenden Körpern für Strömungs- und Wärmesimulation.
 - **Beispiel „Auto im Windkanal“:** 30 cm langes Modellauto mit warmem Motor, Scheiben und Rädern in einem Windkanal (Anströmung 5 cm/s); Nachlauf mit Wirbeln trägt die Motorwärme fort.
 
 ### Geändert

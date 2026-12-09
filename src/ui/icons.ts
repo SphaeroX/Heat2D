@@ -83,6 +83,7 @@ export const ICONS = {
   feeder: '<path d="M3 3h10"/><path d="M5.5 5.5v6M10.5 5.5v6M4 10l1.5 1.8L7 10M9 10l1.5 1.8L12 10"/>',
   cloud: '<path d="M4 12.5h8.5a2.5 2.5 0 0 0 .3-5A3.8 3.8 0 0 0 5.6 6.4 3 3 0 0 0 4 12.5Z"/>',
   tree: '<circle cx="8" cy="6.5" r="4"/><path d="M8 10.5v3.5M6.5 14h3"/>',
+  cube: '<path d="M8 2 13.5 5v6L8 14 2.5 11V5z"/><path d="M2.5 5 8 8l5.5-3M8 8v6"/><path d="M1 8.5h14" stroke-dasharray="1.5 1.5"/>',
 } as const satisfies Record<string, string>;
 
 export type IconName = keyof typeof ICONS;

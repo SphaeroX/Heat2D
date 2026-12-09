@@ -7,6 +7,7 @@ import { MCP_DEFAULT_PORT } from "../api/mcp-protocol";
 import { renderReport, reportInputFromHost } from "../api/report";
 import { ScriptHost } from "../api/script/host";
 import { workerConnector } from "../api/script/worker-connector";
+import { type Mesh, MeshError, readMesh } from "../core/mesh/read";
 import { sceneAnnotations, shareableScene } from "../core/scene/annotations";
 import { BooleanError, booleanShapes, splitShape } from "../core/scene/boolean";
 import { applyCommand, type Command } from "../core/scene/commands";
@@ -90,6 +91,7 @@ import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import McpDialog from "./components/McpDialog.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
+import MeshSliceDialog from "./components/MeshSliceDialog.svelte";
 import OutlineImportDialog from "./components/OutlineImportDialog.svelte";
 import ReportDialog from "./components/ReportDialog.svelte";
 import ScriptConsole from "./components/ScriptConsole.svelte";
@@ -1904,6 +1906,7 @@ const fileEntries = $derived<MenuEntry[]>([
   },
   { label: t("import.menu"), action: () => svgInput?.click(), testid: "file-import-svg" },
   { label: t("trace.menu"), action: () => traceInput?.click(), testid: "file-trace-image" },
+  { label: t("mesh.menu"), action: () => meshInput?.click(), testid: "file-mesh" },
   { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
   { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
 ]);
@@ -2174,6 +2177,26 @@ async function onTraceFile(e: Event) {
     showShapeNotice((err as Error).message === "size" ? "imageTooBig" : "imageError");
   }
 }
+// 3D-Modell schneiden (Task_47): STL/OBJ lesen, Schnitt wählen, dann Übernahme wie beim SVG-Import
+let meshInput = $state<HTMLInputElement | null>(null);
+let meshSlice = $state.raw<{ mesh: Mesh; name: string } | null>(null);
+async function onMeshFile(e: Event) {
+  const input = e.currentTarget as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  if (!f) return;
+  try {
+    meshSlice = { mesh: readMesh(new Uint8Array(await f.arrayBuffer()), f.name), name: f.name };
+  } catch (err) {
+    if (!(err instanceof MeshError)) throw err;
+    fileError = { title: t("mesh.error"), text: err.message };
+  }
+}
+function onMeshNext(source: ImportSource) {
+  const name = meshSlice?.name ?? "";
+  meshSlice = null;
+  outlineImport = { source, name, initial: {} };
+}
 function isSvgFile(f: File | undefined): f is File {
   return !!f && (f.type === "image/svg+xml" || f.name.toLowerCase().endsWith(".svg"));
 }
@@ -2200,7 +2223,7 @@ async function dropAs(kind: "image" | "bodies") {
     }
 }
 function insertObject(
-  what: "image" | "svg" | "trace" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree",
+  what: "image" | "svg" | "trace" | "mesh" | "clipart" | "graph" | "particle" | "feeder" | "cloud" | "tree",
 ) {
   // Verschatter (Task_41): Vorlage, bearbeitet im Szenen-Tab
   if (what === "cloud" || what === "tree") {
@@ -2224,6 +2247,7 @@ function insertObject(
   if (what === "image") imageInput?.click();
   else if (what === "svg") svgInput?.click();
   else if (what === "trace") traceInput?.click();
+  else if (what === "mesh") meshInput?.click();
   else if (what === "clipart") addAnnotationObject(clipartAnnotation(history.doc, "sun"));
   else addAnnotationObject(graphAnnotation(history.doc));
 }
@@ -2704,6 +2728,7 @@ function openProps(id: string | null) {
         <input bind:this={imageInput} type="file" accept="image/png,image/jpeg,image/svg+xml" hidden data-testid="insert-image-file" onchange={onImageFile} />
         <input bind:this={svgInput} type="file" accept="image/svg+xml,.svg" hidden data-testid="insert-svg-file" onchange={onSvgFile} />
         <input bind:this={traceInput} type="file" accept="image/png,image/jpeg" hidden data-testid="insert-trace-file" onchange={onTraceFile} />
+        <input bind:this={meshInput} type="file" accept=".stl,.obj,model/stl,model/obj" hidden data-testid="insert-mesh-file" onchange={onMeshFile} />
         <Legend
           {t}
           {locale}
@@ -3035,6 +3060,16 @@ function openProps(id: string | null) {
         outlineImport = null;
         traceHide = null;
       }}
+    />
+  {/if}
+  {#if meshSlice}
+    <MeshSliceDialog
+      {t}
+      {locale}
+      mesh={meshSlice.mesh}
+      name={meshSlice.name}
+      onNext={onMeshNext}
+      onClose={() => (meshSlice = null)}
     />
   {/if}
   {#if tracing}
