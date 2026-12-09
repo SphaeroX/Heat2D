@@ -671,6 +671,11 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       <polyline class="ol-halo" points={pl} />
       <polyline class="ol-ink ol-stroke" points={pl} data-testid="freehand-stroke" />
     {/if}
+    {#if overlay.knife}
+      {@const k = overlay.knife}
+      <line class="ol-halo" x1={k.a[0]} y1={k.a[1]} x2={k.b[0]} y2={k.b[1]} />
+      <line class="ol-ink ol-knife" x1={k.a[0]} y1={k.a[1]} x2={k.b[0]} y2={k.b[1]} data-testid="knife-line" />
+    {/if}
     {#if overlay.nodes}
       {#each overlay.nodes.points as n, i}
         {#each [n.in, n.out] as h}

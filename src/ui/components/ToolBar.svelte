@@ -69,6 +69,7 @@ const groups: Entry[][] = [
     { icon: "polygon", key: "toolbar.polygon.tooltip", tool: "polygon" },
     { icon: "spline", key: "toolbar.spline.tooltip", tool: "spline" },
     { icon: "freehand", key: "toolbar.freehand.tooltip", tool: "freehand" },
+    { icon: "knife", key: "toolbar.knife.tooltip", tool: "knife" },
   ],
   [
     { icon: "thermo", key: "toolbar.sensor.tooltip", tool: "sensor" },

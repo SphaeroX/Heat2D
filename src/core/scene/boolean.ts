@@ -18,6 +18,7 @@ import {
 } from "clipper2-ts";
 import type { Command } from "./commands";
 import { nextShapeId } from "./create";
+import { shapeLock } from "./lock";
 import {
   type Cubic,
   cubicArea,
@@ -37,7 +38,7 @@ export type BooleanOp = "union" | "subtract" | "intersect";
 
 export class BooleanError extends Error {
   constructor(
-    readonly code: "empty" | "tooFew" | "unknown" | "notPath",
+    readonly code: "empty" | "tooFew" | "unknown" | "notPath" | "noCut",
     message: string,
   ) {
     super(message);
@@ -574,6 +575,98 @@ export function splitShape(doc: SceneDocument, id: string): Command {
     cur = { ...cur, shapes: [...cur.shapes, shape] };
     cmds.push({ type: "addShape", shape, index: index + k });
   });
+  return { type: "batch", commands: cmds };
+}
+
+// ---------- Messer (Task_48) ----------
+
+/** Breite des Schnitts als Anteil der größeren Gebietskante (weit unter jeder Zellweite). */
+export const KNIFE_WIDTH = 1e-6;
+
+/** Rechteck um die Strecke a–b (Halbbreite h) bzw. Quadrat um a (b = a) als Pfad in Weltkoordinaten. */
+function stripPiece(ax: number, ay: number, bx: number, by: number, h: number): PathGeometry {
+  const L = Math.hypot(bx - ax, by - ay);
+  const [ux, uy] = L > 0 ? [(bx - ax) / L, (by - ay) / L] : [1, 0];
+  const [nx, ny] = [-uy * h, ux * h];
+  const [ex, ey] = L > 0 ? [0, 0] : [ux * h, uy * h];
+  return {
+    kind: "path",
+    contours: [
+      [
+        [ax - ex + nx, ay - ey + ny],
+        [bx + ex + nx, by + ey + ny],
+        [bx + ex - nx, by + ey - ny],
+        [ax - ex - nx, ay - ey - ny],
+      ],
+    ],
+  };
+}
+
+/**
+ * Messer: zieht einen Streifen der Breite `KNIFE_WIDTH · max(Gebiet)` entlang des Linienzugs `line`
+ * (x, y, x, y, … in m) von den Formen `ids` (ohne Angabe: alle) ab; jede Form, die dabei in mehrere Teile
+ * zerfällt, wird durch die Teile ersetzt (Eigenschaften der Ausgangsform, an ihrer Stelle). Formen mit
+ * gesperrter Größe oder Lage bleiben unverändert (`info.locked` zählt sie). Ein Batch-Kommando.
+ * @throws BooleanError `noCut`, wenn keine Form durchtrennt wurde
+ */
+export function knifeShapes(
+  doc: SceneDocument,
+  line: readonly number[],
+  ids?: readonly string[],
+  info?: { locked: number; recovered?: boolean },
+): Command {
+  const n = Math.floor(line.length / 2);
+  if (n < 2) throw new BooleanError("noCut", "Schnittlinie braucht mindestens zwei Punkte");
+  const h = (KNIFE_WIDTH * Math.max(doc.domain.width, doc.domain.height)) / 2;
+  const pt = (i: number): [number, number] => [line[2 * i] as number, line[2 * i + 1] as number];
+  const strip: PathGeometry[] = [];
+  for (let i = 0; i + 1 < n; i++) strip.push(stripPiece(...pt(i), ...pt(i + 1), h));
+  // Gelenke: Quadrat um jeden inneren Knick, damit am Knick keine Brücke stehen bleibt
+  for (let i = 1; i + 1 < n; i++) strip.push(stripPiece(...pt(i), ...pt(i), h));
+  const targets = doc.shapes.filter((s) => !ids || ids.includes(s.id));
+  let locked = 0;
+  let recovered = true;
+  const cmds: Command[] = [];
+  let cur = doc;
+  for (const src of targets) {
+    const lk = shapeLock(src);
+    const paths = [worldPath(src), ...strip];
+    const pr = prepare(doc, paths);
+    const int = paths.map((p) => toPaths(p, pr.segs, pr.delta, pr.q));
+    finishPrev(pr);
+    const clip = int
+      .slice(1)
+      .reduce(
+        (a, b) => (a.length === 0 ? b : treePaths(execute(ClipType.Union, a, b, pr.crossings))),
+        [] as Paths64,
+      );
+    const gs = groups(execute(ClipType.Difference, int[0] as Paths64, clip, pr.crossings));
+    if (gs.length < 2) continue;
+    if (lk.size || lk.position) {
+      locked++;
+      continue;
+    }
+    const placed = placeMany(gs, pr, false);
+    if (!placed.every((p) => p.recovered)) recovered = false;
+    const index = cur.shapes.findIndex((s) => s.id === src.id);
+    cmds.push({ type: "deleteShape", id: src.id });
+    cur = { ...cur, shapes: cur.shapes.filter((s) => s.id !== src.id) };
+    placed.forEach((p, k) => {
+      const shape: Shape = {
+        ...src,
+        id: nextShapeId(cur, "path"),
+        geometry: p.geometry,
+        transform: p.transform,
+      };
+      cur = { ...cur, shapes: [...cur.shapes.slice(0, index + k), shape, ...cur.shapes.slice(index + k)] };
+      cmds.push({ type: "addShape", shape, index: index + k });
+    });
+  }
+  if (info) {
+    info.locked = locked;
+    info.recovered = recovered;
+  }
+  if (cmds.length === 0) throw new BooleanError("noCut", "Die Linie durchtrennt keinen Körper");
   return { type: "batch", commands: cmds };
 }
 

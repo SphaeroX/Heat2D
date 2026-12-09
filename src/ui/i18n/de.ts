@@ -63,6 +63,8 @@ export const de = {
   "toolbar.polygon.tooltip": "Polygon (P)",
   "toolbar.spline.tooltip": "Spline (B): Klick = Ecke, Ziehen = glatter Knoten",
   "toolbar.freehand.tooltip": "Freihand (F)",
+  "toolbar.knife.tooltip":
+    "Messer (K): Linie über Körper ziehen schneidet sie durch, Umschalt rastet auf 15°",
   "toolbar.sensor.tooltip": "Sensor (S)",
   "toolbar.hand.tooltip": "Hand (H)",
   "toolbar.zoom.tooltip": "Zoom (Z)",
@@ -371,6 +373,8 @@ export const de = {
   "shape.union": "Vereinigen",
   "shape.subtract": "Abziehen",
   "shape.intersect": "Schnitt",
+  "notice.knife.noCut": "Die Linie durchtrennt keinen Körper – ganz hindurchziehen.",
+  "notice.knife.locked": "Gesperrte Körper (Größe oder Lage) wurden nicht geschnitten.",
   "notice.freehand.tooSmall": "Strich zu kurz – bitte größer zeichnen.",
   "notice.freehand.selfIntersection": "Der Strich überschneidet sich selbst – Form nicht übernommen.",
   "notice.spline.invalid": "Die Kontur überschneidet sich selbst – bitte Knoten anpassen.",

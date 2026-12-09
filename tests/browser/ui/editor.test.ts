@@ -96,6 +96,30 @@ describe("Editor: Zeichnen und Bearbeiten", () => {
     expect(shapes(el)).toBe(n0 + 1);
   });
 
+  it("Messer (K): Rechteck durchschneiden, ein Teil anklicken und mit Entf löschen (Task_48)", async () => {
+    const el = start({ autoplay: false });
+    await waitFor(() => el.querySelector("canvas")?.width === 256);
+    const n0 = shapes(el);
+    key("r");
+    dragField(el, [0.1, 0.7], [0.3, 0.9]);
+    expect(shapes(el)).toBe(n0 + 1);
+    key("k");
+    expect(el.querySelector("[data-tool=knife]")?.getAttribute("aria-pressed")).toBe("true");
+    // Schnitt bei 25 % senkrecht durch das ausgewählte Rechteck
+    dragField(el, [0.25, 0.65], [0.25, 0.95]);
+    expect(shapes(el)).toBe(n0 + 2);
+    key("v");
+    const vp = el.querySelector("[data-testid=field-viewport]") as HTMLElement;
+    const f = (el.querySelector(".ed-field") as HTMLElement).getBoundingClientRect();
+    const [x, y] = [f.left + 0.28 * f.width, f.top + 0.8 * f.height];
+    pointer(vp, "pointerdown", x, y);
+    pointer(vp, "pointerup", x, y);
+    expect(val(el, "size-w")).toBe("25,0"); // 25…30 % von 500 mm, minus halbe Schnittbreite
+    key("Delete");
+    expect(shapes(el)).toBe(n0 + 1);
+    expect(el.querySelector("[data-testid=knife-line]")).toBeNull();
+  });
+
   it("Inspector-Eingabe „25 mm“ setzt die Breite auf 0,025 m (Auswahlrahmen in Pixeln)", async () => {
     const el = start({ autoplay: false });
     await waitFor(() => el.querySelector("canvas")?.width === 256);

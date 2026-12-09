@@ -550,6 +550,22 @@ Trennt eine mehrteilige Pfadform in je einen Körper pro Außenkontur (mit ihren
 await heat.call("shape.split", {"id":"rect-1"});
 ```
 
+### `shape.cut`
+
+Messer (Task_48): schneidet Formen entlang eines Linienzugs (Weltkoordinaten) durch; jede durchtrennte Form wird durch ihre Teile ersetzt (Eigenschaften der Ausgangsform). Ohne ids alle Formen; Formen mit gesperrter Größe oder Lage bleiben unverändert und werden gezählt. Schnittbreite 10⁻⁶ der größeren Gebietskante.
+
+- Bearbeitung: ja
+- Rückgabe: { ids, locked } – IDs der neuen Teile, Zahl übersprungener gesperrter Formen
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `line` | Liste von Liste von Zahl \| Text mit Einheit | ja | Punkte des Linienzugs in Weltkoordinaten (≥ 2); die Linie muss die Form ganz durchqueren |
+| `ids` | Liste von Text | nein | nur diese Formen schneiden (Standard: alle) |
+
+```js
+await heat.call("shape.cut", {"line":[[0.05,0],[0.05,0.1]]});
+```
+
 ## Materialien
 
 ### `material.list`

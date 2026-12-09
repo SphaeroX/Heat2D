@@ -354,6 +354,44 @@ describe("Pfadformen und Verbinden (Task_23)", () => {
     for (const p of parts) expect(area(host.doc().shapes.find((x) => x.id === p))).toBeCloseTo(0.0004, 12);
   });
 
+  it("shape.cut (Task_48): Messer liefert die Teile, eine Undo-Stufe; Linie daneben → rejected", async () => {
+    const area = (s: unknown) => shapeArea(s as never);
+    const { api, host } = setup();
+    const a = (await api.call("shape.add", { kind: "path", contours: square(0.02, 0.02, 0.04) })) as {
+      value: { id: string };
+    };
+    const n = host.doc().shapes.length;
+    // Quadrat 0,02…0,06; Schnitt bei x = 0,03 → 0,01 × 0,04 und 0,03 × 0,04
+    const r = await api.call("shape.cut", {
+      line: [
+        [0.03, 0.01],
+        [0.03, 0.07],
+      ],
+      ids: [a.value.id],
+    });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    const parts = (r as { value: { ids: string[]; locked: number } }).value;
+    expect(parts.ids).toHaveLength(2);
+    expect(parts.locked).toBe(0);
+    const areas = parts.ids
+      .map((id) => area(host.doc().shapes.find((x) => x.id === id)))
+      .sort((x, y) => x - y);
+    expect(areas[0]).toBeCloseTo(0.0004, 7);
+    expect(areas[1]).toBeCloseTo(0.0012, 7);
+    expect(host.doc().shapes.length).toBe(n + 1);
+    await api.call("edit.undo");
+    expect(host.doc().shapes.length).toBe(n);
+    const miss = await api.call("shape.cut", {
+      line: [
+        [0.5, 0],
+        [0.5, 0.01],
+      ],
+    });
+    expect(miss).toMatchObject({ ok: false, error: { code: "rejected" } });
+    const short = await api.call("shape.cut", { line: [[0.01, 0]] });
+    expect(short.ok).toBe(false);
+  });
+
   it("Schnitt ohne Überlappung → rejected; unbekannte ID → rejected", async () => {
     const { api } = setup();
     const a = await api.call("shape.add", { kind: "path", contours: square(0.02, 0.02, 0.02) });

@@ -7,6 +7,7 @@ export const ICONS = {
   spline:
     '<path d="M2.5 12.5C4 5 7 3 13.5 3.5"/><path d="M2.5 12.5h4M10 3.5h3.5" stroke-width="1"/><rect x="1.5" y="11.5" width="2" height="2" fill="currentColor"/><rect x="12.5" y="2.5" width="2" height="2" fill="currentColor"/>',
   freehand: '<path d="M2.5 11c1.5-4 3-6 4.5-4.5S6 12 8.5 11.5 11 5 13.5 4"/>',
+  knife: '<path d="M13 2.5 4.5 11 3 13l2-1.5L13.5 3z"/><path d="M8 13.5h5.5" stroke-dasharray="1.6 1.4"/>',
   nodes:
     '<path d="M3.5 12.5 6 4l7 3.5"/><rect x="2.5" y="11.5" width="2" height="2"/><rect x="5" y="3" width="2" height="2" fill="currentColor"/><rect x="12" y="6.5" width="2" height="2"/>',
   union:

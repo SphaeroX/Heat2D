@@ -6,6 +6,7 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ### Neu
 
+- **Messer (K):** Eine Linie quer über Körper ziehen schneidet sie in getrennte Körper (Umschalt rastet auf 15°, mit Auswahl nur die ausgewählten); danach ein Teil anklicken und mit Entf löschen – etwa um das Heck eines aus einem 3D-Modell geschnittenen Autos abzutrennen. Eine Undo-Stufe; Kommando `shape.cut`.
 - **3D-Modell schneiden:** STL (binär/ASCII) oder OBJ laden, Schnittebene auf der X-, Y- oder Z-Achse wählen und mit Vorschau verschieben (Regler oder Schnittlinie in der Seitenansicht ziehen); die Schnittfläche wird über die Import-Übernahme zu rechnenden Körpern für Strömungs- und Wärmesimulation.
 - **Beispiel „Auto im Windkanal“:** 30 cm langes Modellauto mit warmem Motor, Scheiben und Rädern in einem Windkanal (Anströmung 5 cm/s); Nachlauf mit Wirbeln trägt die Motorwärme fort.
 

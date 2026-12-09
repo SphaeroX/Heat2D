@@ -3,6 +3,7 @@
 // einer Geste (ohne Historie), genau ein Kommando beim Loslassen, Auswahl und Ansicht.
 
 import { annotationBox, nextAnnotationId, sceneAnnotations } from "../../core/scene/annotations";
+import { BooleanError, knifeShapes } from "../../core/scene/boolean";
 import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
 import { pathFromWorldContours } from "../../core/scene/create";
 import { strokeToPath } from "../../core/scene/fit";
@@ -49,6 +50,7 @@ export type Tool =
   | "polygon"
   | "spline"
   | "freehand"
+  | "knife"
   | SensorKind
   | "heat"
   | "text"
@@ -61,6 +63,7 @@ export const TOOLS: readonly Tool[] = [
   "polygon",
   "spline",
   "freehand",
+  "knife",
   "thermometer",
   "heatFlux",
   "areaMean",
@@ -138,6 +141,8 @@ export interface EditorOverlay {
   spline: { d: string; nodes: OverlayNode[]; canClose: boolean } | null;
   /** laufender Freihandstrich (Bildschirm) */
   stroke: [number, number][] | null;
+  /** Messer (Task_48): Schnittlinie während des Ziehens (Bildschirm) */
+  knife: { a: [number, number]; b: [number, number] } | null;
   /** Knotenmodus: Knoten der Form (Bildschirm), aktiver Knoten bzw. aktive Kante */
   nodes: { points: OverlayNode[]; active: number | null; activeSegment: number | null } | null;
   /** Drehpunkt der Auswahl (Bildschirm); null, wenn nichts drehbar ausgewählt ist (Task_27) */
@@ -179,6 +184,7 @@ type Gesture =
   | { kind: "pinch" }
   | { kind: "splineNode"; at: Point; start: [number, number]; out: Point | null }
   | { kind: "freehand"; pts: [number, number][]; type: PointerInput["type"] }
+  | { kind: "knife"; a: [number, number]; b: [number, number]; type: PointerInput["type"] }
   | { kind: "brush"; at: [number, number]; cool: boolean }
   | { kind: "nodePending"; start: [number, number]; target: NodeTarget }
   | { kind: "nodeDrag"; target: NodeTarget; orig: Shape; valid: Geometry | null };
@@ -286,6 +292,7 @@ export class EditorController {
       polygon,
       spline: this.splineOverlay(),
       stroke: g?.kind === "freehand" ? g.pts.slice() : null,
+      knife: g?.kind === "knife" ? { a: [g.a[0], g.a[1]], b: [g.b[0], g.b[1]] } : null,
       nodes: this.nodesOverlay(),
       pivot: this.pivotScreen(),
       angle: this.angleChip,
@@ -567,6 +574,7 @@ export class EditorController {
       case "polygon":
       case "spline":
       case "freehand":
+      case "knife":
       case "thermometer":
       case "heatFlux":
       case "areaMean":
@@ -659,6 +667,10 @@ export class EditorController {
       }
       case "freehand":
         this.gesture = { kind: "freehand", pts: [start], type: p.type };
+        this.changed();
+        return;
+      case "knife":
+        this.gesture = { kind: "knife", a: start, b: start, type: p.type };
         this.changed();
         return;
       case "thermometer":
@@ -768,6 +780,11 @@ export class EditorController {
     if (!g) return;
     if (g.kind === "freehand") {
       g.pts.push([p.x, p.y]);
+      this.changed();
+      return;
+    }
+    if (g.kind === "knife") {
+      g.b = this.knifeEnd(g.a, p);
       this.changed();
       return;
     }
@@ -953,6 +970,13 @@ export class EditorController {
       this.gesture = null;
       g.pts.push([p.x, p.y]);
       this.finishFreehand(g.pts, g.type);
+      return;
+    }
+    if (g.kind === "knife") {
+      this.gesture = null;
+      const b = this.knifeEnd(g.a, p);
+      if (dist(g.a, b) >= DRAG_PX[g.type]) this.finishKnife(g.a, b);
+      this.changed();
       return;
     }
     if (g.kind === "nodePending") {
@@ -1543,6 +1567,37 @@ export class EditorController {
       return;
     }
     if (!this.commitNewShape("path", res, () => {})) this.changed();
+  }
+
+  // ---------- Messer (Task_48) ----------
+
+  /** Endpunkt der Schnittlinie; Umschalt rastet die Richtung auf 15°. */
+  private knifeEnd(a: [number, number], p: PointerInput): [number, number] {
+    if (!p.shift) return [p.x, p.y];
+    const L = Math.hypot(p.x - a[0], p.y - a[1]);
+    const ang = Math.round(Math.atan2(p.y - a[1], p.x - a[0]) / ROTATE_STEP) * ROTATE_STEP;
+    return [a[0] + L * Math.cos(ang), a[1] + L * Math.sin(ang)];
+  }
+
+  /** Schneidet die ausgewählten Körper (ohne Auswahl: alle) entlang a–b; Teile danach ausgewählt. */
+  private finishKnife(a: [number, number], b: [number, number]): void {
+    const v = this.host.view();
+    const doc = this.host.doc();
+    const sel = (this.host.selection?.() ?? []).filter((id) => doc.shapes.some((s) => s.id === id));
+    const line = [...screenToWorld(v, a), ...screenToWorld(v, b)];
+    const info = { locked: 0 };
+    try {
+      const cmd = knifeShapes(doc, line, sel.length > 0 ? sel : undefined, info);
+      this.host.commit(cmd);
+      const ids =
+        cmd.type === "batch" ? cmd.commands.flatMap((c) => (c.type === "addShape" ? [c.shape.id] : [])) : [];
+      if (this.host.setSelection) this.host.setSelection(ids);
+      else this.host.select(ids[ids.length - 1] ?? null);
+      if (info.locked > 0) this.host.notify?.("knife.locked");
+    } catch (e) {
+      if (!(e instanceof BooleanError)) throw e;
+      this.host.notify?.(info.locked > 0 ? "knife.locked" : "knife.noCut");
+    }
   }
 
   // ---------- Knotenmodus ----------

@@ -509,6 +509,7 @@
 .ed-overlay .ol-node.is-active { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 2; }
 .ed-overlay .ol-node.is-seg { stroke-width: 2; }
 .ed-overlay .ol-stroke { stroke-width: 2; stroke-linecap: round; }
+.ed-overlay .ol-knife { stroke-width: 2; stroke-dasharray: 6 4; stroke-linecap: round; } /* Task_48: Schnittlinie des Messers */
 .ed-shape-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .ed-dim { position: absolute; transform: translate(var(--space-3), var(--space-3)); z-index: var(--z-overlay); display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-1-5); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--overlay-chip) 88%, transparent); color: var(--overlay-chip-text); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
 .ed-sheet--right { left: auto; right: 0; top: 0; bottom: 0; width: 320px; height: auto; border-top: 0; border-left: 1px solid var(--border-subtle); border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
@@ -826,6 +827,7 @@ const ICONS = {
   spline:
     '<path d="M2.5 12.5C4 5 7 3 13.5 3.5"/><path d="M2.5 12.5h4M10 3.5h3.5" stroke-width="1"/><rect x="1.5" y="11.5" width="2" height="2" fill="currentColor"/><rect x="12.5" y="2.5" width="2" height="2" fill="currentColor"/>',
   freehand: '<path d="M2.5 11c1.5-4 3-6 4.5-4.5S6 12 8.5 11.5 11 5 13.5 4"/>',
+  knife: '<path d="M13 2.5 4.5 11 3 13l2-1.5L13.5 3z"/><path d="M8 13.5h5.5" stroke-dasharray="1.6 1.4"/>',
   nodes:
     '<path d="M3.5 12.5 6 4l7 3.5"/><rect x="2.5" y="11.5" width="2" height="2"/><rect x="5" y="3" width="2" height="2" fill="currentColor"/><rect x="12" y="6.5" width="2" height="2"/>',
   union:

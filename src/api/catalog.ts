@@ -12,7 +12,7 @@ import {
 } from "../core/materials/assign";
 import { LIBRARY, libraryMaterial, searchMaterials } from "../core/materials/library";
 import { nextAnnotationId, sceneAnnotations, validImageSource } from "../core/scene/annotations";
-import { BooleanError, type BooleanOp, booleanShapes, splitShape } from "../core/scene/boolean";
+import { BooleanError, type BooleanOp, booleanShapes, knifeShapes, splitShape } from "../core/scene/boolean";
 import {
   type AnnotationChanges,
   applyCommand,
@@ -1430,6 +1430,62 @@ export const COMMANDS: readonly CommandDef[] = [
           cmd.type === "batch"
             ? cmd.commands.flatMap((c) => (c.type === "addShape" ? [c.shape.id] : []))
             : [],
+      };
+    },
+  },
+  {
+    name: "shape.cut",
+    group: "shape",
+    edit: true,
+    summary:
+      "Messer (Task_48): schneidet Formen entlang eines Linienzugs (Weltkoordinaten) durch; jede durchtrennte Form wird durch ihre Teile ersetzt (Eigenschaften der Ausgangsform). Ohne ids alle Formen; Formen mit gesperrter Größe oder Lage bleiben unverändert und werden gezählt. Schnittbreite 10⁻⁶ der größeren Gebietskante.",
+    params: {
+      line: {
+        type: "array",
+        items: { type: "array", items: L("Koordinate"), description: "Punkt [x, y]" },
+        description:
+          "Punkte des Linienzugs in Weltkoordinaten (≥ 2); die Linie muss die Form ganz durchqueren",
+      },
+      ids: {
+        type: "array",
+        optional: true,
+        items: { type: "string", description: "ID" },
+        description: "nur diese Formen schneiden (Standard: alle)",
+      },
+    },
+    returns: "{ ids, locked } – IDs der neuen Teile, Zahl übersprungener gesperrter Formen",
+    example: {
+      line: [
+        [0.05, 0],
+        [0.05, 0.1],
+      ],
+    },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      const pts = p.line as number[][];
+      if (pts.length < 2) throw reject("Der Linienzug braucht mindestens zwei Punkte");
+      const ids = p.ids as string[] | undefined;
+      for (const id of ids ?? [])
+        if (!d.shapes.some((s) => s.id === id)) throw reject(`Form „${id}“ gibt es nicht`);
+      const info = { locked: 0 };
+      let cmd: Command;
+      try {
+        cmd = knifeShapes(
+          d,
+          pts.flatMap((q) => [q[0] as number, q[1] as number]),
+          ids,
+          info,
+        );
+      } catch (e) {
+        throw e instanceof BooleanError ? reject(e.message) : e;
+      }
+      exec(ctx, cmd);
+      return {
+        ids:
+          cmd.type === "batch"
+            ? cmd.commands.flatMap((c) => (c.type === "addShape" ? [c.shape.id] : []))
+            : [],
+        locked: info.locked,
       };
     },
   },

@@ -36,6 +36,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   p: "polygon",
   b: "spline",
   f: "freehand",
+  k: "knife",
   t: "text",
   w: "heat",
   h: "hand",
