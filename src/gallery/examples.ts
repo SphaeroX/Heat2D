@@ -1,7 +1,15 @@
 // Beispielgalerie (Task_21): eigene Szenen (keine Energy2D-Dateien) in Kategorien, je mit Erklärung DE/EN.
 // Jede Szene nutzt nur Bibliotheksmaterialien, löst jeden Körper mit ≥ 10 Zellen auf und läuft ohne Warnung der
 // Genauigkeitsampel (tests/unit/gallery/, tests/browser/ui/gallery.test.ts). Ausnahme: `coarse` (siehe dort).
+// Task_56: Beispiele können ein Projekt mit Varianten tragen (`project`); `file` ist dann die Szene der aktiven
+// Variante (so gelten die Szenen-Regeln unverändert), geöffnet wird das ganze Projekt (`galleryProject`).
 
+import buendigProject from "../core/project/examples/buendig-stuetze.heat2d-project.json?raw";
+import daemmungProject from "../core/project/examples/daemmung-vergleich.heat2d-project.json?raw";
+import kuehlkoerperProject from "../core/project/examples/kuehlkoerper-varianten.heat2d-project.json?raw";
+import { activeCase, projectFromScene } from "../core/project/project";
+import { parseProject } from "../core/project/serialize";
+import type { Project } from "../core/project/types";
 import auto from "../core/scene/examples/auto-windkanal.json?raw";
 import haus from "../core/scene/examples/haus-sonne.json?raw";
 import heizkoerper from "../core/scene/examples/heizkoerper-fenster.json?raw";
@@ -12,13 +20,15 @@ import kupferstab from "../core/scene/examples/kupferstab.json?raw";
 import leiterplatte from "../core/scene/examples/leiterplatte-chip.json?raw";
 import loeffel from "../core/scene/examples/loeffel-tee.json?raw";
 import messingtopf from "../core/scene/examples/messingtopf-wasser.json?raw";
+import optimierer from "../core/scene/examples/optimierer-daemmkern.json?raw";
 import sonne from "../core/scene/examples/sonne-mauer.json?raw";
 import schild from "../core/scene/examples/strahlungsschild.json?raw";
 import topf from "../core/scene/examples/topf-wasser.json?raw";
 import balkon from "../core/scene/examples/waermebruecke-balkon.json?raw";
 import zylinder from "../core/scene/examples/zylinder-auftrieb.json?raw";
+import { parseScene, serializeScene } from "../core/scene/serialize";
 
-export type GalleryCategory = "conduction" | "convection" | "radiation" | "sun" | "electronics";
+export type GalleryCategory = "conduction" | "convection" | "radiation" | "sun" | "electronics" | "cases";
 
 export const CATEGORY_TITLE: Record<GalleryCategory, { de: string; en: string }> = {
   conduction: { de: "Wärmeleitung", en: "Conduction" },
@@ -26,13 +36,16 @@ export const CATEGORY_TITLE: Record<GalleryCategory, { de: string; en: string }>
   radiation: { de: "Wärmestrahlung", en: "Thermal radiation" },
   sun: { de: "Sonne und Gebäude", en: "Sun and buildings" },
   electronics: { de: "Elektronik-Kühlung", en: "Electronics cooling" },
+  cases: { de: "Varianten und Optimierung", en: "Variants and optimisation" },
 };
 
 export interface GalleryExample {
   id: string;
   category: GalleryCategory;
-  /** Szenendatei (JSON-Format v1) */
+  /** Szenendatei (JSON-Format v1); bei Projekten die Szene der aktiven Variante */
   file: string;
+  /** Projektdatei mit Varianten (Format `heat2d-project` v1, Task_56); fehlt bei reinen Szenen */
+  project?: string;
   title: { de: string; en: string };
   text: { de: string; en: string };
   /** braucht WebGPU (Strömung) */
@@ -42,6 +55,28 @@ export interface GalleryExample {
    * realistisch nicht dicker sein können (Fensterglas). Mindestens 2 Zellen; die Karte zeigt „grobes Gitter“.
    */
   coarse?: true;
+}
+
+/** Projektbeispiel: Rohtext der Projektdatei und die Szene der aktiven Variante als `file` */
+function fromProject(raw: string): { file: string; project: string } {
+  return { file: serializeScene(activeCase(parseProject(raw)).scene), project: raw };
+}
+
+/** Projekt eines Beispiels – wie „Datei → Öffnen“: Projektdatei bzw. Szene als Projekt mit einer Variante */
+export function galleryProject(g: GalleryExample): Project {
+  return g.project !== undefined ? parseProject(g.project) : projectFromScene(parseScene(g.file));
+}
+
+const caseCounts = new Map<string, number>();
+/** Zahl der Varianten eines Beispiels (Szene: 1) */
+export function galleryCaseCount(g: GalleryExample): number {
+  if (g.project === undefined) return 1;
+  let n = caseCounts.get(g.id);
+  if (n === undefined) {
+    n = parseProject(g.project).cases.length;
+    caseCounts.set(g.id, n);
+  }
+  return n;
 }
 
 export const GALLERY: readonly GalleryExample[] = [
@@ -209,6 +244,53 @@ export const GALLERY: readonly GalleryExample[] = [
     text: {
       de: "Ein Chip auf einer FR4-Platine gibt seine Wärme über ein Wärmeleitpad an einen Kühlkörper ab. Material des Pads tauschen und die Chiptemperatur vergleichen.",
       en: "A chip on an FR4 board passes its heat through a thermal pad into a heat sink. Swap the pad material and compare the chip temperature.",
+    },
+    gpu: false,
+  },
+  {
+    id: "daemmung-varianten",
+    category: "cases",
+    ...fromProject(daemmungProject),
+    title: { de: "Dämmung vergleichen (3 Varianten)", en: "Comparing insulation (3 variants)" },
+    text: {
+      de: "Ein 1 m hohes Stück Ziegelwand ohne Dämmung, mit 6 cm und mit 16 cm EPS (beide von A abgeleitet). „Alle rechnen“ in der Variantenleiste löst jede Variante stationär, „Vergleich“ zeigt Wärmestrom (W/m = W je m² Wand) und Innenoberfläche mit Δ zu A und markiert die beste; von dort „Als Bericht exportieren“.",
+      en: "A 1 m high piece of brick wall without insulation, with 6 cm and with 16 cm of EPS (both derived from A). “Compute all” in the variant bar solves each variant at steady state, “Compare” shows the heat flow (W/m = W per m² of wall) and the inner surface with Δ to A and marks the best one; from there “Export as report”.",
+    },
+    gpu: false,
+  },
+  {
+    id: "kuehlkoerper-varianten",
+    category: "cases",
+    ...fromProject(kuehlkoerperProject),
+    title: { de: "Kühlkörper-Varianten", en: "Heat sink variants" },
+    text: {
+      de: "Ein 20-W/m-Chip unter einer Aluminium-Grundplatte in ruhender Luft (nur Wärmeleitung, Robin-Rand): vier dicke, acht dünne (gleiche Aluminiummenge) und acht längere Rippen. In Variante B oder C zeigt „Änderungen“ die Abweichungen von A samt Umriss von A; nach „Alle rechnen“ zeigt „Vergleich“ die Chiptemperatur und das Differenzfeld zu A.",
+      en: "A 20 W/m chip below an aluminium base plate in still air (conduction only, Robin boundary): four thick, eight thin (same amount of aluminium) and eight longer fins. In variant B or C, “Changes” lists the differences from A with the outline of A; after “Compute all”, “Compare” shows the chip temperature and the Difference field relative to A.",
+    },
+    gpu: false,
+  },
+  {
+    id: "optimierer-daemmkern",
+    category: "cases",
+    file: optimierer,
+    title: {
+      de: "Optimierer: Dämmkern für einen Soll-Wärmestrom",
+      en: "Optimiser: insulation core for a target heat flow",
+    },
+    text: {
+      de: "40 cm Ziegelwand mit EPS-Kern, innen 20 °C, außen −5 °C. Datei → Optimieren: Stellgröße „Dämmkern (EPS)“, Breite von 50 bis 300 mm; Zielgröße „Wärmestrom durch die Wand“, Sollwert 6,25 W/m (U = 0,25 W/(m²·K), 1 m Wandhöhe); Starten. Erwartet nach der Schichtformel: ≈ 131 mm.",
+      en: "40 cm brick wall with an EPS core, 20 °C inside, −5 °C outside. File → Optimize: variable “Dämmkern (EPS)”, width from 50 to 300 mm; objective “Wärmestrom durch die Wand” (heat flow through the wall), target value 6.25 W/m (U = 0.25 W/(m²·K), 1 m of wall height); Start. The layered-wall formula predicts ≈ 131 mm.",
+    },
+    gpu: false,
+  },
+  {
+    id: "buendig-stuetze",
+    category: "cases",
+    ...fromProject(buendigProject),
+    title: { de: "Bündig gebaut: Wand mit Stütze", en: "Built flush: wall with a column" },
+    text: {
+      de: "Ziegelwand und Betonstütze aus Rechtecken, Kante an Kante. Mit dem Objektfang rastet ein neues Rechteck an diesen Kanten ein. In Variante B ist die Stütze außen gekürzt und gedämmt: „Änderungen“ zeigt das, „Zurücksetzen“ holt die Stütze von A zurück. „Alle rechnen“ und „Vergleich“ zeigen, wie viel die Dämmung spart.",
+      en: "Brick wall and concrete column built from rectangles, edge to edge. With object snap a new rectangle snaps to these edges. In variant B the column is shortened and insulated on the outside: “Changes” shows it, “Reset” brings back the column of A. “Compute all” and “Compare” show how much the insulation saves.",
     },
     gpu: false,
   },

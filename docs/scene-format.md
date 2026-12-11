@@ -162,6 +162,8 @@ Modell und Grenzen: [`research/Task_16-flaechenstrahlung.md`](research/Task_16-f
 
 Importierte Umrisse (SVG-Import und Konturerkennung, seit Task_44) erzeugen gewöhnliche Pfadformen nach diesen Regeln – es gibt kein eigenes Feld und keinen Verweis auf die Quelldatei.
 
+Auch Splines durch Passpunkte (Werkzeug B, seit Task_57) sind gewöhnliche Pfadformen: Passpunkte sind die Knoten, ihre Tangenten die Griffe. Ob ein Knoten „automatisch“ ist (Griffe folgen beim Bearbeiten den Nachbarpunkten) oder eine vom Nutzer gesetzte Tangente hat, wird **nicht gespeichert**, sondern beim Bearbeiten aus den Griffen erkannt (`classifyContour`, `docs/research/Task_57-passpunkt-spline.md`, Abschnitt 6). Das Format bleibt unverändert.
+
 Gerastert wird eine Pfadform über eine **flächentreue** Zerlegung der Kurven in Strecken (Toleranz min(Δx, Δy)/32, die Fläche jeder Kurve bleibt bis auf Rundung exakt); Strahlung und Treffertest verwenden dieselbe Zerlegung. Herleitung: `docs/research/Task_23-freiform-splines.md`.
 
 **Behälter (`container`, optional, seit Task_31 ohne Versionssprung):** Eine Form mit `container` ist eine Wand (Material der Form) um einen Hohlraum, der teilweise mit einem zweiten Material gefüllt ist.

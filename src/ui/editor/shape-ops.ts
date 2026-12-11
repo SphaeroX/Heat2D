@@ -20,7 +20,8 @@ export type ShapeAction =
   | "subtract"
   | "intersect"
   | "deleteNode"
-  | "toggleSegment";
+  | "toggleSegment"
+  | "toggleNode";
 export type Handle = "tl" | "t" | "tr" | "r" | "br" | "b" | "bl" | "l";
 export const HANDLES: readonly Handle[] = ["tl", "t", "tr", "r", "br", "b", "bl", "l"];
 

@@ -668,7 +668,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
     {/if}
     {#if overlay.spline}
       <path class="ol-halo" d={overlay.spline.d} />
-      <path class="ol-ink ol-draft" d={overlay.spline.d} data-testid="spline-draft" />
+      <path class="ol-ink ol-draft" class:is-closed={overlay.spline.closed} d={overlay.spline.d} data-testid="spline-draft" data-closed={overlay.spline.closed} />
       {#each overlay.spline.nodes as n, i}
         {#each [n.in, n.out] as h}
           {#if h}
@@ -676,7 +676,11 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
             <circle class="ol-handle" cx={h[0]} cy={h[1]} r="3.5" />
           {/if}
         {/each}
-        <rect class="ol-vertex" class:is-first={i === 0 && overlay.spline.canClose} x={n.at[0] - 4} y={n.at[1] - 4} width="8" height="8" />
+        {#if n.corner}
+          <rect class="ol-vertex" class:is-first={i === 0 && overlay.spline.canClose} x={n.at[0] - 4} y={n.at[1] - 4} width="8" height="8" data-fit-point="corner" />
+        {:else}
+          <circle class="ol-vertex ol-fit" class:is-first={i === 0 && overlay.spline.canClose} cx={n.at[0]} cy={n.at[1]} r="4" data-fit-point="smooth" />
+        {/if}
       {/each}
     {/if}
     {#if overlay.stroke}

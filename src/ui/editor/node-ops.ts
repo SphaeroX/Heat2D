@@ -1,7 +1,8 @@
 // Knotenbearbeitung von Pfadformen (Task_23): reine Funktionen auf der Pfadgeometrie in lokalen Koordinaten.
 // Knotentyp wird nicht gespeichert, sondern aus den Griffen abgeleitet (Aufarbeitung Abschnitt 5.4).
 
-import { type Cubic, type PathGeometry, segmentsOf, splitCubic } from "../../core/scene/path";
+import { classifyContour, type FitPoint, fitSpline } from "../../core/scene/fit-spline";
+import { type Cubic, cubicPoint, type PathGeometry, segmentsOf, splitCubic } from "../../core/scene/path";
 import type { PathNode } from "../../core/scene/types";
 
 type P = readonly [number, number];
@@ -148,4 +149,74 @@ export function autoSmooth(g: PathGeometry, ci: number): PathGeometry {
     return node(n[0], n[1], -ox, -oy, ox, oy);
   });
   return replaceContour(g, ci, out);
+}
+
+// ---------- Passpunkt-Splines (Task_57): automatische Knoten, docs/research/Task_57-passpunkt-spline.md ----------
+
+/** Passpunkte einer Kontur aus der Erkennung (automatisch glatt/Ecke oder fest). */
+const specsOf = (g: PathGeometry, ci: number): FitPoint[] =>
+  classifyContour(g.contours[ci] as readonly PathNode[]);
+
+const refit = (g: PathGeometry, ci: number, specs: FitPoint[]): PathGeometry =>
+  replaceContour(g, ci, fitSpline(specs, true));
+
+/** Je Knoten: automatisch (Griffe folgen der Rechnung aus den Nachbarlagen)? */
+export function autoNodes(contour: readonly PathNode[]): boolean[] {
+  return classifyContour(contour).map((q) => q.handles === undefined);
+}
+
+/** Passpunkt verschieben: feste Knoten behalten ihre Griffe, automatische rechnen neu (Kurve bleibt glatt). */
+export function moveFitNode(g: PathGeometry, ci: number, ni: number, p: P): PathGeometry {
+  const s = specsOf(g, ci);
+  const q = s[ni] as FitPoint;
+  s[ni] = { ...q, x: p[0], y: p[1] };
+  return refit(g, ci, s);
+}
+
+/** Griff ziehen (gekoppelt wie `moveHandle`): der Knoten wird fest, automatische Nachbarn rechnen neu. */
+export function moveFitHandle(
+  g: PathGeometry,
+  ci: number,
+  ni: number,
+  which: "in" | "out",
+  p: P,
+  opts: { free?: boolean } = {},
+): PathGeometry {
+  const s = specsOf(g, ci);
+  const moved = (moveHandle(g, ci, ni, which, p, opts).contours[ci] as readonly PathNode[])[ni] as PathNode;
+  s[ni] = { x: moved[0], y: moved[1], handles: handles(moved) };
+  return refit(g, ci, s);
+}
+
+/**
+ * Punkt bei t im Segment `si` einfügen: liegt er zwischen zwei automatischen Knoten auf einer Kurve, wird er
+ * ein automatischer Passpunkt und die Kontur neu gerechnet (glatt); sonst de Casteljau (Form unverändert).
+ */
+export function insertFitNode(g: PathGeometry, ci: number, si: number, t: number): PathGeometry {
+  const c = g.contours[ci] as readonly PathNode[];
+  const seg = segmentsOf(c)[si] as Cubic;
+  const line = seg[2] === seg[0] && seg[3] === seg[1] && seg[4] === seg[6] && seg[5] === seg[7];
+  const s = specsOf(g, ci);
+  const bi = (si + 1) % c.length;
+  if (line || s[si]?.handles || s[bi]?.handles) return insertNode(g, ci, si, t);
+  const q = cubicPoint(seg, t);
+  s.splice(si + 1, 0, { x: q[0], y: q[1] });
+  return refit(g, ci, s);
+}
+
+/** Passpunkt löschen; automatische Knoten rechnen neu. null, wenn die Kontur zu klein würde. */
+export function deleteFitNode(g: PathGeometry, ci: number, ni: number): PathGeometry | null {
+  const s = specsOf(g, ci);
+  if (s.length <= 3) return null;
+  s.splice(ni, 1);
+  return refit(g, ci, s);
+}
+
+/** Knoten glatt ↔ Ecke: wird automatisch (Ecke bzw. glatt), die Nachbarn rechnen neu. */
+export function toggleNodeCorner(g: PathGeometry, ci: number, ni: number): PathGeometry {
+  const s = specsOf(g, ci);
+  const n = (g.contours[ci] as readonly PathNode[])[ni] as PathNode;
+  const kink = nodeType(n) === "corner" || nodeType(n) === "cusp";
+  s[ni] = kink ? { x: n[0], y: n[1] } : { x: n[0], y: n[1], corner: true };
+  return refit(g, ci, s);
 }

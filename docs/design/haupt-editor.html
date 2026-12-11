@@ -942,6 +942,10 @@
 .ed-opt-phase { color: var(--text-secondary); white-space: nowrap; }
 [data-density="touch"] .ed-opt-var { min-height: var(--touch-target); }
 [data-density="touch"] .ed-opt-table td, [data-density="touch"] .ed-opt-table th { padding: var(--space-2) var(--space-3); }
+/* === Passpunkt-Spline (Task_57, per Delegation ergänzt; nur Tokens; glatte Passpunkte als Kreis, Eckpunkte als Quadrat, Vorschau beim Schließen durchgezogen, Werkzeughinweis unten mittig im Feld, achromatisch) === */
+.ed-overlay .ol-fit { stroke-width: 1; }
+.ed-overlay .ol-draft.is-closed { stroke-dasharray: none; }
+.ed-tool-hint { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); max-width: calc(100% - 2 * var(--space-3)); padding: var(--space-1) var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-1); color: var(--text-secondary); font-size: var(--fs-sm); line-height: var(--lh-sm); text-align: center; pointer-events: none; z-index: var(--z-overlay); }
 /* === Seiten-Layout der Präsentation (nicht Teil des Editors) === */
 html, body { margin: 0; }
 body.h2d { font-size: var(--fs-md); line-height: var(--lh-md); }

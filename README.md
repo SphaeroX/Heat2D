@@ -27,7 +27,7 @@ Heat2D ist ein Sandkasten für Wärmeübertragung im Stil von Energy2D – neu g
 | ![Strahlungsschild](docs/screens/hero-strahlungsschild.png)         | ![Validierungsgalerie](docs/screens/task21-validierung.png) |
 | **Wärmestrahlung:** blankes Aluminium als Strahlungsschild          | **Validierung** auf dem eigenen Gerät: Soll, Ist, Ampel     |
 | ![Haus in der Sonne](docs/screens/task17-haus-sonne.png)            | ![Galerie](docs/screens/task21-galerie.png)                 |
-| **Sonne und Thermostat:** Haus mit Tagesgang und geregelter Heizung | **Galerie** mit fünfzehn Beispielen                         |
+| **Sonne und Thermostat:** Haus mit Tagesgang und geregelter Heizung | **Galerie** mit neunzehn Beispielen                         |
 
 ## Funktionen
 
@@ -55,7 +55,7 @@ Modus „Genau“ auf der Entwicklungs-GPU; die Validierungsgalerie (Datei → G
 ## Installieren
 
 - **Browser:** <https://sphaerox.github.io/Heat2D/> in Chrome oder Edge ab Version 113 öffnen; über das Installieren-Symbol der Adressleiste als App einrichten.
-- **Windows:** Installer `Heat2D_1.3.0_x64-setup.exe` bzw. `.msi` von den [Releases](https://github.com/SphaeroX/Heat2D/releases) laden oder selbst bauen (`npm run tauri build`, siehe unten). Die Pakete sind nicht signiert; SmartScreen zeigt beim ersten Start eine Warnung. WebView2 wird bei Bedarf mitinstalliert.
+- **Windows:** Installer `Heat2D_1.4.0_x64-setup.exe` bzw. `.msi` von den [Releases](https://github.com/SphaeroX/Heat2D/releases) laden oder selbst bauen (`npm run tauri build`, siehe unten). Die Pakete sind nicht signiert; SmartScreen zeigt beim ersten Start eine Warnung. WebView2 wird bei Bedarf mitinstalliert.
 - **Ohne WebGPU** startet Heat2D automatisch im CPU-Modus (Hinweis in der App).
 
 ## Entwickeln

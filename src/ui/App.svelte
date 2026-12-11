@@ -69,7 +69,7 @@ import {
 } from "../core/scene/types";
 import type { RgbaImage, TraceResult } from "../core/trace/trace";
 import { toUnit } from "../core/units/units";
-import { GALLERY } from "../gallery/examples";
+import { GALLERY, galleryProject } from "../gallery/examples";
 import { type Lesson, lessonFromUrl, lessonStepIndex } from "../gallery/lessons";
 import { drawAnnotations, drawClock } from "../render/annotation-draw";
 import { colormapGradient, FIELD_COLORMAP_NAMES } from "../render/colormap";
@@ -1916,6 +1916,9 @@ function shapeAction(a: ShapeAction) {
       case "toggleSegment":
         controller.toggleActiveSegment();
         return;
+      case "toggleNode":
+        controller.toggleActiveNode();
+        return;
     }
   } catch (e) {
     if (e instanceof BooleanError) {
@@ -3236,6 +3239,9 @@ function openProps(id: string | null) {
         {#if visual.materialLayer === "full" && shown.shapes.length > 0}
           <MaterialLegend {t} doc={shown} />
         {/if}
+        {#if tool === "spline" && !embedded}
+          <div class="ed-tool-hint" role="status" data-testid="spline-hint">{t("spline.hint")}</div>
+        {/if}
         {#if shown.shapes.length === 0 && ready && !embedded}
           {#if !emptyHintClosed}
           <div class="ed-hint" data-testid="empty-hint">
@@ -3532,7 +3538,8 @@ function openProps(id: string | null) {
       onOpen={(g) => {
         galleryOpen = false;
         lesson = null;
-        loadProject(projectFromScene(parseScene(g.file)));
+        // Task_56: Projektbeispiele öffnen mit allen Varianten (wie Datei → Öffnen)
+        loadProject(galleryProject(g));
       }}
       onLesson={(l) => {
         galleryOpen = false;

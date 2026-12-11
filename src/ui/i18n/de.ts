@@ -61,7 +61,9 @@ export const de = {
   "toolbar.rect.tooltip": "Rechteck (R)",
   "toolbar.ellipse.tooltip": "Ellipse (E)",
   "toolbar.polygon.tooltip": "Polygon (P)",
-  "toolbar.spline.tooltip": "Spline (B): Klick = Ecke, Ziehen = glatter Knoten",
+  "toolbar.spline.tooltip": "Spline (B): Klick = Passpunkt, Umschalt+Klick = Ecke, Ziehen = Tangente",
+  "spline.hint":
+    "Klick: Passpunkt · Umschalt+Klick: Ecke · Ziehen: Tangente · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "toolbar.freehand.tooltip": "Freihand (F)",
   "toolbar.knife.tooltip":
     "Messer (K): Linie über Körper ziehen schneidet sie durch, Umschalt rastet auf 15°",
@@ -364,9 +366,11 @@ export const de = {
   "shape.toPathEllipseHint": "Die Ellipse wird durch vier Bézierbögen angenähert (Abweichung ≤ 0,03 %).",
   "shape.editNodes": "Knoten bearbeiten",
   "shape.editNodesDone": "Knoten fertig",
-  "shape.nodesHint": "Doppelklick auf eine Kante fügt einen Knoten ein; Alt löst gekoppelte Griffe.",
+  "shape.nodesHint":
+    "Doppelklick auf eine Kante fügt einen Knoten ein; ein gewählter Knoten zeigt seinen Tangentengriff, Alt löst die Kopplung.",
   "shape.deleteNode": "Knoten löschen",
   "shape.toggleSegment": "Kante gerade ↔ gekrümmt",
+  "shape.toggleNode": "Knoten glatt ↔ Ecke",
   "shape.autoSmooth": "Automatisch glätten",
   "shape.split": "Trennen",
   "shape.nodeCount": "Knoten",
@@ -382,6 +386,7 @@ export const de = {
   "notice.freehand.tooSmall": "Strich zu kurz – bitte größer zeichnen.",
   "notice.freehand.selfIntersection": "Der Strich überschneidet sich selbst – Form nicht übernommen.",
   "notice.spline.invalid": "Die Kontur überschneidet sich selbst – bitte Knoten anpassen.",
+  "notice.spline.tooFew": "Für einen Körper mindestens drei Punkte setzen.",
   "notice.lock.locked": "Die Form ist gesperrt – im Inspector unter „Sperren“ oder mit Strg+L freigeben.",
   "notice.boolean.empty": "Das Ergebnis ist leer – nichts geändert.",
   "notice.boolean.tooFew": "Dafür mindestens zwei Körper auswählen (Umschalt-Klick).",
@@ -687,6 +692,8 @@ export const de = {
   "gallery.coarse": "grobes Gitter",
   "gallery.coarseHint":
     "Dünne Bauteile (Fensterglas) haben nur wenige Zellen – Temperaturen darin sind grob; die Genauigkeitsampel kann warnen.",
+  "gallery.cases": "{n} Varianten",
+  "gallery.casesHint": "Projekt mit Varianten – öffnet mit Variantenleiste, rechnen und vergleichen",
   "gallery.examples": "Beispiele",
   "gallery.validation": "Validierung",
   "gallery.gpuHint": "Strömung bzw. dieser Fall braucht WebGPU (im CPU-Modus nicht verfügbar)",

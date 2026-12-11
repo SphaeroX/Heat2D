@@ -1,0 +1,348 @@
+{
+  "format": "heat2d-project",
+  "version": 1,
+  "sceneVersion": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "name": "Dämmung vergleichen",
+  "active": "C1",
+  "run": {
+    "kind": "steady",
+    "mode": "interactive"
+  },
+  "compare": {
+    "reference": "C1",
+    "directions": {
+      "sensor.Q1": "min",
+      "sensor.T1": "max"
+    }
+  },
+  "cases": [
+    {
+      "id": "C1",
+      "name": "ohne Dämmung",
+      "note": "Vollziegel 24 cm, ungedämmt",
+      "scene": {
+        "name": "Außenwand",
+        "domain": {
+          "width": 0.24,
+          "height": 1
+        },
+        "grid": {
+          "nx": 48,
+          "ny": 200
+        },
+        "initialTemperature": 283.15,
+        "background": {
+          "material": "clay-brick"
+        },
+        "boundary": {
+          "west": {
+            "type": "robin",
+            "h": 7.7,
+            "Tinf": 293.15
+          },
+          "east": {
+            "type": "robin",
+            "h": 25,
+            "Tinf": 268.15
+          },
+          "south": {
+            "type": "adiabatic"
+          },
+          "north": {
+            "type": "adiabatic"
+          }
+        },
+        "materials": {
+          "clay-brick": {
+            "name": "Vollziegel (gebrannter Ton)",
+            "k": 0.895,
+            "rho": 1920,
+            "cp": 790,
+            "phase": "solid"
+          },
+          "eps": {
+            "name": "EPS (expandiertes Polystyrol)",
+            "k": 0.037,
+            "rho": 19,
+            "cp": 1270,
+            "phase": "solid"
+          }
+        },
+        "shapes": [
+          {
+            "id": "ziegel",
+            "name": "Mauerwerk (Vollziegel)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.24,
+              "height": 1
+            },
+            "transform": {
+              "x": 0.12,
+              "y": 0.5,
+              "rotation": 0
+            },
+            "material": "clay-brick",
+            "role": {
+              "kind": "none"
+            }
+          }
+        ],
+        "sensors": [
+          {
+            "id": "Q1",
+            "name": "Wärmestrom durch die Wand",
+            "kind": "heatFlux",
+            "x": 0.12,
+            "y": 0.5,
+            "length": 1,
+            "angle": 0
+          },
+          {
+            "id": "T1",
+            "name": "Innenoberfläche",
+            "kind": "thermometer",
+            "x": 0.0025,
+            "y": 0.5
+          }
+        ]
+      }
+    },
+    {
+      "id": "C2",
+      "name": "EPS 6 cm",
+      "note": "Vollziegel 24 cm + 6 cm EPS außen",
+      "basedOn": "C1",
+      "scene": {
+        "name": "Außenwand",
+        "domain": {
+          "width": 0.3,
+          "height": 1
+        },
+        "grid": {
+          "nx": 60,
+          "ny": 200
+        },
+        "initialTemperature": 283.15,
+        "background": {
+          "material": "clay-brick"
+        },
+        "boundary": {
+          "west": {
+            "type": "robin",
+            "h": 7.7,
+            "Tinf": 293.15
+          },
+          "east": {
+            "type": "robin",
+            "h": 25,
+            "Tinf": 268.15
+          },
+          "south": {
+            "type": "adiabatic"
+          },
+          "north": {
+            "type": "adiabatic"
+          }
+        },
+        "materials": {
+          "clay-brick": {
+            "name": "Vollziegel (gebrannter Ton)",
+            "k": 0.895,
+            "rho": 1920,
+            "cp": 790,
+            "phase": "solid"
+          },
+          "eps": {
+            "name": "EPS (expandiertes Polystyrol)",
+            "k": 0.037,
+            "rho": 19,
+            "cp": 1270,
+            "phase": "solid"
+          }
+        },
+        "shapes": [
+          {
+            "id": "ziegel",
+            "name": "Mauerwerk (Vollziegel)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.24,
+              "height": 1
+            },
+            "transform": {
+              "x": 0.12,
+              "y": 0.5,
+              "rotation": 0
+            },
+            "material": "clay-brick",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "daemmung",
+            "name": "Dämmung (EPS)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.060000000000000026,
+              "height": 1
+            },
+            "transform": {
+              "x": 0.27,
+              "y": 0.5,
+              "rotation": 0
+            },
+            "material": "eps",
+            "role": {
+              "kind": "none"
+            }
+          }
+        ],
+        "sensors": [
+          {
+            "id": "Q1",
+            "name": "Wärmestrom durch die Wand",
+            "kind": "heatFlux",
+            "x": 0.12,
+            "y": 0.5,
+            "length": 1,
+            "angle": 0
+          },
+          {
+            "id": "T1",
+            "name": "Innenoberfläche",
+            "kind": "thermometer",
+            "x": 0.0025,
+            "y": 0.5
+          }
+        ]
+      }
+    },
+    {
+      "id": "C3",
+      "name": "EPS 16 cm",
+      "note": "Vollziegel 24 cm + 16 cm EPS außen",
+      "basedOn": "C1",
+      "scene": {
+        "name": "Außenwand",
+        "domain": {
+          "width": 0.4,
+          "height": 1
+        },
+        "grid": {
+          "nx": 80,
+          "ny": 200
+        },
+        "initialTemperature": 283.15,
+        "background": {
+          "material": "clay-brick"
+        },
+        "boundary": {
+          "west": {
+            "type": "robin",
+            "h": 7.7,
+            "Tinf": 293.15
+          },
+          "east": {
+            "type": "robin",
+            "h": 25,
+            "Tinf": 268.15
+          },
+          "south": {
+            "type": "adiabatic"
+          },
+          "north": {
+            "type": "adiabatic"
+          }
+        },
+        "materials": {
+          "clay-brick": {
+            "name": "Vollziegel (gebrannter Ton)",
+            "k": 0.895,
+            "rho": 1920,
+            "cp": 790,
+            "phase": "solid"
+          },
+          "eps": {
+            "name": "EPS (expandiertes Polystyrol)",
+            "k": 0.037,
+            "rho": 19,
+            "cp": 1270,
+            "phase": "solid"
+          }
+        },
+        "shapes": [
+          {
+            "id": "ziegel",
+            "name": "Mauerwerk (Vollziegel)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.24,
+              "height": 1
+            },
+            "transform": {
+              "x": 0.12,
+              "y": 0.5,
+              "rotation": 0
+            },
+            "material": "clay-brick",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "daemmung",
+            "name": "Dämmung (EPS)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.16000000000000003,
+              "height": 1
+            },
+            "transform": {
+              "x": 0.32,
+              "y": 0.5,
+              "rotation": 0
+            },
+            "material": "eps",
+            "role": {
+              "kind": "none"
+            }
+          }
+        ],
+        "sensors": [
+          {
+            "id": "Q1",
+            "name": "Wärmestrom durch die Wand",
+            "kind": "heatFlux",
+            "x": 0.12,
+            "y": 0.5,
+            "length": 1,
+            "angle": 0
+          },
+          {
+            "id": "T1",
+            "name": "Innenoberfläche",
+            "kind": "thermometer",
+            "x": 0.0025,
+            "y": 0.5
+          }
+        ]
+      }
+    }
+  ]
+}

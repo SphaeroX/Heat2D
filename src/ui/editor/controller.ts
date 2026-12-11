@@ -7,6 +7,7 @@ import { BooleanError, knifeShapes } from "../../core/scene/boolean";
 import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
 import { pathFromWorldContours } from "../../core/scene/create";
 import { strokeToPath } from "../../core/scene/fit";
+import { type FitPoint, fitSpline } from "../../core/scene/fit-spline";
 import { isSimplePolygon, localToWorld, type Point } from "../../core/scene/geometry";
 import { lockViolation, shapeLock } from "../../core/scene/lock";
 import { edgeSegment, fanDirection, pickOutlet } from "../../core/scene/outlet";
@@ -24,7 +25,15 @@ import type {
   Shape,
   ShapeLock,
 } from "../../core/scene/types";
-import { deleteNode, insertNode, moveHandle, moveNode, toggleSegment } from "./node-ops";
+import {
+  autoNodes,
+  deleteFitNode,
+  insertFitNode,
+  moveFitHandle,
+  moveFitNode,
+  toggleNodeCorner,
+  toggleSegment,
+} from "./node-ops";
 import {
   type PointSnap,
   placeSnapped,
@@ -148,6 +157,8 @@ export interface OverlayNode {
   at: [number, number];
   in: [number, number] | null;
   out: [number, number] | null;
+  /** Spline-Entwurf (Task_57): Eckpunkt (Quadrat) statt glatter Passpunkt (Kreis) */
+  corner?: boolean;
 }
 
 /** Overlay-Zustand für die Darstellung (Bildschirm-Pixel bzw. m für Maße). */
@@ -156,8 +167,12 @@ export interface EditorOverlay {
   dims: { w: number; h: number; at: [number, number] } | null;
   /** offenes Polygon: gesetzte Punkte und Gummiband zum Zeiger (Bildschirm) */
   polygon: { points: [number, number][]; rubber: [number, number] | null; canClose: boolean } | null;
-  /** offener Spline: SVG-Pfad (Bildschirm) inkl. Gummiband, Knoten mit Griffen */
-  spline: { d: string; nodes: OverlayNode[]; canClose: boolean } | null;
+  /**
+   * offener Spline (Task_57: Passpunkte): SVG-Pfad (Bildschirm) der ganzen Kurve, wie sie mit dem nächsten Klick
+   * würde; `closed`, wenn der Zeiger auf dem Startpunkt liegt (Klick schließt). Knoten = gesetzte Passpunkte,
+   * Griffe nur bei vorgegebener Tangente.
+   */
+  spline: { d: string; nodes: OverlayNode[]; canClose: boolean; closed: boolean } | null;
   /** laufender Freihandstrich (Bildschirm) */
   stroke: [number, number][] | null;
   /** Messer (Task_48): Schnittlinie während des Ziehens (Bildschirm) */
@@ -205,7 +220,7 @@ type Gesture =
   | { kind: "pivot"; id: string }
   | { kind: "pan"; last: [number, number] }
   | { kind: "pinch" }
-  | { kind: "splineNode"; at: Point; start: [number, number]; out: Point | null }
+  | { kind: "splineNode"; at: Point; start: [number, number]; out: Point | null; corner: boolean }
   | { kind: "freehand"; pts: [number, number][]; type: PointerInput["type"] }
   | {
       kind: "knife";
@@ -276,9 +291,10 @@ export class EditorController {
   private selectedAtFirstDown: string | null = null;
   private pinchStart: { d: number; mid: [number, number]; view: View } | null = null;
   private readonly listeners = new Set<() => void>();
-  /** offener Spline: Knoten in Welt (Griffe relativ) */
-  private spl: PathNode[] = [];
+  /** offener Spline: Passpunkte in Welt (Task_57) */
+  private spl: FitPoint[] = [];
   private splPointer: Point | null = null;
+  private splType: PointerInput["type"] = "mouse";
   /** Knotenmodus: Form-ID, aktiver Knoten bzw. aktive Kante (Kontur, Index) */
   private nodeId: string | null = null;
   private activeNode: [number, number] | null = null;
@@ -311,6 +327,8 @@ export class EditorController {
   } | null = null;
   /** Versatz-Chip beim Verschieben */
   private offsetChip: EditorOverlay["offset"] = null;
+  /** automatische Knoten je Geometrie (Task_57) */
+  private readonly autoCache = new WeakMap<Geometry, boolean[][]>();
 
   constructor(private readonly host: EditorHost) {}
 
@@ -832,7 +850,8 @@ export class EditorController {
         return;
       case "spline": {
         const at = this.snapAt(p).point;
-        this.gesture = { kind: "splineNode", at, start, out: null };
+        this.splType = p.type;
+        this.gesture = { kind: "splineNode", at, start, out: null, corner: !!p.shift };
         return;
       }
       case "freehand":
@@ -948,6 +967,7 @@ export class EditorController {
       return;
     }
     if (this._tool === "spline" && !g) {
+      this.splType = p.type;
       this.splPointer = this.snapAt(p).point;
       this.changed();
       return;
@@ -1348,7 +1368,7 @@ export class EditorController {
       const seg = this.segmentAt(p);
       if (seg) {
         const s = this.nodeShape() as Shape;
-        const g = insertNode(toPath(s.geometry), seg.ci, seg.si, seg.t);
+        const g = insertFitNode(toPath(s.geometry), seg.ci, seg.si, seg.t);
         this.commitNodeGeometry(s, g);
         this.activeNode = [seg.ci, seg.si + 1];
         this.activeSeg = null;
@@ -1755,31 +1775,46 @@ export class EditorController {
     this.changed();
   }
 
-  // ---------- Spline (Zeichenstift-Konvention: Klick = Ecke, Ziehen = glatter Knoten) ----------
+  // ---------- Spline durch Passpunkte (Task_57): Klick = Passpunkt, Umschalt = Ecke, Ziehen = Tangente ----------
 
   private splineUp(g: Extract<Gesture, { kind: "splineNode" }>, p: PointerInput): void {
     const v = this.host.view();
-    const first = this.spl[0];
-    if (
-      !g.out &&
-      first &&
-      this.spl.length >= 2 &&
-      dist(worldToScreen(v, [first[0], first[1]]), [p.x, p.y]) <= CLOSE_PX[p.type]
-    ) {
-      if (this.finishSpline()) return;
+    if (!g.out && this.nearSplineStart([p.x, p.y], p.type)) {
+      if (this.spl.length >= 3) {
+        if (this.finishSpline()) return;
+      } else if (this.spl.length > 0) {
+        this.host.notify?.("spline.tooFew");
+        this.changed();
+        return;
+      }
     }
     const lastN = this.spl[this.spl.length - 1];
-    if (!g.out && lastN && dist(worldToScreen(v, [lastN[0], lastN[1]]), worldToScreen(v, g.at)) < 1) return;
-    const o = g.out;
-    this.spl = [...this.spl, o ? [g.at[0], g.at[1], -o[0], -o[1], o[0], o[1]] : [g.at[0], g.at[1]]];
+    if (!g.out && lastN && dist(worldToScreen(v, [lastN.x, lastN.y]), worldToScreen(v, g.at)) < 1) return;
+    this.spl = [...this.spl, this.splinePoint(g)];
     this.splPointer = null;
     this.changed();
   }
 
+  private splinePoint(g: Extract<Gesture, { kind: "splineNode" }>): FitPoint {
+    const q: FitPoint = { x: g.at[0], y: g.at[1] };
+    if (g.corner) q.corner = true;
+    if (g.out) q.tangent = [g.out[0], g.out[1]];
+    return q;
+  }
+
+  /** Liegt der Bildschirmpunkt auf dem Startpunkt des offenen Splines? */
+  private nearSplineStart(at: [number, number], type: PointerInput["type"]): boolean {
+    const first = this.spl[0];
+    return !!first && dist(worldToScreen(this.host.view(), [first.x, first.y]), at) <= CLOSE_PX[type];
+  }
+
   private finishSpline(): boolean {
-    const nodes = this.spl;
-    if (nodes.length < 2) return false;
-    const pl = pathFromWorldContours([nodes]);
+    const pts = this.spl;
+    if (pts.length < 3) {
+      this.host.notify?.("spline.tooFew");
+      return false;
+    }
+    const pl = pathFromWorldContours([fitSpline(pts, true)]);
     if (validatePath(pl.geometry as PathGeometry) !== null) {
       this.host.notify?.("spline.invalid");
       return false;
@@ -1810,26 +1845,43 @@ export class EditorController {
     if (this.spl.length === 0) return null;
     const v = this.host.view();
     const g = this.gesture;
-    const nodes = this.spl.slice();
-    if (g?.kind === "splineNode") {
-      const o = g.out;
-      nodes.push(o ? [g.at[0], g.at[1], -o[0], -o[1], o[0], o[1]] : [g.at[0], g.at[1]]);
-    } else if (this.splPointer) nodes.push([this.splPointer[0], this.splPointer[1]]);
+    const pts = this.spl.slice();
+    let closed = false;
+    if (g?.kind === "splineNode") pts.push(this.splinePoint(g));
+    else if (this.splPointer) {
+      const ps = worldToScreen(v, this.splPointer);
+      closed = this.spl.length >= 3 && this.nearSplineStart(ps, this.splType);
+      if (!closed) pts.push({ x: this.splPointer[0], y: this.splPointer[1] });
+    }
+    const nodes = fitSpline(pts, closed);
     const toS = (x: number, y: number) => worldToScreen(v, [x, y]);
-    const ov = nodes.map((n) => overlayNode(n, toS));
     let d = "";
-    nodes.forEach((n, i) => {
+    const m = nodes.length;
+    for (let i = 0; i < (closed ? m + 1 : m); i++) {
+      const n = nodes[i % m] as PathNode;
       const [x, y] = toS(n[0], n[1]);
       if (i === 0) {
         d = `M${x} ${y}`;
-        return;
+        continue;
       }
       const a = nodes[i - 1] as PathNode;
       const c1 = toS(a[0] + (a[4] ?? 0), a[1] + (a[5] ?? 0));
       const c2 = toS(n[0] + (n[2] ?? 0), n[1] + (n[3] ?? 0));
       d += ` C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x} ${y}`;
+    }
+    if (closed) d += " Z";
+    const shown = g?.kind === "splineNode" ? pts.length : this.spl.length;
+    const ov = pts.slice(0, shown).map((q): OverlayNode => {
+      const at = toS(q.x, q.y);
+      const t = q.tangent;
+      return {
+        at,
+        in: t ? toS(q.x - t[0], q.y - t[1]) : null,
+        out: t ? toS(q.x + t[0], q.y + t[1]) : null,
+        corner: q.corner === true,
+      };
     });
-    return { d, nodes: ov.slice(0, this.spl.length), canClose: this.spl.length >= 2 };
+    return { d, nodes: ov, canClose: this.spl.length >= 3, closed };
   }
 
   // ---------- Freihand ----------
@@ -1956,7 +2008,8 @@ export class EditorController {
       c.forEach((n, ni) => {
         if (this.activeNode?.[0] === ci && this.activeNode[1] === ni) active = points.length;
         if (this.activeSeg?.[0] === ci && this.activeSeg[1] === ni) activeSegment = points.length;
-        points.push(overlayNode(n, toS));
+        const ov = overlayNode(n, toS);
+        points.push(this.handlesShown(s0.geometry, ci, ni) ? ov : { ...ov, in: null, out: null });
       });
     });
     return { points, active, activeSegment };
@@ -1975,6 +2028,7 @@ export class EditorController {
       pg.contours.forEach((c, ci) => {
         c.forEach((n, ni) => {
           const ov = overlayNode(n, toS);
+          if (part !== "node" && !this.handlesShown(s.geometry, ci, ni)) return;
           const q = part === "node" ? ov.at : ov[part];
           if (!q) return;
           const d = dist(q, [p.x, p.y]);
@@ -2047,10 +2101,11 @@ export class EditorController {
     const local = worldToLocal(g.orig.transform, w);
     const pg = toPath(g.orig.geometry);
     const { ci, ni, part } = g.target;
+    // Passpunkt-Splines (Task_57): automatische Knoten rechnen neu, feste behalten ihre Griffe
     const next =
       part === "node"
-        ? moveNode(pg, ci, ni, local)
-        : moveHandle(pg, ci, ni, part, local, { free: p.alt === true });
+        ? moveFitNode(pg, ci, ni, local)
+        : moveFitHandle(pg, ci, ni, part, local, { free: p.alt === true });
     if (validatePath(next) !== null) return; // letzter gültiger Stand bleibt
     const geo = fromPath(next, g.orig.geometry);
     g.valid = geo;
@@ -2077,7 +2132,7 @@ export class EditorController {
     const s = this.nodeShape();
     const a = this.activeNode;
     if (!s || !a) return false;
-    const g = deleteNode(toPath(s.geometry), a[0], a[1]);
+    const g = deleteFitNode(toPath(s.geometry), a[0], a[1]);
     if (!g || !this.commitNodeGeometry(s, g)) return false;
     this.activeNode = null;
     this.changed();
@@ -2092,6 +2147,31 @@ export class EditorController {
     const ok = this.commitNodeGeometry(s, toggleSegment(toPath(s.geometry), a[0], a[1]));
     this.changed();
     return ok;
+  }
+
+  /** Aktiven Knoten glatt ↔ Ecke umschalten (Task_57). */
+  toggleActiveNode(): boolean {
+    const s = this.nodeShape();
+    const a = this.activeNode;
+    if (!s || !a) return false;
+    const ok = this.commitNodeGeometry(s, toggleNodeCorner(toPath(s.geometry), a[0], a[1]));
+    this.changed();
+    return ok;
+  }
+
+  /**
+   * Griffe, die im Knotenmodus sichtbar und greifbar sind (Task_57): beim aktiven Knoten und bei festen
+   * Knoten (Griffe vom Nutzer bzw. nicht aus der Passpunkt-Rechnung); automatische Knoten zeigen ihren
+   * Tangentengriff erst, wenn sie gewählt sind. Zwischengespeichert je Geometrie.
+   */
+  private handlesShown(g: Geometry, ci: number, ni: number): boolean {
+    if (this.activeNode?.[0] === ci && this.activeNode[1] === ni) return true;
+    let auto = this.autoCache.get(g);
+    if (!auto) {
+      auto = toPath(g).contours.map((c) => autoNodes(c));
+      this.autoCache.set(g, auto);
+    }
+    return !auto[ci]?.[ni];
   }
 
   /** Aktiver Knoten bzw. aktive Kante im Knotenmodus (für den Inspector). */

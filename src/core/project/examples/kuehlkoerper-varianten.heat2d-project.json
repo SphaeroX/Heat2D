@@ -1,0 +1,741 @@
+{
+  "format": "heat2d-project",
+  "version": 1,
+  "sceneVersion": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "name": "Kühlkörper-Varianten",
+  "active": "C1",
+  "run": {
+    "kind": "steady",
+    "mode": "accurate"
+  },
+  "compare": {
+    "reference": "C1",
+    "directions": {
+      "body.chip.max": "min",
+      "sensor.T1": "min"
+    }
+  },
+  "cases": [
+    {
+      "id": "C1",
+      "name": "4 dicke Rippen",
+      "note": "4 Rippen × 5 mm, 25 mm hoch",
+      "scene": {
+        "name": "Kühlkörper",
+        "domain": {
+          "width": 0.08,
+          "height": 0.05
+        },
+        "grid": {
+          "nx": 320,
+          "ny": 200
+        },
+        "initialTemperature": 298.15,
+        "background": {
+          "material": "air-dry"
+        },
+        "boundary": {
+          "west": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "east": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "south": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "north": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          }
+        },
+        "materials": {
+          "air-dry": {
+            "name": "Luft (trocken)",
+            "k": 0.02587,
+            "rho": 1.204,
+            "cp": 1006,
+            "phase": "fluid",
+            "mu": 0.00001813,
+            "beta": 0.00341122
+          },
+          "aluminium": {
+            "name": "Aluminium (rein)",
+            "k": 237,
+            "rho": 2700,
+            "cp": 897,
+            "phase": "solid"
+          },
+          "silicon": {
+            "name": "Silizium (einkristallin)",
+            "k": 130,
+            "rho": 2329,
+            "cp": 700,
+            "phase": "solid"
+          }
+        },
+        "shapes": [
+          {
+            "id": "chip",
+            "name": "Chip (Silizium)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.009999999999999995,
+              "height": 0.0025
+            },
+            "transform": {
+              "x": 0.04,
+              "y": 0.0052499999999999995,
+              "rotation": 0
+            },
+            "material": "silicon",
+            "role": {
+              "kind": "heater",
+              "power": 20
+            }
+          },
+          {
+            "id": "grundplatte",
+            "name": "Grundplatte (Aluminium)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.05,
+              "height": 0.004000000000000002
+            },
+            "transform": {
+              "x": 0.04,
+              "y": 0.0085,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe1",
+            "name": "Rippe 1",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0049999999999999975,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.021249999999999998,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe2",
+            "name": "Rippe 2",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0050000000000000044,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.03375,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe3",
+            "name": "Rippe 3",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0050000000000000044,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.04625,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe4",
+            "name": "Rippe 4",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0050000000000000044,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.058750000000000004,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          }
+        ],
+        "sensors": [
+          {
+            "id": "T1",
+            "name": "Chip",
+            "kind": "thermometer",
+            "x": 0.04,
+            "y": 0.0052499999999999995
+          }
+        ]
+      }
+    },
+    {
+      "id": "C2",
+      "name": "8 dünne Rippen",
+      "note": "8 Rippen × 2,5 mm, 25 mm hoch – gleiche Aluminiummenge wie A",
+      "basedOn": "C1",
+      "scene": {
+        "name": "Kühlkörper",
+        "domain": {
+          "width": 0.08,
+          "height": 0.05
+        },
+        "grid": {
+          "nx": 320,
+          "ny": 200
+        },
+        "initialTemperature": 298.15,
+        "background": {
+          "material": "air-dry"
+        },
+        "boundary": {
+          "west": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "east": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "south": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "north": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          }
+        },
+        "materials": {
+          "air-dry": {
+            "name": "Luft (trocken)",
+            "k": 0.02587,
+            "rho": 1.204,
+            "cp": 1006,
+            "phase": "fluid",
+            "mu": 0.00001813,
+            "beta": 0.00341122
+          },
+          "aluminium": {
+            "name": "Aluminium (rein)",
+            "k": 237,
+            "rho": 2700,
+            "cp": 897,
+            "phase": "solid"
+          },
+          "silicon": {
+            "name": "Silizium (einkristallin)",
+            "k": 130,
+            "rho": 2329,
+            "cp": 700,
+            "phase": "solid"
+          }
+        },
+        "shapes": [
+          {
+            "id": "chip",
+            "name": "Chip (Silizium)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.009999999999999995,
+              "height": 0.0025
+            },
+            "transform": {
+              "x": 0.04,
+              "y": 0.0052499999999999995,
+              "rotation": 0
+            },
+            "material": "silicon",
+            "role": {
+              "kind": "heater",
+              "power": 20
+            }
+          },
+          {
+            "id": "grundplatte",
+            "name": "Grundplatte (Aluminium)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.05,
+              "height": 0.004000000000000002
+            },
+            "transform": {
+              "x": 0.04,
+              "y": 0.0085,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe1",
+            "name": "Rippe 1",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.018125,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe2",
+            "name": "Rippe 2",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.024375,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe3",
+            "name": "Rippe 3",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.030625,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe4",
+            "name": "Rippe 4",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.036875000000000005,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe5",
+            "name": "Rippe 5",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.043125,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe6",
+            "name": "Rippe 6",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.049375,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe7",
+            "name": "Rippe 7",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.055625,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe8",
+            "name": "Rippe 8",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.024999999999999994
+            },
+            "transform": {
+              "x": 0.061875,
+              "y": 0.023,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          }
+        ],
+        "sensors": [
+          {
+            "id": "T1",
+            "name": "Chip",
+            "kind": "thermometer",
+            "x": 0.04,
+            "y": 0.0052499999999999995
+          }
+        ]
+      }
+    },
+    {
+      "id": "C3",
+      "name": "8 dünne, lange Rippen",
+      "note": "8 Rippen × 2,5 mm, 30 mm hoch",
+      "basedOn": "C1",
+      "scene": {
+        "name": "Kühlkörper",
+        "domain": {
+          "width": 0.08,
+          "height": 0.05
+        },
+        "grid": {
+          "nx": 320,
+          "ny": 200
+        },
+        "initialTemperature": 298.15,
+        "background": {
+          "material": "air-dry"
+        },
+        "boundary": {
+          "west": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "east": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "south": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          },
+          "north": {
+            "type": "robin",
+            "h": 10,
+            "Tinf": 298.15
+          }
+        },
+        "materials": {
+          "air-dry": {
+            "name": "Luft (trocken)",
+            "k": 0.02587,
+            "rho": 1.204,
+            "cp": 1006,
+            "phase": "fluid",
+            "mu": 0.00001813,
+            "beta": 0.00341122
+          },
+          "aluminium": {
+            "name": "Aluminium (rein)",
+            "k": 237,
+            "rho": 2700,
+            "cp": 897,
+            "phase": "solid"
+          },
+          "silicon": {
+            "name": "Silizium (einkristallin)",
+            "k": 130,
+            "rho": 2329,
+            "cp": 700,
+            "phase": "solid"
+          }
+        },
+        "shapes": [
+          {
+            "id": "chip",
+            "name": "Chip (Silizium)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.009999999999999995,
+              "height": 0.0025
+            },
+            "transform": {
+              "x": 0.04,
+              "y": 0.0052499999999999995,
+              "rotation": 0
+            },
+            "material": "silicon",
+            "role": {
+              "kind": "heater",
+              "power": 20
+            }
+          },
+          {
+            "id": "grundplatte",
+            "name": "Grundplatte (Aluminium)",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.05,
+              "height": 0.004000000000000002
+            },
+            "transform": {
+              "x": 0.04,
+              "y": 0.0085,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe1",
+            "name": "Rippe 1",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.018125,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe2",
+            "name": "Rippe 2",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.024375,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe3",
+            "name": "Rippe 3",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.030625,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe4",
+            "name": "Rippe 4",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.036875000000000005,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe5",
+            "name": "Rippe 5",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.043125,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe6",
+            "name": "Rippe 6",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.049375,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe7",
+            "name": "Rippe 7",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.055625,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          },
+          {
+            "id": "rippe8",
+            "name": "Rippe 8",
+            "geometry": {
+              "kind": "rect",
+              "width": 0.0025000000000000022,
+              "height": 0.03
+            },
+            "transform": {
+              "x": 0.061875,
+              "y": 0.025500000000000002,
+              "rotation": 0
+            },
+            "material": "aluminium",
+            "role": {
+              "kind": "none"
+            }
+          }
+        ],
+        "sensors": [
+          {
+            "id": "T1",
+            "name": "Chip",
+            "kind": "thermometer",
+            "x": 0.04,
+            "y": 0.0052499999999999995
+          }
+        ]
+      }
+    }
+  ]
+}

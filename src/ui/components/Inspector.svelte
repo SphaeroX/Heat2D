@@ -1243,6 +1243,7 @@ function domain(axis: "width" | "height", v: number) {
             <p class="help">{t("shape.nodesHint")}</p>
             <div class="ed-shape-actions">
               <button class="btn btn--sm" type="button" disabled={!nodeSelection.node} data-testid="delete-node" onclick={() => onShapeAction("deleteNode")}>{t("shape.deleteNode")}</button>
+              <button class="btn btn--sm" type="button" disabled={!nodeSelection.node} data-testid="toggle-node" onclick={() => onShapeAction("toggleNode")}>{t("shape.toggleNode")}</button>
               <button class="btn btn--sm" type="button" disabled={!nodeSelection.segment} data-testid="toggle-segment" onclick={() => onShapeAction("toggleSegment")}>{t("shape.toggleSegment")}</button>
             </div>
           {/if}

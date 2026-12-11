@@ -1,0 +1,98 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s",
+    "expansion": "1/K"
+  },
+  "scene": {
+    "name": "Optimierer: Dämmkern für einen Soll-Wärmestrom",
+    "domain": {
+      "width": 0.4,
+      "height": 1
+    },
+    "grid": {
+      "nx": 80,
+      "ny": 200
+    },
+    "initialTemperature": 283.15,
+    "background": {
+      "material": "clay-brick"
+    },
+    "boundary": {
+      "west": {
+        "type": "robin",
+        "h": 7.7,
+        "Tinf": 293.15
+      },
+      "east": {
+        "type": "robin",
+        "h": 25,
+        "Tinf": 268.15
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "adiabatic"
+      }
+    },
+    "materials": {
+      "clay-brick": {
+        "name": "Vollziegel (gebrannter Ton)",
+        "k": 0.895,
+        "rho": 1920,
+        "cp": 790,
+        "phase": "solid"
+      },
+      "eps": {
+        "name": "EPS (expandiertes Polystyrol)",
+        "k": 0.037,
+        "rho": 19,
+        "cp": 1270,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "kern",
+        "name": "Dämmkern (EPS)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.09999999999999998,
+          "height": 1
+        },
+        "transform": {
+          "x": 0.2,
+          "y": 0.5,
+          "rotation": 0
+        },
+        "material": "eps",
+        "role": {
+          "kind": "none"
+        }
+      }
+    ],
+    "sensors": [
+      {
+        "id": "Q1",
+        "name": "Wärmestrom durch die Wand",
+        "kind": "heatFlux",
+        "x": 0.05,
+        "y": 0.5,
+        "length": 1,
+        "angle": 0
+      }
+    ]
+  }
+}

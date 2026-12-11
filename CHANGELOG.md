@@ -4,6 +4,16 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.4.0] – 2026-12-11
+
+### Neu
+
+- **Galerie-Beispiele für Varianten, Vergleich, Optimierer und Objektfang:** neue Kategorie „Varianten und Optimierung“ mit vier eigenen Beispielen – „Dämmung vergleichen (3 Varianten)“ (Ziegelwand ohne, mit 6 cm und 16 cm EPS; Wärmestrom stimmt auf 0,1 % mit der Schichtwand-Formel), „Kühlkörper-Varianten“ (4 dicke, 8 dünne, 8 längere Rippen; Änderungsliste und Differenzfeld), „Optimierer: Dämmkern für einen Soll-Wärmestrom“ (Stellgröße, Grenzen und Zielgröße im Erklärtext, Soll ≈ 131 mm) und „Bündig gebaut: Wand mit Stütze“ (Körper Kante an Kante, Variante mit gedämmter Stütze, Zurücksetzen). Projektbeispiele tragen das Badge „3 Varianten“ und öffnen wie Datei → Öffnen mit der Variantenleiste; gespeicherte Ergebnisse enthalten sie nicht – „Alle rechnen“ ist der erste Klick.
+
+### Geändert
+
+- **Spline-Werkzeug (B) wie der Passpunkt-Spline in Fusion 360:** Jeder Klick setzt einen Passpunkt, die Kurve läuft glatt durch alle Punkte, und die Vorschau zeigt die ganze Kurve bis zum Mauszeiger (auf dem Startpunkt geschlossen). Umschalt+Klick setzt einen Eckpunkt (zwei nacheinander ergeben eine gerade Kante), Ziehen beim Setzen gibt die Tangente vor; Klick auf den Startpunkt, Enter oder Doppelklick schließt glatt (ab drei Punkten), Rücktaste nimmt den letzten Punkt zurück, Esc bricht ab; ein Hinweis im Feld nennt die Bedienung. **Bisher** setzte ein Klick eine Ecke und nur Ziehen einen glatten Knoten – wer nur klickte, bekam ein eckiges Polygon. In der Knotenbearbeitung zeigt ein gewählter Passpunkt seinen Tangentengriff; Verschieben, Einfügen und Löschen halten die Kurve glatt, selbst gezogene Tangenten bleiben erhalten; neu „Knoten glatt ↔ Ecke“ im Inspector. Kurven reproduzieren Kreise (vier Punkte: Radiusfehler 0,03 %) und Geraden exakt. Das Dateiformat ist unverändert.
+
 ## [1.3.0] – 2026-12-11
 
 ### Neu

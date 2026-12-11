@@ -2,7 +2,13 @@
 // Galerie (Task_21): Beispielszenen nach Kategorien mit Erklärung (Öffnen lädt die Szene) und
 // Validierungsgalerie (Benchmarks mit Soll, Ist, Abweichung, Ampel; Läufe auf dem GPU-Gerät der App).
 // Gestaltung: Dialog, Tabs, Listen, Badges aus dem Design-System, nur Tokens.
-import { CATEGORY_TITLE, GALLERY, type GalleryCategory, type GalleryExample } from "../../gallery/examples";
+import {
+  CATEGORY_TITLE,
+  GALLERY,
+  type GalleryCategory,
+  type GalleryExample,
+  galleryCaseCount,
+} from "../../gallery/examples";
 import { LESSONS, type Lesson } from "../../gallery/lessons";
 import type { AccuracyMode } from "../../sim/modes";
 import { judge, tolFor, VALIDATION_CASES, type ValidationCase } from "../../validation/cases";
@@ -146,6 +152,7 @@ function onKey(e: KeyboardEvent) {
                 <article class="card" data-testid="gallery-card">
                   <div class="card-head">
                     <span class="card-title">{g.title[locale]}</span>
+                    {#if g.project !== undefined}<span class="badge badge--outline" title={t("gallery.casesHint")} data-testid="gallery-cases" data-example={g.id}>{t("gallery.cases", { n: galleryCaseCount(g) })}</span>{/if}
                     {#if g.gpu}<span class="badge badge--outline" title={t("gallery.flowHint")}>WebGPU</span>{/if}
                     {#if g.coarse}<span class="badge badge--outline" title={t("gallery.coarseHint")}>{t("gallery.coarse")}</span>{/if}
                   </div>
