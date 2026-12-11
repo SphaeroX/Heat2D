@@ -1,24 +1,50 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
 import { HeatApi } from "../api/api";
+import { type CaseRunState, cancelCaseRun, onCaseRun } from "../api/case-results";
 import type { ApiHost, ApiStats } from "../api/host";
 import { type LinkStatus, McpLink } from "../api/mcp-link";
 import { MCP_DEFAULT_PORT } from "../api/mcp-protocol";
+import {
+  cancelOptimize,
+  type OptimizeInput,
+  type OptimizeState,
+  onOptimize,
+  optimizeState,
+  SCRATCH_ORIGIN,
+} from "../api/optimize-run";
 import { renderReport, reportInputFromHost } from "../api/report";
+import { compareReportInputFromHost } from "../api/report-compare";
 import { ScriptHost } from "../api/script/host";
 import { workerConnector } from "../api/script/worker-connector";
-import { type Mesh, MeshError, readMesh } from "../core/mesh/read";
+import { type Axis, type Mesh, MeshError, readMesh } from "../core/mesh/read";
+import { sliceSeries } from "../core/mesh/series";
+import {
+  addSliceCases,
+  isMeshSliceOrigin,
+  type MeshSliceOrigin,
+  resliceCommand,
+  revertSliceCases,
+  sliceCaseName,
+  sliceGroupOptions,
+} from "../core/project/mesh-slices";
+import { decodeModel, encodeModel, findModel, meshChecksum } from "../core/project/models";
+import { projectFromScene } from "../core/project/project";
+import { resultStatus, runSettingsOf } from "../core/project/results";
+import { revertShapes } from "../core/project/revert";
+import { ProjectSession } from "../core/project/session";
+import type { Project } from "../core/project/types";
 import { sceneAnnotations, shareableScene } from "../core/scene/annotations";
 import { BooleanError, booleanShapes, splitShape } from "../core/scene/boolean";
 import { applyCommand, type Command } from "../core/scene/commands";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
-import { SceneHistory } from "../core/scene/history";
 import {
   type ImportOptions,
   type ImportPlan,
   type ImportSource,
   imageMatrix,
   importCommand,
+  planImport,
 } from "../core/scene/import/outlines";
 import { readSvg, SvgError } from "../core/scene/import/svg";
 import { isLocked, shapeLock, toggleLock } from "../core/scene/lock";
@@ -80,6 +106,9 @@ import { sensorCsv } from "../sim/sensors/csv";
 import { SensorLog } from "../sim/sensors/log";
 import { partsById } from "../sim/sensors/parts";
 import type { SteadyResult } from "../sim/solver";
+import CaseBar from "./components/CaseBar.svelte";
+import ChangesPanel from "./components/ChangesPanel.svelte";
+import CompareDialog from "./components/CompareDialog.svelte";
 import FieldView from "./components/FieldView.svelte";
 import GalleryDialog from "./components/GalleryDialog.svelte";
 import Icon from "./components/Icon.svelte";
@@ -91,7 +120,8 @@ import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import McpDialog from "./components/McpDialog.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
-import MeshSliceDialog from "./components/MeshSliceDialog.svelte";
+import MeshSliceDialog, { type MeshSeries } from "./components/MeshSliceDialog.svelte";
+import OptimizeDialog from "./components/OptimizeDialog.svelte";
 import OutlineImportDialog from "./components/OutlineImportDialog.svelte";
 import ReportDialog from "./components/ReportDialog.svelte";
 import ScriptConsole from "./components/ScriptConsole.svelte";
@@ -118,6 +148,7 @@ import {
   readImageFile,
   traceTemplate,
 } from "./editor/annotations";
+import { type ChangeRow, changeRows } from "./editor/change-list";
 import {
   EditorController,
   type EditorHost,
@@ -125,9 +156,16 @@ import {
   SENSOR_TOOLS,
   type Tool,
 } from "./editor/controller";
+import {
+  EDITOR_SETTINGS_STORAGE_KEY,
+  type EditorSettings,
+  parseEditorSettings,
+  serializeEditorSettings,
+} from "./editor/editor-settings";
 import { type EditorLayout, layoutFor } from "./editor/layout";
 import type { MaterialTarget } from "./editor/materials";
 import { autoSmooth } from "./editor/node-ops";
+import { type OriginMode, originOverlay } from "./editor/origin-overlay";
 import { hitShape, nextShapeId, type ShapeAction, type ShapeKind } from "./editor/shape-ops";
 import { shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
@@ -155,7 +193,7 @@ import { type PwaHandle, registerPwa } from "./pwa";
 import { reportFigure } from "./report-figures";
 import { saveReportFile } from "./report-save";
 import type { Runtime, ViewData } from "./runtime";
-import { openSceneFile, saveSceneFile, sceneFileName } from "./scene-file";
+import { openProjectFile, saveProjectFile, saveSceneFile, sceneFileName } from "./scene-file";
 import { type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
   nextThemePreference,
@@ -314,10 +352,37 @@ const STEP_OPTIONS = [1, 10, 100, 1000, 2000, 5000] as const;
 /** Abstand des eingepassten Felds zum Rand des Viewports, px (--space-6). */
 const FIT_MARGIN = 24;
 
-// Dokumentmodell: Beispielszene aus JSON, Änderungen nur über Kommandos (Undo/Redo)
-const history = new SceneHistory(parseScene(exampleScene));
+// Dokumentmodell: Beispielszene aus JSON, Änderungen nur über Kommandos (Undo/Redo). Projekt mit Varianten
+// (Task_50): `history` ist die Sitzung, die sich für die aktive Variante wie eine SceneHistory verhält; jede
+// Variante hat ihre eigene Undo-Historie.
+const history = new ProjectSession(projectFromScene(parseScene(exampleScene)));
 let doc = $state.raw<SceneDocument>(history.doc);
-let savedDoc = $state.raw<SceneDocument>(history.doc);
+let project = $state.raw<Project>(history.project);
+/** Stand der Varianten beim letzten Speichern/Laden (Ungespeichert-Hinweis; reine Auswahl zählt nicht) */
+let savedCases = $state.raw<Project["cases"]>(history.project.cases);
+history.onProject((p) => {
+  project = p;
+});
+/** Variantenleiste erst ab zwei Varianten (Task_50), nie in der Einbettung */
+/** Task_55: Hilfsvariante eines laufenden Optimierers erscheint nicht in der Leiste */
+const visibleCases = $derived(project.cases.filter((c) => c.origin?.kind !== SCRATCH_ORIGIN));
+const hasCases = $derived(visibleCases.length > 1 && !embedded);
+// Ergebnisse je Variante und Vergleich (Task_52)
+const runSettings = $derived(runSettingsOf(project));
+const caseStatus = $derived(
+  Object.fromEntries(project.cases.map((c) => [c.id, resultStatus(c, runSettings)])),
+);
+const hasResults = $derived(project.cases.some((c) => c.result));
+let compareOpen = $state(false);
+let optimizeOpen = $state(false);
+let optimize = $state.raw<OptimizeState | null>(null);
+let caseRun = $state.raw<CaseRunState | null>(null);
+const caseRunText = $derived.by(() => {
+  const s = caseRun;
+  if (!s?.running) return null;
+  const name = project.cases.find((c) => c.id === s.current)?.name ?? "";
+  return t("res.progress", { name, i: s.done.length + 1, n: s.ids.length });
+});
 /** Zwischenstand während einer Geste (ohne Historie); die Simulation rechnet live damit */
 let preview = $state.raw<SceneDocument | null>(null);
 const shown = $derived(preview ?? doc);
@@ -334,10 +399,11 @@ let selectedSensorId = $state<string | null>(null);
 /** ausgewähltes Feldobjekt (Task_34; schließt Form- und Sensorauswahl aus) */
 let selectedAnnotationId = $state<string | null>(null);
 let tab = $state<"object" | "scene">("scene");
-history.subscribe((d) => {
+history.subscribe((d, switched) => {
   doc = d;
   canUndo = history.canUndo;
   canRedo = history.canRedo;
+  if (switched) onCaseSwitched(d);
   if (selectedId && !d.shapes.some((s) => s.id === selectedId)) selectedId = null;
   if (selection.some((id) => !d.shapes.some((s) => s.id === id)))
     selection = selection.filter((id) => d.shapes.some((s) => s.id === id));
@@ -794,6 +860,7 @@ const host: EditorHost = {
     tab = selectedId || selectedSensorId || selectedAnnotationId ? "object" : "scene";
   },
   notify: (key) => showShapeNotice(key),
+  ghosts: () => originCommitted.ghosts,
   selectedSensor: () => selectedSensorId,
   selectSensor: (id) => {
     selectedSensorId = id;
@@ -854,6 +921,8 @@ const apiHost: ApiHost = {
     loadDoc(d);
     return history.doc;
   },
+  session: () => history,
+  loadProject: (p) => loadProject(p),
   setRunning: (on) => {
     running = on;
     runtime?.setRunning(on);
@@ -935,11 +1004,33 @@ const apiHost: ApiHost = {
   },
   reportPdf: (m) => reportPdf(m),
   download: (name, mime, bytes) => downloadBlob(name, new Blob([bytes as BlobPart], { type: mime })),
+  // Task_52: Ergebnisse je Variante – Feld lesen, auf übernommene Szene und zurückgelesene Sensoren warten
+  readField: async () => (await runtime?.readField()) ?? null,
+  settle: async () => {
+    const t0 = performance.now();
+    const done = () => {
+      const rt = runtime;
+      if (!rt || !ready) return false;
+      const s = untrack(() => stats);
+      return rt.settled && !rt.steadyRunning && (!s.sensors || s.sensors.time === s.simTime);
+    };
+    while (!done() && performance.now() - t0 < 10000) await new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+  },
   image: async (maxSize) => {
     const f = await runtime?.readField();
     const v = untrack(() => visual);
     return f ? fieldPng(f, { colormap: v.colormap, range: v.range }, maxSize) : null;
   },
+  // Task_54: Änderungsliste des Vergleichsberichts = Zeilen von „Änderungen“ (Task_51) in der Berichtssprache
+  describeChanges: (diff, base, target, language) =>
+    changeRows(diff, {
+      t: createTranslator(language),
+      locale: language,
+      units: untrack(() => units),
+      base,
+      target,
+    }).map((r) => ({ name: r.name, status: r.status, details: r.details })),
 };
 const api = new HeatApi(apiHost);
 untrack(() => onApi?.(api));
@@ -997,6 +1088,8 @@ onMount(() => {
 let galleryOpen = $state(false);
 /** Bericht (Task_29): Einstellung und Logo im Browser, nicht in der Szene */
 let reportOpen = $state(false);
+/** Task_54: Bericht im Modus „Vergleich“ öffnen (aus der Vergleichsansicht) mit dieser Zielgröße */
+let reportCompare = $state<{ target: { key: string; direction: "min" | "max" } | null } | null>(null);
 const REPORT_LOGO_KEY = "heat2d.report.logo";
 let reportSettings = $state(parseReportSettings(read(REPORT_SETTINGS_KEY)));
 let reportLogo = $state<{ png: Uint8Array; width: number; height: number } | null>(null);
@@ -1232,7 +1325,7 @@ function openLessonStep(l: Lesson, step: number) {
   const g = s ? GALLERY.find((x) => x.id === s.example) : undefined;
   if (!s || !g) return;
   lesson = { lesson: l, step: i };
-  loadDoc(parseScene(g.file));
+  loadProject(projectFromScene(parseScene(g.file)));
   if (s.view) updateView(s.view);
 }
 onMount(() => {
@@ -1246,7 +1339,7 @@ onMount(() => {
   const hash = globalThis.location?.hash ?? "";
   if (!/(^#|&)s=/.test(hash)) return;
   decodeShareFragment(hash).then(
-    (d) => loadDoc(d),
+    (d) => loadProject(projectFromScene(d)),
     (e: Error) => {
       fileError = { title: t("share.openError"), text: e.message };
     },
@@ -1255,6 +1348,78 @@ onMount(() => {
 const controller = new EditorController(host);
 // Einbettung: Feld nur verschieben/zoomen, nicht bearbeiten
 if (embedded) controller.setTool("hand");
+/** Editoreinstellungen (Task_49: Objektfang) – Browser-Einstellung, nicht Teil der Szene */
+let editorSettings = $state<EditorSettings>(parseEditorSettings(read(EDITOR_SETTINGS_STORAGE_KEY)));
+controller.objectSnap = untrack(() => editorSettings.objectSnap);
+function updateEditor(p: Partial<EditorSettings>) {
+  editorSettings = { ...editorSettings, ...p };
+  controller.objectSnap = editorSettings.objectSnap;
+  write(EDITOR_SETTINGS_STORAGE_KEY, serializeEditorSettings(editorSettings));
+}
+
+// Ursprungsvariante (Task_51): Überlagerung, Änderungsliste, Zurücksetzen. Nur Darstellung – die Szene geht
+// unverändert an die Laufzeit und nicht in Exporte.
+/** gewählte Vergleichsvariante (null = Ursprung der aktiven Variante); gilt nur in dieser Sitzung */
+let compareTo = $state<string | null>(null);
+let changesOpen = $state(false);
+const originState = $derived({
+  on: editorSettings.origin && hasCases,
+  mode: editorSettings.originMode,
+  compareTo,
+});
+/** für den Objektfang: Stand des festgeschriebenen Dokuments (stabil während einer Geste) */
+const originCommitted = $derived(originOverlay(project, doc, originState));
+/** für Feld und Liste: mit der Vorschau einer laufenden Geste */
+const origin = $derived(preview ? originOverlay(project, preview, originState) : originCommitted);
+const changeList = $derived<ChangeRow[]>(
+  origin.diff && origin.base
+    ? changeRows(origin.diff, { t, locale, units, base: origin.base.scene, target: shown })
+    : [],
+);
+const compareOptions = $derived([
+  {
+    value: "",
+    label: (() => {
+      const from = project.cases.find((c) => c.id === project.active)?.basedOn;
+      const name = project.cases.find((c) => c.id === from)?.name;
+      return name ? t("case.compareOrigin", { name }) : t("case.compareNone");
+    })(),
+  },
+  ...project.cases.filter((c) => c.id !== project.active).map((c) => ({ value: c.id, label: c.name })),
+]);
+function setOrigin(on: boolean) {
+  updateEditor({ origin: on });
+}
+function setOriginMode(m: OriginMode) {
+  updateEditor({ originMode: m, origin: true });
+}
+/**
+ * Körper auf die Vergleichsvariante zurücksetzen bzw. aus ihr wiederherstellen (ein Undo-Schritt, über die API).
+ * Gesperrte Körper bleiben (Hinweis), `all`: auch Material, Rolle und übrige Eigenschaften.
+ */
+function revertToOrigin(ids: readonly string[], all: boolean) {
+  const base = originCommitted.base;
+  if (!base) {
+    showShapeNotice("origin.noBase");
+    return;
+  }
+  const scope = all ? "all" : "geometry";
+  const plan = revertShapes(base.scene, history.doc, ids, { scope });
+  if (plan.locked.length > 0) showShapeNotice("lock.locked");
+  const todo = ids.filter((id) => !plan.locked.includes(id));
+  if (plan.reverted.length + plan.restored.length === 0) {
+    if (plan.locked.length === 0) showShapeNotice("origin.none");
+    return;
+  }
+  const r = api.callSync("case.revert", { ids: todo, scope, from: base.id });
+  if (!r.ok) fileError = { title: t("case.changes"), text: r.error.message };
+}
+function pickChange(r: ChangeRow) {
+  if (r.group === "shape" && history.doc.shapes.some((x) => x.id === r.id)) host.select(r.id);
+  else if (r.group === "sensor" && (history.doc.sensors ?? []).some((x) => x.id === r.id))
+    host.selectSensor?.(r.id);
+  else if (r.group === "shape" && r.status === "removed" && !editorSettings.origin) setOrigin(true);
+}
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
 let sensorKind = $state<SensorKind>("thermometer");
 controller.subscribe(() => {
@@ -1307,10 +1472,12 @@ onMount(() => {
   const useCpu = (reason: "unsupported" | "no-adapter" | "error" | "forced", message = "") => {
     cpu = { reason, message };
     cpuToastOpen = true;
-    const fitted = fitForBackend(history.doc);
-    if (fitted !== history.doc) {
-      history.reset(fitted);
-      savedDoc = fitted;
+    // alle Varianten herunterrechnen (Task_50), sonst käme eine zu große Szene beim Wechsel in den CPU-Rechenkern
+    const p = history.project;
+    const cases = p.cases.map((c) => ({ ...c, scene: fitForBackend(c.scene) }));
+    if (cases.some((c, i) => c.scene !== p.cases[i]?.scene)) {
+      history.loadProject({ ...p, cases });
+      savedCases = history.project.cases;
     }
   };
   if (untrack(() => backend) === "cpu") {
@@ -1487,46 +1654,104 @@ function toggleLocale() {
   locale = locale === "de" ? "en" : "de";
   write(LOCALE_STORAGE_KEY, locale);
 }
-function loadDoc(loaded: SceneDocument) {
-  const d = fitForBackend(loaded);
+/** Editorzustand vor einem Szenenwechsel (Laden, Wechsel der Variante) zurücksetzen */
+function clearEditorState() {
   controller.cancel();
   libraryTarget = null;
   preview = null;
   selectedId = null;
+  selection = [];
   selectedSensorId = null;
   selectedAnnotationId = null;
   tab = "scene";
   custom = null;
-  history.reset(d);
-  savedDoc = d;
   convDismissed = false;
+}
+/** Szene in die aktive Variante laden (API scene.load): deren Historie leer, Feld und Zeit bei t = 0 */
+function loadDoc(loaded: SceneDocument) {
+  const d = fitForBackend(loaded);
+  clearEditorState();
+  history.reset(d);
+  if (history.project.cases.length === 1) savedCases = history.project.cases;
   // neue Szene: Temperaturfeld und Zeit beginnen bei t = 0
   runtime?.loadScene(d);
   api.onTimeReset(0);
 }
+/**
+ * Ganzes Projekt laden (Datei öffnen, Neu, Galerie, Link): alle Varianten und Historien ersetzt, die aktive
+ * Variante beginnt bei t = 0 (über den Wechsel). Im CPU-Modus wird jede Variante heruntergerechnet.
+ */
+function loadProject(p: Project): Project {
+  const fitted: Project = { ...p, cases: p.cases.map((c) => ({ ...c, scene: fitForBackend(c.scene) })) };
+  history.loadProject(fitted);
+  savedCases = history.project.cases;
+  api.onTimeReset(0);
+  return history.project;
+}
+/** Wechsel der aktiven Variante (Task_50): Editor leeren, Szene in die Laufzeit übernehmen (t = 0) */
+function onCaseSwitched(d: SceneDocument) {
+  clearEditorState();
+  runtime?.loadScene(d);
+}
 async function openFile() {
   try {
-    const loaded = await openSceneFile();
+    const loaded = await openProjectFile();
     if (!loaded) return;
-    loadDoc(loaded);
+    loadProject(loaded);
     fileError = null;
   } catch (e) {
     fileError = { title: t("file.openError"), text: (e as Error).message };
   }
 }
+/** Speichern: mit mehr als einer Variante oder mit Ergebnissen (Task_52) als Projektdatei, sonst wie bisher als Szene */
 async function saveFile() {
-  const d = doc;
+  const p = project;
   try {
-    const r = await saveSceneFile(d);
-    if (r !== "cancelled") savedDoc = d;
+    // eingebettete 3D-Modelle (Task_53) gibt es nur in der Projektdatei
+    const asProject = p.cases.length > 1 || hasResults || (p.models?.length ?? 0) > 0;
+    const r = asProject ? await saveProjectFile(p) : await saveSceneFile(history.doc);
+    if (r !== "cancelled") savedCases = p.cases;
     fileError = null;
   } catch (e) {
     fileError = { title: t("file.saveError"), text: (e as Error).message };
   }
 }
+/** „Variante als Szene exportieren“ (Task_50) */
+async function exportCase(id: string) {
+  const c = project.cases.find((x) => x.id === id);
+  if (!c) return;
+  try {
+    await saveSceneFile(c.scene);
+    fileError = null;
+  } catch (e) {
+    fileError = { title: t("file.saveError"), text: (e as Error).message };
+  }
+}
+function caseCall(name: string, params: Record<string, unknown>) {
+  const r = api.callSync(name, params);
+  if (!r.ok) fileError = { title: t("case.bar"), text: r.error.message };
+}
+/** Varianten rechnen (Task_52): Fehler eines Laufs als Hinweis */
+async function runCasesUi(params: Record<string, unknown>) {
+  const r = await api.call("case.run", params);
+  if (!r.ok) fileError = { title: t("res.title"), text: r.error.message };
+}
+onMount(() => onCaseRun(apiHost, (s) => (caseRun = s)));
+onMount(() => {
+  optimize = optimizeState(apiHost);
+  return onOptimize(apiHost, (s) => (optimize = s));
+});
+async function runOptimizeUi(input: OptimizeInput) {
+  const r = await api.call("optimize.run", { ...input });
+  if (!r.ok) fileError = { title: t("opt.title"), text: r.error.message };
+}
+async function adoptOptimizeUi(opts: { evaluations?: number[] }) {
+  const r = await api.call("optimize.adopt", { ...opts });
+  if (!r.ok) fileError = { title: t("opt.title"), text: r.error.message };
+}
 function newScene() {
   const ex = parseScene(exampleScene);
-  loadDoc({ ...ex, name: t("file.new"), shapes: [] });
+  loadProject(projectFromScene({ ...ex, name: t("file.new"), shapes: [] }));
 }
 function togglePlay() {
   api.callSync(running ? "sim.pause" : "sim.play");
@@ -1743,18 +1968,8 @@ function nudge(dx: number, dy: number) {
     execute({ type: "updateSensor", id: sn.id, changes: { x: sn.x + dx * st, y: sn.y + dy * st } });
     return;
   }
-  const s = history.doc.shapes.find((x) => x.id === selectedId);
-  if (!s) return;
-  if (shapeLock(s).position) {
-    showShapeNotice("lock.locked");
-    return;
-  }
-  const st = snapStep(view.scale);
-  execute({
-    type: "transformShape",
-    id: s.id,
-    transform: { x: s.transform.x + dx * st, y: s.transform.y + dy * st },
-  });
+  // Formen: ganze Auswahl, gesperrte bleiben (Task_49), eine Undo-Stufe je Tastendruck
+  controller.nudgeSelection(dx, dy);
 }
 function zoomBy(f: number) {
   custom = zoomAt(view, f, [viewport.w / 2, viewport.h / 2], fit);
@@ -1900,6 +2115,11 @@ const fileEntries = $derived<MenuEntry[]>([
     testid: "file-report",
   },
   {
+    label: t("opt.open"),
+    action: () => (optimizeOpen = true),
+    testid: "file-optimize",
+  },
+  {
     label: t("mcp.open"),
     action: () => (mcpOpen = true),
     testid: "file-mcp",
@@ -1908,7 +2128,22 @@ const fileEntries = $derived<MenuEntry[]>([
   { label: t("trace.menu"), action: () => traceInput?.click(), testid: "file-trace-image" },
   { label: t("mesh.menu"), action: () => meshInput?.click(), testid: "file-mesh" },
   { label: t("file.open"), kbd: `${t("kbd.ctrl")}+O`, action: openFile, testid: "file-open" },
-  { label: t("file.save"), kbd: `${t("kbd.ctrl")}+S`, action: saveFile, testid: "file-save" },
+  {
+    label: project.cases.length > 1 ? t("file.saveProject") : t("file.save"),
+    kbd: `${t("kbd.ctrl")}+S`,
+    action: saveFile,
+    testid: "file-save",
+  },
+  { label: t("file.caseAdd"), action: () => caseCall("case.add", {}), testid: "file-case-add" },
+  ...(project.cases.length > 1
+    ? [
+        {
+          label: t("file.caseExport"),
+          action: () => void exportCase(project.active),
+          testid: "file-case-export",
+        },
+      ]
+    : []),
 ]);
 const editEntries = $derived<(MenuEntry | "sep")[]>([
   {
@@ -1977,6 +2212,23 @@ const editEntries = $derived<(MenuEntry | "sep")[]>([
     action: toggleLockSelection,
     testid: "edit-lock",
   },
+  ...(hasCases
+    ? [
+        "sep" as const,
+        {
+          label: t("edit.revertOrigin"),
+          disabled: !selectedId || !originCommitted.base,
+          action: () => revertToOrigin(selection.length > 0 ? selection : [selectedId as string], false),
+          testid: "edit-revert-origin",
+        },
+        {
+          label: t("edit.revertOriginAll"),
+          disabled: !selectedId || !originCommitted.base,
+          action: () => revertToOrigin(selection.length > 0 ? selection : [selectedId as string], true),
+          testid: "edit-revert-origin-all",
+        },
+      ]
+    : []),
   "sep",
   { label: t("edit.transformAll"), action: () => (xformOpen = true), testid: "edit-transform-all" },
   { label: t("console.open"), action: () => (consoleOpen = true), testid: "edit-console" },
@@ -2085,10 +2337,20 @@ function addAnnotationObject(a: Annotation) {
 }
 // Umrisse als Körper importieren (Task_44): SVG-Datei, Ziehen-Ablegen mit Rückfrage, SVG-Bild umwandeln
 let svgInput = $state<HTMLInputElement | null>(null);
+/** Modell hinter einem Schnitt (Task_53): Netz, Dateiname, Prüfsumme */
+interface MeshRef {
+  mesh: Mesh;
+  name: string;
+  checksum: string;
+}
 let outlineImport = $state.raw<{
   source: ImportSource;
   name: string;
   initial: Partial<ImportOptions>;
+  /** Task_53: Schnittserie (je Schnitt eine Variante) */
+  series?: { model: MeshRef; data: MeshSeries };
+  /** Task_53: einzelner Modellschnitt – Ziel „neue Variante“ wählbar */
+  single?: { model: MeshRef; axis: Axis; position: number; unit: number; unitLabel: string; embed: boolean };
 } | null>(null);
 let svgDrop = $state.raw<File | null>(null);
 function openSvgText(
@@ -2123,7 +2385,41 @@ function convertImage(a: Annotation & { kind: "image" }) {
     src.viewport ? { placement: { mode: "matrix", m: imageMatrix(src.viewport, a) } } : {},
   );
 }
-function applyImport(plan: ImportPlan) {
+function applyImport(
+  plan: ImportPlan,
+  options: Partial<ImportOptions> = {},
+  target: "active" | "case" = "active",
+) {
+  const imp = outlineImport;
+  if (imp?.series) {
+    applySliceSeries(imp.series.model, imp.series.data, plan, options);
+    return;
+  }
+  if (imp?.single && target === "case") {
+    const s = imp.single;
+    applySliceSeries(
+      s.model,
+      {
+        items: [
+          {
+            index: 0,
+            plane: { axis: s.axis, position: s.position },
+            slice: { loops: [], open: 0 },
+            source: imp.source,
+          },
+        ],
+        names: [sliceCaseName(s.axis, s.position, s.unitLabel, locale)],
+        unit: s.unit,
+        unitLabel: s.unitLabel,
+        embed: s.embed,
+        empty: 0,
+      },
+      plan,
+      options,
+      false,
+    );
+    return;
+  }
   const { command, ids } = importCommand(history.doc, plan);
   outlineImport = null;
   // Umrisse erkennen (Task_45): Bild auf Wunsch im selben Undo-Schritt ausblenden (Deckkraft 0, nicht löschen)
@@ -2181,23 +2477,156 @@ async function onTraceFile(e: Event) {
 let meshInput = $state<HTMLInputElement | null>(null);
 /** Leerzustand-Hinweis per X geschlossen: bleibt für die Sitzung zu (auch bei weiteren neuen Szenen). */
 let emptyHintClosed = $state(false);
-let meshSlice = $state.raw<{ mesh: Mesh; name: string } | null>(null);
-async function onMeshFile(e: Event) {
+let meshSlice = $state.raw<(MeshRef & { reslice?: MeshSliceOrigin }) | null>(null);
+/** Modelle dieser Sitzung je Prüfsumme (Task_53, „Schnitt neu legen“ ohne erneutes Laden) */
+const meshModels = new Map<string, MeshRef>();
+/** wartet auf die Modelldatei für „Schnitt neu legen“ (nicht eingebettet, nicht in der Sitzung) */
+let meshReload = $state.raw<MeshSliceOrigin | null>(null);
+async function readMeshFile(e: Event): Promise<MeshRef | null> {
   const input = e.currentTarget as HTMLInputElement;
   const f = input.files?.[0];
   input.value = "";
-  if (!f) return;
+  if (!f) return null;
   try {
-    meshSlice = { mesh: readMesh(new Uint8Array(await f.arrayBuffer()), f.name), name: f.name };
+    const mesh = readMesh(new Uint8Array(await f.arrayBuffer()), f.name);
+    return { mesh, name: f.name, checksum: meshChecksum(mesh) };
   } catch (err) {
     if (!(err instanceof MeshError)) throw err;
     fileError = { title: t("mesh.error"), text: err.message };
+    return null;
   }
 }
-function onMeshNext(source: ImportSource) {
-  const name = meshSlice?.name ?? "";
+async function onMeshFile(e: Event) {
+  const m = await readMeshFile(e);
+  if (!m) return;
+  if (meshReload) {
+    const o = meshReload;
+    meshReload = null;
+    if (m.checksum !== o.model.checksum) {
+      fileError = {
+        title: t("mesh.resliceTitle"),
+        text: t("mesh.mismatch", { file: m.name, model: o.model.name }),
+      };
+      return;
+    }
+    meshModels.set(m.checksum, m);
+    meshSlice = { ...m, reslice: o };
+    return;
+  }
+  meshModels.set(m.checksum, m);
+  meshSlice = m;
+}
+function onMeshNext(
+  source: ImportSource,
+  series: MeshSeries | null,
+  single?: { axis: Axis; position: number; unit: number; unitLabel: string; embed: boolean },
+) {
+  const m = meshSlice;
   meshSlice = null;
-  outlineImport = { source, name, initial: {} };
+  if (!m) return;
+  const model = { mesh: m.mesh, name: m.name, checksum: m.checksum };
+  outlineImport = {
+    source,
+    name: m.name,
+    initial: {},
+    ...(series ? { series: { model, data: series } } : {}),
+    ...(!series && single ? { single: { model, ...single } } : {}),
+  };
+}
+/** Hinweis nach einer Schnittserie mit „Rückgängig“ (ganze Serie, Task_53) */
+let slicesToast = $state.raw<{ n: number; before: Project; ids: string[] } | null>(null);
+/**
+ * Schnitte als Varianten anlegen (Task_53): der Plan des Dialogs gilt für den ersten Schnitt, die übrigen werden
+ * mit denselben Einstellungen geplant (gemeinsamer Bezugsrahmen → gleiche Abbildung je Achse).
+ */
+function applySliceSeries(
+  model: MeshRef,
+  data: MeshSeries,
+  first: ImportPlan,
+  options: Partial<ImportOptions>,
+  reuseEmpty = true,
+) {
+  outlineImport = null;
+  const base = history.doc;
+  try {
+    const items = data.items.map((it, k) => ({
+      name: data.names[k] ?? "",
+      plane: it.plane,
+      plan: k === 0 ? first : planImport(base, it.source, options),
+    }));
+    let embed: ReturnType<typeof encodeModel> | undefined;
+    if (data.embed) embed = encodeModel(model.mesh, model.name);
+    const before = history.project;
+    const r = addSliceCases(before, {
+      model: { name: model.name, checksum: model.checksum },
+      unit: data.unit,
+      items,
+      reuseEmpty,
+      ...(embed ? { embed } : {}),
+    });
+    history.replaceProject(r.project);
+    if (!reuseEmpty && r.ids[0]) history.select(r.ids[0]);
+    slicesToast = { n: r.ids.length, before, ids: r.ids };
+    setTool("select");
+  } catch (e) {
+    fileError = { title: t("mesh.title"), text: (e as Error).message };
+  }
+}
+function undoSliceSeries() {
+  const s = slicesToast;
+  slicesToast = null;
+  if (s) history.replaceProject(revertSliceCases(history.project, s.before, s.ids));
+}
+/** „Schnitt neu legen“ (Task_53): Modell aus der Sitzung, der Projektdatei oder erneut laden */
+function startReslice() {
+  const c = project.cases.find((x) => x.id === project.active);
+  const o = c?.origin;
+  if (!o || !isMeshSliceOrigin(o)) return;
+  let m = meshModels.get(o.model.checksum);
+  if (!m) {
+    const emb = findModel(project, o.model.checksum);
+    if (emb) {
+      try {
+        m = { mesh: decodeModel(emb), name: emb.name, checksum: emb.checksum };
+        meshModels.set(m.checksum, m);
+      } catch (e) {
+        fileError = { title: t("mesh.resliceTitle"), text: (e as Error).message };
+        return;
+      }
+    }
+  }
+  if (m) {
+    meshSlice = { ...m, reslice: o };
+    return;
+  }
+  meshReload = o;
+  fileError = { title: t("mesh.reloadTitle"), text: o.model.name };
+  meshInput?.click();
+}
+function applyReslice(position: number) {
+  const m = meshSlice;
+  meshSlice = null;
+  const o = m?.reslice;
+  if (!m || !o) return;
+  const doc = history.doc;
+  const r = sliceSeries(m.mesh, [{ axis: o.axis, position }], { unit: o.unit });
+  const item = r.items[0];
+  if (!item) return;
+  const named: ImportSource = {
+    ...item.source,
+    outlines: item.source.outlines.map((x) => ({ ...x, name: m.name })),
+  };
+  try {
+    const plan = planImport(doc, named, {
+      placement: { mode: "matrix", m: o.matrix },
+      groups: { model: sliceGroupOptions(doc, o) },
+    });
+    const { command, origin } = resliceCommand(doc, o, plan, position);
+    history.executeWithOrigin(command, origin);
+    fileError = null;
+  } catch (e) {
+    fileError = { title: t("mesh.resliceTitle"), text: (e as Error).message };
+  }
 }
 function isSvgFile(f: File | undefined): f is File {
   return !!f && (f.type === "image/svg+xml" || f.name.toLowerCase().endsWith(".svg"));
@@ -2453,7 +2882,7 @@ function openProps(id: string | null) {
     onReset={() => api.callSync("sim.reset")}
     onStep={() => api.callSync("sim.step")}
     docName={doc.name}
-    docModified={doc !== savedDoc}
+    docModified={project.cases !== savedCases}
     {canUndo}
     {canRedo}
     onUndo={() => api.callSync("edit.undo")}
@@ -2491,7 +2920,7 @@ function openProps(id: string | null) {
   {:else}
     <ToolBar {t} {tool} onTool={setTool} {sensorKind} onInsert={insertObject} />
   {/if}
-  <section class="ed-canvas">
+  <section class="ed-canvas" class:has-cases={hasCases}>
     {#if !tablet && !embedded}
       <div class="ed-viewbar ed-viewbar--dense" class:ed-viewbar--flow={!!shown.flow}>
         {@render fieldSwitch()}
@@ -2529,7 +2958,7 @@ function openProps(id: string | null) {
             >
               <h4>{t("view.options")}</h4>
               <div class="field">{@render materialsSwitch("switch-materials-options")}</div>
-              <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} />
+              <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} objectSnap={editorSettings.objectSnap} onObjectSnap={(v) => updateEditor({ objectSnap: v })} origin={hasCases ? editorSettings.origin : undefined} onOrigin={setOrigin} />
             </div>
           {/if}
         </span>
@@ -2548,8 +2977,53 @@ function openProps(id: string | null) {
         </span>
       </div>
     {/if}
+    {#if hasCases}
+      <CaseBar
+        {t}
+        cases={visibleCases}
+        active={project.active}
+        onSelect={(id) => caseCall("case.select", { id })}
+        onDuplicate={() => caseCall("case.add", { from: project.active })}
+        onAddEmpty={() => caseCall("case.add", { empty: true })}
+        onRename={(id, name) => caseCall("case.rename", { id, name })}
+        onNote={(id, note) => caseCall("case.setNote", { id, note })}
+        onDelete={(id) => caseCall("case.delete", { id })}
+        onMove={(id, index) => caseCall("case.move", { id, index })}
+        onExport={(id) => void exportCase(id)}
+        changes={origin.base ? origin.count : null}
+        {changesOpen}
+        onChanges={() => (changesOpen = !changesOpen)}
+        originOn={editorSettings.origin}
+        onOrigin={setOrigin}
+        status={caseStatus}
+        onRun={() => void runCasesUi({})}
+        onCompare={() => (compareOpen = true)}
+        onOptimize={() => (optimizeOpen = true)}
+        onReslice={startReslice}
+        runText={caseRunText}
+        onCancelRun={() => cancelCaseRun(apiHost)}
+      />
+    {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="ed-stage" ondragover={onStageDragOver} ondrop={onStageDrop}>
+      {#if hasCases && changesOpen}
+        <ChangesPanel
+          {t}
+          baseName={origin.base?.name ?? null}
+          rows={changeList}
+          compareTo={compareTo ?? ""}
+          {compareOptions}
+          originOn={editorSettings.origin}
+          mode={editorSettings.originMode}
+          {selectedId}
+          onClose={() => (changesOpen = false)}
+          onCompare={(id) => (compareTo = id === "" ? null : id)}
+          onOrigin={setOrigin}
+          onMode={setOriginMode}
+          onPick={pickChange}
+          onRevert={revertToOrigin}
+        />
+      {/if}
       {#if fileError}
         <div class="toast toast--error file-toast" role="alert" data-testid="file-error">
           <span><Icon name="error" /></span>
@@ -2575,7 +3049,7 @@ function openProps(id: string | null) {
       {#if consoleOpen}
         <ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
       {/if}
-      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast || shapeNotice || (convOff && !convDismissed) || (discardToast && !embedded))}
+      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast || shapeNotice || slicesToast || (convOff && !convDismissed) || (discardToast && !embedded))}
         <div class="ed-toasts">
           {#if convOff && !convDismissed}
             <div class="toast toast--warn" role="status" data-testid="convection-toast">
@@ -2590,6 +3064,18 @@ function openProps(id: string | null) {
                 </span>
               </div>
               <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (convDismissed = true)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
+          {#if slicesToast}
+            <div class="toast" role="status" data-testid="slices-toast">
+              <span><Icon name="check" /></span>
+              <div class="t-body">
+                <span class="t-text">{t("case.slicesCreated", { n: slicesToast.n })}</span>
+              </div>
+              <button class="btn btn--ghost btn--sm" type="button" data-testid="slices-undo" onclick={undoSliceSeries}>{t("case.slicesUndo")}</button>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (slicesToast = null)}>
                 <Icon name="close" />
               </button>
             </div>
@@ -2726,6 +3212,7 @@ function openProps(id: string | null) {
           particles={stats.particles ?? null}
           sunBeta={stats.sun?.ready ? stats.sun.beta : null}
           simTime={stats.simTime}
+          ghosts={origin.ghosts}
         />
         <input bind:this={imageInput} type="file" accept="image/png,image/jpeg,image/svg+xml" hidden data-testid="insert-image-file" onchange={onImageFile} />
         <input bind:this={svgInput} type="file" accept="image/svg+xml,.svg" hidden data-testid="insert-svg-file" onchange={onSvgFile} />
@@ -2943,7 +3430,7 @@ function openProps(id: string | null) {
           />
         </div>
         {@render overlaySwitches()}
-        <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} />
+        <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} objectSnap={editorSettings.objectSnap} onObjectSnap={(v) => updateEditor({ objectSnap: v })} origin={hasCases ? editorSettings.origin : undefined} onOrigin={setOrigin} />
         <div class="ed-zoom">
           <button class="icon-btn" type="button" aria-label={t("view.zoomOut")} onclick={() => zoomBy(0.8)}><Icon name="minus" /></button>
           <span class="num zoom-level">{zoomText}</span>
@@ -3045,7 +3532,7 @@ function openProps(id: string | null) {
       onOpen={(g) => {
         galleryOpen = false;
         lesson = null;
-        loadDoc(parseScene(g.file));
+        loadProject(projectFromScene(parseScene(g.file)));
       }}
       onLesson={(l) => {
         galleryOpen = false;
@@ -3062,6 +3549,8 @@ function openProps(id: string | null) {
       source={outlineImport.source}
       sourceName={outlineImport.name}
       initial={outlineImport.initial}
+      series={outlineImport.series?.data.items.length ?? 0}
+      targets={!!outlineImport.single}
       onApply={applyImport}
       onClose={() => {
         outlineImport = null;
@@ -3075,7 +3564,9 @@ function openProps(id: string | null) {
       {locale}
       mesh={meshSlice.mesh}
       name={meshSlice.name}
+      reslice={meshSlice.reslice ? { axis: meshSlice.reslice.axis, position: meshSlice.reslice.position, unit: meshSlice.reslice.unit } : null}
       onNext={onMeshNext}
+      onReslice={applyReslice}
       onClose={() => (meshSlice = null)}
     />
   {/if}
@@ -3087,6 +3578,45 @@ function openProps(id: string | null) {
       name={tracing.annotation.id}
       onNext={onTraceNext}
       onClose={() => (tracing = null)}
+    />
+  {/if}
+  {#if optimizeOpen}
+    <OptimizeDialog
+      {t}
+      {locale}
+      tempUnit={units.temperature}
+      colormap={viewSettings.colormap}
+      doc={optimize?.running ? (project.cases.find((c) => c.id === optimize?.base)?.scene ?? doc) : doc}
+      baseName={project.cases.find((c) => c.id === (optimize?.running ? optimize.base : project.active))?.name ?? ""}
+      run={runSettings}
+      opt={optimize}
+      onStart={(input) => void runOptimizeUi(input)}
+      onCancel={() => cancelOptimize(apiHost)}
+      onAdopt={(o) => void adoptOptimizeUi(o)}
+      onClose={() => (optimizeOpen = false)}
+    />
+  {/if}
+  {#if compareOpen}
+    <CompareDialog
+      {t}
+      {locale}
+      tempUnit={units.temperature}
+      colormap={viewSettings.colormap}
+      cases={project.cases.map((c) => ({ id: c.id, name: c.name, status: caseStatus[c.id] ?? "missing", ...(c.result ? { result: c.result } : {}) }))}
+      run={runSettings}
+      compare={project.compare ?? {}}
+      runState={caseRun}
+      onRunAll={() => void runCasesUi({ all: true })}
+      onCancel={() => cancelCaseRun(apiHost)}
+      onSetRun={(r) => caseCall("case.setRunSettings", { ...r })}
+      onSetCompare={(c) => caseCall("case.setCompare", { ...c })}
+      onCsv={(text) => downloadText(`${project.name || "heat2d"}-vergleich.csv`, text, "text/csv")}
+      onReport={(target) => {
+        reportCompare = { target };
+        compareOpen = false;
+        reportOpen = true;
+      }}
+      onClose={() => (compareOpen = false)}
     />
   {/if}
   {#if svgDrop}
@@ -3128,6 +3658,7 @@ function openProps(id: string | null) {
       historyFrames={Math.min(600, historyPositions(stats.history.entries).length)}
       onClose={() => (shareOpen = false)}
       droppedImages={shareableScene(shown).droppedImages}
+      activeCaseName={project.cases.length > 1 ? (project.cases.find((c) => c.id === project.active)?.name ?? null) : null}
     />
   {/if}
   {#if reportOpen}
@@ -3145,7 +3676,18 @@ function openProps(id: string | null) {
         write(REPORT_SETTINGS_KEY, serializeReportSettings(s));
       }}
       onLogo={setReportLogo}
-      onClose={() => (reportOpen = false)}
+      compare={{
+        cases: project.cases.map((c) => ({ id: c.id, name: c.name, status: caseStatus[c.id] ?? "missing" })),
+        ...(project.compare?.reference !== undefined ? { reference: project.compare.reference } : {}),
+        target: reportCompare?.target ?? null,
+        snapshot: (sel) => compareReportInputFromHost(apiHost, { ...sel, target: null }),
+        runMissing: (ids) => runCasesUi({ ids }),
+      }}
+      initialMode={reportCompare ? "compare" : "single"}
+      onClose={() => {
+        reportOpen = false;
+        reportCompare = null;
+      }}
     />
   {/if}
   {#if mcpOpen}

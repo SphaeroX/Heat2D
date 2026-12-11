@@ -5,7 +5,7 @@ import { formatInteger, formatNumber, formatScientific, formatSimTime } from "..
 import type { AccuracyCheck, AccuracyVerdict, BalanceSummary } from "../../sim/balance";
 import { summarizeBalance } from "../../sim/balance";
 import { accuracyOf, type FlowNumbers, flowNumbers } from "../../sim/metrics";
-import { MODES, runtimeWarnings } from "../../sim/modes";
+import { type AccuracyMode, MODES, runtimeWarnings } from "../../sim/modes";
 import type { Block, ReportSection, VerdictRow } from "../model";
 import { cell, num, powerCell, type SectionContext } from "./common";
 import { currentValue } from "./sensors";
@@ -27,7 +27,7 @@ export function derive(ctx: SectionContext): Derived {
   return { balance, verdict, flow };
 }
 
-const levelKey = {
+export const levelKey = {
   ok: "level.ok",
   warn: "level.warn",
   error: "level.error",
@@ -35,8 +35,17 @@ const levelKey = {
 } as const;
 
 function checkRow(ctx: SectionContext, c: AccuracyCheck): VerdictRow {
-  const { t, lang } = ctx;
-  const th = MODES[ctx.input.mode].thresholds;
+  return verdictRow(ctx.t, ctx.lang, ctx.input.mode, c);
+}
+
+/** Zeile der Ampeltabelle für ein Kriterium (Schwellen des Modus); auch für Ergebnisse je Variante (Task_54) */
+export function verdictRow(
+  t: SectionContext["t"],
+  lang: SectionContext["lang"],
+  mode: AccuracyMode,
+  c: AccuracyCheck,
+): VerdictRow {
+  const th = MODES[mode].thresholds;
   const pct = (v: number) => formatPercent(v, lang);
   let label: string;
   let value: string;

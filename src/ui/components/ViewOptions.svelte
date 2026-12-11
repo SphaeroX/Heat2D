@@ -19,6 +19,10 @@ let {
   isoAutoStep,
   onChange,
   extrasBlocked = {},
+  objectSnap = undefined,
+  origin = undefined,
+  onOrigin = undefined,
+  onObjectSnap = undefined,
 }: {
   t: Translate;
   locale: Locale;
@@ -31,6 +35,12 @@ let {
   onChange: (s: Partial<ViewSettings>) => void;
   /** Zusatzansichten (Task_33), die gerade nicht gehen: Grund als Hinweis */
   extrasBlocked?: Partial<Record<ExtraView, string>>;
+  /** Editoreinstellung Objektfang (Task_49); ohne Wert keine Zeile „Zeichnen“ */
+  objectSnap?: boolean | undefined;
+  /** Überlagerung der Ursprungsvariante (Task_51); undefined = Schalter nicht zeigen (keine Varianten) */
+  origin?: boolean | undefined;
+  onOrigin?: ((v: boolean) => void) | undefined;
+  onObjectSnap?: ((v: boolean) => void) | undefined;
 } = $props();
 
 const fixed = $derived(settings.rangeMode === "fixed");
@@ -125,3 +135,14 @@ function setMax(v: number) {
     {/each}
   </div>
 </div>
+{#if objectSnap !== undefined && onObjectSnap}
+  <div class="field-row vo-extras-row">
+    <span class="label">{t("view.drawing")}</span>
+    <div class="vo-extras">
+      <Switch checked={objectSnap} title={t("view.objectSnapHint")} testid="switch-objectSnap" onchange={onObjectSnap}>{t("view.objectSnap")}</Switch>
+      {#if origin !== undefined && onOrigin}
+        <Switch checked={origin} title={t("view.originHint")} testid="switch-origin" onchange={onOrigin}>{t("view.origin")}</Switch>
+      {/if}
+    </div>
+  </div>
+{/if}

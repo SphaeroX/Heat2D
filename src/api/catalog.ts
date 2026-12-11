@@ -11,6 +11,20 @@ import {
   setAppearanceCommand,
 } from "../core/materials/assign";
 import { LIBRARY, libraryMaterial, searchMaterials } from "../core/materials/library";
+import { compareCsv, compareTable, type Direction } from "../core/project/compare";
+import { diffScenes } from "../core/project/diff";
+import { differenceField } from "../core/project/field";
+import {
+  decodeRunSettings,
+  encodeField as encodeFieldData,
+  resultField,
+  resultStatus,
+  runSettingsOf,
+} from "../core/project/results";
+import { revertShapes } from "../core/project/revert";
+import { parseProjectOrScene, serializeProject } from "../core/project/serialize";
+import type { ProjectSession } from "../core/project/session";
+import type { Project } from "../core/project/types";
 import { nextAnnotationId, sceneAnnotations, validImageSource } from "../core/scene/annotations";
 import { BooleanError, type BooleanOp, booleanShapes, knifeShapes, splitShape } from "../core/scene/boolean";
 import {
@@ -44,7 +58,7 @@ import { DEFAULT_PARTICLE, nextParticleId } from "../core/scene/particles";
 import { segmentsOf, toPath, validatePath } from "../core/scene/path";
 import { flipShape, type Placement, rotateAbout } from "../core/scene/rotate";
 import { nextSensorId, sceneSensors, sensorQuantity } from "../core/scene/sensors";
-import { parseScene, serializeScene } from "../core/scene/serialize";
+import { parseScene, SCENE_UNITS, serializeScene } from "../core/scene/serialize";
 import { newShade } from "../core/scene/shades";
 import { transformAllCommand } from "../core/scene/transform-all";
 import type {
@@ -74,6 +88,13 @@ import { objectTrace } from "../core/trace/object";
 import { type Frame, type TraceResult, type TraceSelection, traceImage, type UV } from "../core/trace/trace";
 import { TEMP_UNITS } from "../core/units/units";
 import { FIELD_COLORMAP_NAMES } from "../render/colormap";
+import {
+  COMPARE_SECTION_IDS,
+  COMPARE_TEMPLATES,
+  type CompareSectionId,
+  defaultCompareOptions,
+  orderCompareSections,
+} from "../report/compare/model";
 import { SECTION_IDS, type SectionId, TEMPLATES, type TemplateId } from "../report/model";
 import {
   defaultReportOptions,
@@ -87,9 +108,19 @@ import { accuracyOf, flowNumbers } from "../sim/metrics";
 import { runtimeWarnings } from "../sim/modes";
 import { PARTICLE_STRIDE } from "../sim/particles/runner";
 import { sensorCsv } from "../sim/sensors/csv";
+import { cancelCaseRun, caseRunActive, runCases } from "./case-results";
 import { ApiError } from "./errors";
 import type { ApiHost, ApiSpeed } from "./host";
+import {
+  adoptOptimize,
+  cancelOptimize,
+  type OptimizeInput,
+  optimizeActive,
+  optimizeState,
+  runOptimize,
+} from "./optimize-run";
 import { createReport } from "./report";
+import { createCompareReport } from "./report-compare";
 import type { SimScheduler } from "./scheduler";
 import { type ParamsSpec, quantityParam } from "./schema";
 import { apiView, VIEW_FIELDS, viewPatch } from "./view";
@@ -111,7 +142,8 @@ export type CommandGroup =
   | "particle"
   | "edit"
   | "sim"
-  | "query";
+  | "query"
+  | "project";
 
 export interface CommandDef {
   name: string;
@@ -139,6 +171,7 @@ export const GROUP_TITLE: Record<CommandGroup, string> = {
   edit: "Bearbeiten",
   sim: "Simulation",
   query: "Abfragen",
+  project: "Projekt und Varianten",
 };
 
 const SIDES = ["west", "east", "south", "north"] as const;
@@ -571,11 +604,82 @@ function runImport(ctx: ApiContext, src: ImportSource, p: any) {
   return { ids, ...summary };
 }
 
+/** Sitzung mit Varianten (Task_50), sonst `unavailable` */
+function sessionOf(host: ApiHost): ProjectSession {
+  const s = host.session?.();
+  if (!s) throw new ApiError("unavailable", "Varianten werden von dieser Anwendung nicht unterstützt");
+  return s;
+}
+
+/** Wechsel der aktiven Variante: Feld und Zeit beginnen bei t = 0 (die Laufzeit übernimmt über `onSwitch`). */
+function selectCaseApi(ctx: ApiContext, id: string): void {
+  if (sessionOf(ctx.host).select(id)) ctx.timeReset(0);
+}
+
 /** Host mit Verlauf (Task_26), sonst `unavailable` */
 function historyHost(host: ApiHost): Required<Pick<ApiHost, "historyInfo" | "historySeek" | "historyStep">> {
   if (!host.historyInfo || !host.historySeek || !host.historyStep)
     throw new ApiError("unavailable", "Verlauf wird von dieser Laufzeit nicht unterstützt");
   return host as Required<Pick<ApiHost, "historyInfo" | "historySeek" | "historyStep">>;
+}
+
+/** Varianten-IDs prüfen (Task_52); unbekannte → rejected */
+function caseIds(s: ProjectSession, ids: unknown): string[] {
+  const list = (ids as string[] | undefined) ?? s.project.cases.map((c) => c.id);
+  for (const id of list)
+    if (!s.project.cases.some((c) => c.id === id)) throw reject(`Variante „${id}“ gibt es nicht`);
+  return list;
+}
+
+/** Ergebnis ohne große Daten (Bild, Feld, Zeitreihen), außer `full` */
+function resultView(r: NonNullable<ProjectSession["project"]["cases"][number]["result"]>, full: boolean) {
+  if (full) return structuredClone(r);
+  const { image, temperature, sensors, ...rest } = structuredClone(r);
+  return {
+    ...rest,
+    sensors: sensors.map(({ series: _s, ...x }) => x),
+    image: image
+      ? {
+          width: image.width,
+          height: image.height,
+          colormap: image.colormap,
+          minK: image.minK,
+          maxK: image.maxK,
+        }
+      : null,
+    temperature: temperature
+      ? { nx: temperature.nx, ny: temperature.ny, width: temperature.width, height: temperature.height }
+      : null,
+  };
+}
+
+const DIRECTIONS: readonly Direction[] = ["min", "max", "neutral"];
+function directionsParam(v: unknown): Record<string, Direction> | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== "object" || v === null || Array.isArray(v))
+    throw new ApiError(
+      "invalid_params",
+      "directions: Objekt { Zeilenschlüssel: min|max|neutral } erwartet",
+      "directions",
+    );
+  for (const [k, d] of Object.entries(v))
+    if (!(DIRECTIONS as readonly unknown[]).includes(d))
+      throw new ApiError(
+        "invalid_params",
+        `directions.${k}: min, max oder neutral erwartet`,
+        `directions.${k}`,
+      );
+  return { ...(v as Record<string, Direction>) };
+}
+
+function compareEntries(s: ProjectSession) {
+  const settings = runSettingsOf(s.project);
+  return s.project.cases.map((c) => ({
+    id: c.id,
+    name: c.name,
+    status: resultStatus(c, settings),
+    ...(c.result ? { result: c.result } : {}),
+  }));
 }
 
 export const COMMANDS: readonly CommandDef[] = [
@@ -632,6 +736,627 @@ export const COMMANDS: readonly CommandDef[] = [
       const loaded = ctx.host.load(doc);
       ctx.timeReset(0);
       return { name: loaded.name, grid: { ...loaded.grid } };
+    },
+  },
+  // ------------------------------------------------------------------ Projekt und Varianten (Task_50)
+  {
+    name: "case.list",
+    group: "project",
+    summary:
+      "Listet die Varianten (Fälle) des Projekts in Leistenreihenfolge mit ID, Name, Notiz, Ursprungsvariante (basedOn) und Herkunft; dazu die aktive Variante. Alle übrigen Kommandos wirken auf die aktive Variante.",
+    params: {},
+    returns:
+      "{ active, cases: [{ id, name, note, basedOn, origin, active }] } (basedOn/origin null, wenn nicht gesetzt)",
+    example: {},
+    run: ({ host }) => {
+      const p = sessionOf(host).project;
+      return {
+        active: p.active,
+        cases: p.cases.map((c) => ({
+          id: c.id,
+          name: c.name,
+          note: c.note,
+          basedOn: c.basedOn ?? null,
+          origin: c.origin ? structuredClone(c.origin) : null,
+          active: c.id === p.active,
+        })),
+      };
+    },
+  },
+  {
+    name: "case.add",
+    group: "project",
+    summary:
+      "Legt eine Variante an: Kopie einer Variante (from, Standard: die aktive; behält die IDs von Formen, Sensoren und Objekten, basedOn = from) oder mit empty eine leere Szene mit deren Einstellungen (Gebiet, Gitter, Ränder, Materialien). Neue Varianten stehen am Ende der Leiste; mit select (Standard) wird sie aktiv und die Simulation beginnt für sie bei t = 0.",
+    params: {
+      from: { type: "string", optional: true, description: "ID der Vorlage (Standard: aktive Variante)" },
+      empty: { type: "boolean", optional: true, description: "leer statt Kopie (ohne basedOn)" },
+      name: {
+        type: "string",
+        optional: true,
+        description: "Name (Standard: nächster freier Buchstabe A, B, C …)",
+      },
+      note: { type: "string", optional: true, description: "Notiz (Freitext)" },
+      select: { type: "boolean", optional: true, description: "neue Variante aktiv setzen (Standard true)" },
+    },
+    returns: "{ id, name } der neuen Variante",
+    example: { from: "C1", name: "dicker", note: "Wand 2 cm" },
+    run: (ctx, p) => {
+      const s = sessionOf(ctx.host);
+      const id = s.addCase({ from: p.from, empty: p.empty === true, name: p.name, note: p.note });
+      if (p.select !== false) selectCaseApi(ctx, id);
+      const c = s.project.cases.find((x) => x.id === id);
+      return { id, name: c?.name ?? id };
+    },
+  },
+  {
+    name: "case.select",
+    group: "project",
+    summary:
+      "Wechselt die aktive Variante. Ihre Szene geht in die Laufzeit, Feld, Zeit, Sensorverlauf und Verlauf beginnen bei t = 0 (Undo-Historien bleiben je Variante erhalten). Keine Wirkung, wenn sie schon aktiv ist.",
+    params: { id: { type: "string", description: "ID der Variante" } },
+    returns: "{ id, name } der aktiven Variante",
+    example: { id: "C2" },
+    run: (ctx, p) => {
+      selectCaseApi(ctx, p.id);
+      const c = sessionOf(ctx.host).project.cases.find((x) => x.id === p.id);
+      return { id: p.id, name: c?.name ?? p.id };
+    },
+  },
+  {
+    name: "case.rename",
+    group: "project",
+    summary: "Benennt eine Variante um (Name nicht leer).",
+    params: {
+      id: { type: "string", description: "ID der Variante" },
+      name: { type: "string", description: "neuer Name" },
+    },
+    returns: "true",
+    example: { id: "C2", name: "dicker" },
+    run: (ctx, p) => {
+      sessionOf(ctx.host).rename(p.id, p.name);
+      return true;
+    },
+  },
+  {
+    name: "case.setNote",
+    group: "project",
+    summary: "Setzt die Notiz (Freitext) einer Variante; leerer Text entfernt sie.",
+    params: {
+      id: { type: "string", description: "ID der Variante" },
+      note: { type: "string", description: "Notiz" },
+    },
+    returns: "true",
+    example: { id: "C2", note: "Wand 2 cm statt 1 cm" },
+    run: (ctx, p) => {
+      sessionOf(ctx.host).setNote(p.id, p.note);
+      return true;
+    },
+  },
+  {
+    name: "case.move",
+    group: "project",
+    summary: "Verschiebt eine Variante in der Leiste an die Position index (0 = vorn, wird begrenzt).",
+    params: {
+      id: { type: "string", description: "ID der Variante" },
+      index: { type: "number", integer: true, min: 0, description: "Zielposition (0 = vorn)" },
+    },
+    returns: "Liste der IDs in neuer Reihenfolge",
+    example: { id: "C2", index: 0 },
+    run: (ctx, p) => {
+      const s = sessionOf(ctx.host);
+      s.move(p.id, p.index);
+      return s.project.cases.map((c) => c.id);
+    },
+  },
+  {
+    name: "case.delete",
+    group: "project",
+    summary:
+      "Löscht eine Variante (die letzte bleibt). Varianten, die auf ihr beruhen, erhalten ihre Ursprungsvariante als basedOn (bzw. keines). War sie aktiv, wird die rechte Nachbarin aktiv (sonst die linke) und beginnt bei t = 0.",
+    params: { id: { type: "string", description: "ID der Variante" } },
+    returns: "{ active } nach dem Löschen",
+    example: { id: "C2" },
+    run: (ctx, p) => {
+      const s = sessionOf(ctx.host);
+      const before = s.activeId;
+      s.remove(p.id);
+      if (s.activeId !== before) ctx.timeReset(0);
+      return { active: s.activeId };
+    },
+  },
+  {
+    name: "case.diff",
+    group: "project",
+    summary:
+      "Unterschied zweier Varianten über die stabilen IDs (Task_51): je Form neu/entfernt/geändert mit den Merkmalen verschoben (Δx, Δy in m), gedreht (Δ in rad), Geometrie, Material, Rolle, Reihenfolge und übrigen Eigenschaften (alt → neu), dazu Sensoren, Szenenwerte (Gebiet, Gitter, Ränder, Hintergrund, Materialwerte, Strömung/Strahlung/Sonne …) und weitere Objekte. Toleranzfrei: gespeicherte Zahlen gleich oder nicht. Standard: die aktive Variante gegen ihre Ursprungsvariante.",
+    params: {
+      from: {
+        type: "string",
+        optional: true,
+        description: "ID der Bezugsvariante (Standard: Ursprungsvariante basedOn von to)",
+      },
+      to: { type: "string", optional: true, description: "ID der verglichenen Variante (Standard: aktive)" },
+    },
+    returns:
+      "{ from: {id, name}, to: {id, name}, count, shapes: [{ id, name, status, changes }], sensors, scene: [{ field, from, to }], objects } – nicht gesetzte Werte als null; Format in docs/project-format.md, „Diff“",
+    example: { from: "C1", to: "C2" },
+    run: ({ host }, p) => {
+      const pr = sessionOf(host).project;
+      const caseOf = (id: string, what: string) => {
+        const c = pr.cases.find((x) => x.id === id);
+        if (!c) throw new ApiError("rejected", `Variante „${id}“ gibt es nicht`, what);
+        return c;
+      };
+      const to = caseOf(p.to ?? pr.active, "to");
+      const fromId = p.from ?? to.basedOn;
+      if (!fromId) throw reject(`Variante „${to.name}“ hat keine Ursprungsvariante; from angeben`);
+      const from = caseOf(fromId, "from");
+      const d = diffScenes(from.scene, to.scene);
+      const count = d.shapes.length + d.sensors.length + d.scene.length + d.objects.length;
+      return JSON.parse(
+        JSON.stringify(
+          { from: { id: from.id, name: from.name }, to: { id: to.id, name: to.name }, count, ...d },
+          (_k, v) => (v === undefined ? null : v),
+        ),
+      );
+    },
+  },
+  {
+    name: "case.revert",
+    group: "project",
+    edit: true,
+    summary:
+      "Setzt Körper der aktiven Variante auf ihren Stand in der Ursprungsvariante zurück (Task_51): Lage, Drehung und Geometrie (scope all: zusätzlich Name, Material, Rolle, Anfangstemperatur, Behälter, Sonne); dort vorhandene, hier gelöschte Körper werden an ihrer alten Stelle wiederhergestellt, fehlende Materialien kommen mit. Ein Schritt der Historie. Gesperrte Körper werden abgelehnt, außer mit force (die Sperre bleibt).",
+    params: {
+      ids: { type: "array", items: { type: "string", description: "ID" }, description: "IDs der Körper" },
+      scope: {
+        type: "string",
+        enum: ["geometry", "all"],
+        optional: true,
+        description: "geometry = Lage, Drehung, Geometrie (Standard); all = auch Material, Rolle usw.",
+      },
+      from: {
+        type: "string",
+        optional: true,
+        description: "ID der Bezugsvariante (Standard: Ursprungsvariante der aktiven)",
+      },
+      force: { type: "boolean", optional: true, description: "gesperrte Körper trotzdem zurücksetzen" },
+    },
+    returns:
+      "{ reverted, restored, unchanged, notInOrigin, conflict } – IDs je Ergebnis (notInOrigin: neue Körper, conflict: ID anderweitig belegt)",
+    example: { ids: ["rect-1"], from: "C2" },
+    run: (ctx, p) => {
+      const pr = sessionOf(ctx.host).project;
+      const active = pr.cases.find((c) => c.id === pr.active);
+      const fromId = (p.from as string | undefined) ?? active?.basedOn;
+      if (!fromId) throw reject("Die aktive Variante hat keine Ursprungsvariante; from angeben");
+      const base = pr.cases.find((c) => c.id === fromId);
+      if (!base) throw new ApiError("rejected", `Variante „${fromId}“ gibt es nicht`, "from");
+      const doc = ctx.host.doc();
+      const ids = p.ids as string[];
+      for (const id of ids)
+        if (!doc.shapes.some((s) => s.id === id) && !base.scene.shapes.some((s) => s.id === id))
+          throw reject(`Form „${id}“ gibt es weder in der aktiven noch in der Bezugsvariante`);
+      const r = revertShapes(base.scene, doc, ids, { scope: p.scope ?? "geometry", force: p.force === true });
+      const first = r.locked[0];
+      if (first !== undefined) {
+        const s = doc.shapes.find((x) => x.id === first) as Shape;
+        const o = base.scene.shapes.find((x) => x.id === first) as Shape;
+        throw lockedError(s, lockViolation(s, { geometry: o.geometry, transform: o.transform }) ?? "size");
+      }
+      if (r.command) execChecked(ctx, r.command);
+      return {
+        reverted: r.reverted,
+        restored: r.restored,
+        unchanged: r.unchanged,
+        notInOrigin: r.notInOrigin,
+        conflict: r.conflict,
+      };
+    },
+  },
+  {
+    name: "case.setRunSettings",
+    group: "project",
+    summary:
+      "Lauf-Einstellungen des Projekts (Task_52) für case.run: stationär lösen (steady) oder eine simulierte Dauer rechnen (duration), Genauigkeitsmodus. Gelten für alle Varianten; vorhandene Ergebnisse mit anderen Einstellungen gelten danach als veraltet.",
+    params: {
+      kind: { type: "string", enum: ["steady", "duration"], description: "Art des Laufs" },
+      duration: {
+        type: "number",
+        quantity: "time",
+        optional: true,
+        description: "simulierte Dauer (nur bei duration, > 0)",
+      },
+      mode: {
+        type: "string",
+        enum: ["interactive", "accurate"],
+        optional: true,
+        description: "Genauigkeitsmodus (Standard interactive)",
+      },
+    },
+    returns: "{ kind, duration?, mode }",
+    example: { kind: "duration", duration: 60, mode: "interactive" },
+    run: ({ host }, p) => {
+      const s = sessionOf(host);
+      let run: ReturnType<typeof decodeRunSettings>;
+      try {
+        run = decodeRunSettings({
+          kind: p.kind,
+          ...(p.duration !== undefined ? { duration: p.duration } : {}),
+          mode: p.mode ?? "interactive",
+        });
+      } catch (e) {
+        throw reject((e as Error).message);
+      }
+      s.setRunSettings(run);
+      return { ...run };
+    },
+  },
+  {
+    name: "case.run",
+    group: "project",
+    summary:
+      "Rechnet Varianten nacheinander mit den Lauf-Einstellungen (case.setRunSettings) und hält je Variante das Ergebnis fest (Kennwerte, Sensoren, Bilanz, Ampel, Feldbild, reduziertes Feld; gespeichert in der Projektdatei). Ohne ids/all: die aktive Variante. Aktuelle Ergebnisse werden übersprungen (force rechnet neu). Danach ist die vorher aktive Variante wieder aktiv (t = 0). Abgelehnt, solange ein Lauf läuft (case.cancel bricht ab).",
+    params: {
+      ids: {
+        type: "array",
+        items: { type: "string", description: "ID der Variante" },
+        optional: true,
+        description: "Varianten in dieser Reihenfolge",
+      },
+      all: { type: "boolean", optional: true, description: "alle Varianten in Leistenreihenfolge" },
+      force: { type: "boolean", optional: true, description: "auch aktuelle Ergebnisse neu rechnen" },
+    },
+    returns: "{ cases: [{ id, status: computed|skipped|failed|cancelled, error? }], active }",
+    example: { ids: ["C2"] },
+    run: (ctx, p) => {
+      const s = sessionOf(ctx.host);
+      if (!ctx.host.readField)
+        throw new ApiError(
+          "unavailable",
+          "Ergebnisse je Variante werden von dieser Laufzeit nicht unterstützt",
+        );
+      if (caseRunActive(ctx.host)) throw reject("Es läuft bereits eine Rechnung der Varianten");
+      if (optimizeActive(ctx.host)) throw reject("Es läuft eine Optimierung (optimize.cancel bricht ab)");
+      const ids = p.all === true ? caseIds(s, undefined) : p.ids ? caseIds(s, p.ids) : [s.project.active];
+      return runCases(ctx, ids, { force: p.force === true });
+    },
+  },
+  {
+    name: "case.cancel",
+    group: "project",
+    summary:
+      "Bricht einen laufenden case.run ab: die gerade gerechnete Variante wird nicht festgehalten, die übrigen werden übersprungen (status cancelled).",
+    params: {},
+    returns: "{ cancelled } (false, wenn nichts lief)",
+    example: {},
+    run: ({ host }) => ({ cancelled: cancelCaseRun(host) }),
+  },
+  {
+    name: "case.results",
+    group: "project",
+    summary:
+      "Festgehaltene Ergebnisse der Varianten mit Status current (passt zu Szene und Lauf-Einstellungen), stale (veraltet) oder missing. Ohne full ohne Feldbild, Temperaturfeld und Zeitreihen.",
+    params: {
+      ids: {
+        type: "array",
+        items: { type: "string", description: "ID der Variante" },
+        optional: true,
+        description: "Varianten (Standard: alle)",
+      },
+      full: {
+        type: "boolean",
+        optional: true,
+        description: "mit Feldbild (PNG Base64), Temperaturfeld (Float32 Base64) und Zeitreihen",
+      },
+    },
+    returns:
+      "{ run, cases: [{ id, name, status, result }] } (result: CaseResult wie in docs/project-format.md oder null)",
+    example: {},
+    run: ({ host }, p) => {
+      const s = sessionOf(host);
+      const ids = caseIds(s, p.ids);
+      const settings = runSettingsOf(s.project);
+      return {
+        run: { ...settings },
+        cases: ids.map((id) => {
+          const c = s.project.cases.find((x) => x.id === id) as (typeof s.project.cases)[number];
+          return {
+            id,
+            name: c.name,
+            status: resultStatus(c, settings),
+            result: c.result ? resultView(c.result, p.full === true) : null,
+          };
+        }),
+      };
+    },
+  },
+  {
+    name: "case.compare",
+    group: "project",
+    summary:
+      "Vergleichstabelle der Varianten (Task_52): Zeilen = Kennwerte (Feld, Körper, Sensoren, Bilanz, Kennzahlen; Schlüssel wie field.max, body.<id>.max, sensor.<id>), Spalten = Varianten mit Wert, Δ und Δ relativ zur Bezugsvariante (Bezugswert 0 → rel null) und bestem Wert je Richtung (min/max; neutral ohne). Mit difference zusätzlich das Differenzfeld T_Variante − T_Bezug (nur bei gleichem Gebiet; verschiedene Gitter auf das gröbere gemittelt). Ohne reference/directions gelten die gespeicherten Einstellungen (case.setCompare).",
+    params: {
+      reference: {
+        type: "string",
+        optional: true,
+        description: "Bezugsvariante (Standard: gespeicherte, sonst erste)",
+      },
+      ids: {
+        type: "array",
+        items: { type: "string", description: "ID der Variante" },
+        optional: true,
+        description: "gezeigte Varianten in dieser Reihenfolge (Standard: alle)",
+      },
+      directions: {
+        type: "json",
+        optional: true,
+        description: 'Richtung je Zeilenschlüssel { "field.max": "min" } (min, max, neutral)',
+      },
+      difference: { type: "string", optional: true, description: "Variante für das Differenzfeld" },
+      format: {
+        type: "string",
+        enum: ["json", "csv"],
+        optional: true,
+        description: "json (Standard) oder csv (SI)",
+      },
+    },
+    returns:
+      "json: { reference, cases: [{ id, name, status, accuracy, reference }], rows: [{ key, group, name, stat, quantity, direction, cells: [{ id, value, delta, rel, best }], best }], difference: { ok, nx, ny, width, height, maxAbs, data (Float32 Base64) } | { ok: false, reason } | null }; csv: Text",
+    example: { reference: "C1", directions: { "field.max": "min" } },
+    run: ({ host }, p) => {
+      const s = sessionOf(host);
+      const ids = p.ids ? caseIds(s, p.ids) : undefined;
+      if (p.reference !== undefined) caseIds(s, [p.reference]);
+      const stored = s.project.compare ?? {};
+      const reference = (p.reference as string | undefined) ?? stored.reference;
+      const directions = directionsParam(p.directions) ?? stored.directions;
+      const t = compareTable(compareEntries(s), {
+        ...(reference !== undefined ? { reference } : {}),
+        ...(ids ? { ids } : {}),
+        ...(directions ? { directions } : {}),
+      });
+      if (p.format === "csv")
+        return compareCsv(t, { caseName: (id) => s.project.cases.find((c) => c.id === id)?.name ?? id });
+      let difference: unknown = null;
+      if (p.difference !== undefined) {
+        caseIds(s, [p.difference]);
+        const a = s.project.cases.find((c) => c.id === p.difference)?.result;
+        const b = s.project.cases.find((c) => c.id === t.reference)?.result;
+        const fa = a ? resultField(a) : null;
+        const fb = b ? resultField(b) : null;
+        if (!fa || !fb) difference = { ok: false, reason: "missing" };
+        else {
+          const d = differenceField(fa, fb);
+          difference = d.ok
+            ? {
+                ok: true,
+                nx: d.field.nx,
+                ny: d.field.ny,
+                width: d.field.width,
+                height: d.field.height,
+                maxAbs: d.maxAbs,
+                data: encodeFieldData(d.field.data),
+              }
+            : d;
+        }
+      }
+      return { ...t, difference };
+    },
+  },
+  {
+    name: "case.setCompare",
+    group: "project",
+    summary:
+      "Speichert die Einstellungen der Vergleichsansicht im Projekt: Bezugsvariante und Richtung je Kennwert (min = kleiner ist besser, max = größer ist besser, neutral). Leere Angaben entfernen sie.",
+    params: {
+      reference: { type: "string", optional: true, description: "Bezugsvariante" },
+      directions: { type: "json", optional: true, description: "{ Zeilenschlüssel: min|max|neutral }" },
+    },
+    returns: "{ reference?, directions? }",
+    example: { reference: "C1", directions: { "field.max": "min" } },
+    run: ({ host }, p) => {
+      const s = sessionOf(host);
+      if (p.reference !== undefined) caseIds(s, [p.reference]);
+      const directions = directionsParam(p.directions);
+      s.setCompare({
+        ...(p.reference !== undefined ? { reference: p.reference as string } : {}),
+        ...(directions ? { directions } : {}),
+      });
+      return structuredClone(s.project.compare ?? {});
+    },
+  },
+  {
+    name: "optimize.run",
+    group: "project",
+    summary:
+      "Optimiert bzw. studiert eine Ausgangsvariante (Task_55): Stellgrößen (variables: { target, lo, hi, step?, start?, levels? }; target z. B. { kind: x|y, shapes }, { kind: width|height|rotation|scale|power|temperature|wall|fillLevel, shape }, { kind: material, shapes, options }, { kind: boundary, side, field: h|Tinf|T }, { kind: materialValue, material, field: k|rho|cp|emissivity }), Zielgröße als Zeile der Vergleichstabelle (objective: { key, sense: min|max|target, target? }) und Nebenbedingungen ({ key, op: <=|>=, limit }). Jeder Punkt wird wie case.run mit den Lauf-Einstellungen gerechnet (Hilfsvariante, danach entfernt). method optimize: Brent (1 Größe) bzw. Mustersuche mit Ersatzmodell (2–6), Auswahllisten aufgezählt; study: volles Raster (1–3 Größen). Wartet bis zum Ende; optimize.cancel bricht ab.",
+    params: {
+      method: {
+        type: "string",
+        enum: ["optimize", "study"],
+        optional: true,
+        description: "Standard optimize",
+      },
+      base: { type: "string", optional: true, description: "Ausgangsvariante (Standard: aktive)" },
+      variables: {
+        type: "array",
+        items: { type: "json", description: "{ target, lo, hi, step?, start?, levels? } (SI)" },
+        description: "1–6 Stellgrößen (Studie: 1–3)",
+      },
+      objective: { type: "json", description: "{ key, sense: min|max|target, target? }" },
+      constraints: {
+        type: "array",
+        items: { type: "json", description: "{ key, op: <=|>=, limit }" },
+        optional: true,
+        description: "Nebenbedingungen",
+      },
+      budget: { type: "number", integer: true, min: 1, optional: true, description: "Zahl der Auswertungen" },
+      restarts: {
+        type: "number",
+        integer: true,
+        min: 0,
+        optional: true,
+        description: "Neustarts (2–6 Größen)",
+      },
+      maxEvaluations: {
+        type: "number",
+        integer: true,
+        min: 1,
+        optional: true,
+        description: "Obergrenze der Studie (Standard 200, höchstens 1000)",
+      },
+      countRed: { type: "boolean", optional: true, description: "rote Genauigkeitsampel trotzdem werten" },
+      tolF: {
+        type: "number",
+        min: 0,
+        optional: true,
+        description: "Abbruch, wenn alle Nachbarn um weniger besser sind",
+      },
+      resume: {
+        type: "boolean",
+        optional: true,
+        description: "mit dem Speicher des letzten Laufs fortsetzen",
+      },
+    },
+    returns:
+      "{ running, method, base, variables: [{ label, unit, kind, lo, hi, resolution, steps, options? }], objective, constraints, budget, evaluations: [{ n, x, value, constraints, feasible, invalid, reason?, level, phase, bestSoFar, combo? }], best, reason: resolution|budget|cancelled|flat|infeasible, diagnosis: [{ resolution, deltaF, curvature, uncertainty, gridLimited }], epsilon, warnings, error }",
+    example: {
+      variables: [{ target: { kind: "x", shapes: ["rect-1"] }, lo: 0.03, hi: 0.17 }],
+      objective: { key: "field.max", sense: "min" },
+      budget: 8,
+    },
+    run: (ctx, p) => {
+      const variables = p.variables as unknown[];
+      if (variables.length === 0)
+        throw new ApiError("invalid_params", "mindestens eine Stellgröße", "variables");
+      variables.forEach((v, i) => {
+        if (!v || typeof v !== "object" || Array.isArray(v))
+          throw new ApiError("invalid_params", "Stellgröße: { target, lo, hi }", `variables[${i}]`);
+        const t = (v as { target?: unknown }).target;
+        if (!t || typeof t !== "object")
+          throw new ApiError("invalid_params", "Ziel fehlt", `variables[${i}].target`);
+        const kind = (t as { kind?: unknown }).kind;
+        if (
+          kind !== "material" &&
+          (!Number.isFinite((v as { lo?: unknown }).lo) || !Number.isFinite((v as { hi?: unknown }).hi))
+        )
+          throw new ApiError("invalid_params", "Grenzen lo und hi fehlen", `variables[${i}]`);
+      });
+      if (!p.objective || typeof p.objective !== "object")
+        throw new ApiError("invalid_params", "Zielgröße fehlt", "objective");
+      return runOptimize(ctx, p as unknown as OptimizeInput);
+    },
+  },
+  {
+    name: "optimize.status",
+    group: "project",
+    summary:
+      "Stand des laufenden bzw. letzten Optimierungslaufs mit Protokoll (je Auswertung: Stellgrößen, Wert, Nebenbedingungen, Ampel, Phase, bester bisher) und Diagnose; null ohne Lauf.",
+    params: {},
+    returns: "Stand wie optimize.run bzw. null",
+    example: {},
+    run: ({ host }) => optimizeState(host),
+  },
+  {
+    name: "optimize.cancel",
+    group: "project",
+    summary:
+      "Bricht eine laufende Optimierung bzw. Studie ab; die laufende Auswertung zählt nicht, das Ergebnis ist der beste der gerechneten Punkte (reason cancelled).",
+    params: {},
+    returns: "{ cancelled } (false, wenn nichts lief)",
+    example: {},
+    run: ({ host }) => ({ cancelled: cancelOptimize(host) }),
+  },
+  {
+    name: "optimize.adopt",
+    group: "project",
+    summary:
+      "Übernimmt Auswertungen des letzten Laufs als neue Varianten (Kopie der Ausgangsvariante mit den Stellgrößen, Name aus den Stellgrößen, Notiz mit Zielwert, Ergebnis der besten 16 Auswertungen inklusive, Herkunft optimize). Ohne evaluations/count: der beste Punkt; count: die besten N gültigen; ohne Lauf: nichts. Die aktive Variante bleibt.",
+    params: {
+      evaluations: {
+        type: "array",
+        items: { type: "number", integer: true, min: 1, description: "Nummer der Auswertung" },
+        optional: true,
+        description: "Nummern aus dem Protokoll",
+      },
+      count: { type: "number", integer: true, min: 1, optional: true, description: "die besten N gültigen" },
+      name: {
+        type: "string",
+        optional: true,
+        description: "Name (nur bei einer Variante; Standard aus den Stellgrößen)",
+      },
+    },
+    returns: "{ cases: [{ id, name, evaluation }] }",
+    example: {},
+    run: ({ host }, p) =>
+      adoptOptimize(host, {
+        ...(p.evaluations ? { evaluations: p.evaluations as number[] } : {}),
+        ...(typeof p.count === "number" ? { count: p.count } : {}),
+        ...(typeof p.name === "string" ? { name: p.name } : {}),
+      }),
+  },
+  {
+    name: "project.get",
+    group: "project",
+    summary:
+      "Liefert das Projekt als Projektdatei (format heat2d-project, Version 1, siehe docs/project-format.md) mit allen Varianten und ihren Szenen.",
+    params: {},
+    returns: "Projektdatei als JSON",
+    example: {},
+    run: ({ host }) => JSON.parse(serializeProject(sessionOf(host).project)),
+  },
+  {
+    name: "project.load",
+    group: "project",
+    summary:
+      "Lädt ein Projekt (Projektdatei, prüft und migriert jede Szene) oder eine Szenendatei (wird ein Projekt mit einer Variante). Ersetzt alle Varianten und Historien; die aktive Variante beginnt bei t = 0. Im CPU-Modus werden feine Gitter heruntergerechnet.",
+    params: {
+      project: {
+        type: "json",
+        description: 'Projektdatei ({ format: "heat2d-project", … }) oder Szenendatei',
+      },
+    },
+    returns: "{ name, cases, active } (cases = Anzahl der Varianten)",
+    example: {
+      project: {
+        format: "heat2d-scene",
+        version: 1,
+        units: SCENE_UNITS,
+        scene: {
+          name: "Leer",
+          domain: { width: 0.1, height: 0.1 },
+          grid: { nx: 32, ny: 32 },
+          initialTemperature: 293.15,
+          background: { material: "air" },
+          boundary: {
+            west: { type: "adiabatic" },
+            east: { type: "adiabatic" },
+            south: { type: "adiabatic" },
+            north: { type: "adiabatic" },
+          },
+          materials: { air: { name: "Luft", k: 0.026, rho: 1.2, cp: 1005, phase: "fluid" } },
+          shapes: [],
+        },
+      },
+    },
+    run: (ctx, p) => {
+      const s = sessionOf(ctx.host);
+      let project: ReturnType<typeof parseProjectOrScene>;
+      try {
+        project = parseProjectOrScene(JSON.stringify(p.project));
+      } catch (e) {
+        throw new ApiError("invalid_params", `project: ${(e as Error).message}`, "project");
+      }
+      let loaded: Project;
+      if (ctx.host.loadProject) loaded = ctx.host.loadProject(project);
+      else {
+        s.loadProject(project);
+        loaded = s.project;
+      }
+      ctx.timeReset(0);
+      return { name: loaded.name, cases: loaded.cases.length, active: loaded.active };
     },
   },
   {
@@ -3113,6 +3838,106 @@ export const COMMANDS: readonly CommandDef[] = [
         paper: (p.paper as "A4" | "Letter" | undefined) ?? "A4",
       };
       return createReport(host, o, p.format as ReportFormat, !!p.download && p.format !== "json");
+    },
+  },
+  {
+    name: "report.compare",
+    group: "query",
+    summary:
+      "Vergleichsbericht über mehrere Varianten (Task_54): Kopf mit Projekt und Lauf-Einstellungen, Übersicht (Rangfolge nach der Zielgröße, Vergleichstabelle mit Δ zur Bezugsvariante, bester Wert markiert), je Variante Notiz, Herkunft, Änderungen, Feldbild (gemeinsame Farbskala), Kennwerte, Bilanz und Genauigkeitsampel, Differenzfelder, Sensorgraphen über alle Varianten, Annahmen, Anhang (Projektdatei und Vergleichs-CSV). Werte = case.compare. Veraltete oder nicht gerechnete Varianten werden markiert (vorher case.run).",
+    params: {
+      format: {
+        type: "string",
+        enum: REPORT_FORMATS,
+        description: "pdf, html, markdown (ZIP mit Bildern) oder json",
+      },
+      ids: {
+        type: "array",
+        items: { type: "string", description: "ID der Variante" },
+        optional: true,
+        description: "Varianten in dieser Reihenfolge (mindestens zwei; Standard: alle)",
+      },
+      reference: {
+        type: "string",
+        optional: true,
+        description: "Bezugsvariante (Standard: gespeicherte, wenn gewählt, sonst die erste)",
+      },
+      target: {
+        type: "string",
+        optional: true,
+        description:
+          "Zielgröße für die Rangfolge: Zeilenschlüssel wie bei case.compare (field.max, sensor.<id>, …)",
+      },
+      direction: {
+        type: "string",
+        enum: ["min", "max"],
+        optional: true,
+        description: "Richtung der Zielgröße: min = kleiner besser (Standard), max = größer besser",
+      },
+      language: {
+        type: "string",
+        enum: ["de", "en"],
+        optional: true,
+        description: "Sprache (Standard: die der App)",
+      },
+      template: {
+        type: "string",
+        enum: ["short", "full"],
+        optional: true,
+        description: "short = nur Übersicht, full = vollständig (Standard)",
+      },
+      sections: {
+        type: "array",
+        optional: true,
+        items: { type: "string", enum: COMPARE_SECTION_IDS, description: "Abschnitt" },
+        description: `Abschnitte (statt der Vorlage): ${COMPARE_SECTION_IDS.join(", ")}`,
+      },
+      title: { type: "string", optional: true, description: "Titel (Standard: Variantenvergleich)" },
+      author: { type: "string", optional: true, description: "Autor" },
+      notes: { type: "string", optional: true, description: "Notizen/Fazit (reiner Text)" },
+      paper: {
+        type: "string",
+        enum: ["A4", "Letter"],
+        optional: true,
+        description: "Papierformat (Standard A4)",
+      },
+      download: {
+        type: "boolean",
+        optional: true,
+        description: "zusätzlich in der App herunterladen (Download-Ordner); nicht für json",
+      },
+    },
+    returns:
+      "json: Berichtsmodell (kind compare); sonst { fileName, mimeType, data (Base64), bytes, text? (markdown: bericht.md) }",
+    example: { format: "markdown", target: "field.max", direction: "min", template: "short" },
+    run: async ({ host }, p) => {
+      const language = (p.language as "de" | "en" | undefined) ?? host.locale();
+      const template = (p.template as TemplateId | undefined) ?? "full";
+      const target =
+        p.target !== undefined
+          ? { key: p.target as string, direction: (p.direction as "min" | "max" | undefined) ?? "min" }
+          : null;
+      return createCompareReport(
+        host,
+        {
+          ...(p.ids !== undefined ? { ids: p.ids as string[] } : {}),
+          ...(p.reference !== undefined ? { reference: p.reference as string } : {}),
+          target,
+        },
+        {
+          ...defaultCompareOptions(language),
+          template,
+          sections: p.sections
+            ? orderCompareSections(p.sections as CompareSectionId[])
+            : COMPARE_TEMPLATES[template],
+          title: (p.title as string | undefined) ?? "",
+          author: (p.author as string | undefined) ?? "",
+          notes: (p.notes as string | undefined) ?? "",
+          paper: (p.paper as "A4" | "Letter" | undefined) ?? "A4",
+        },
+        p.format as ReportFormat,
+        !!p.download && p.format !== "json",
+      );
     },
   },
   {

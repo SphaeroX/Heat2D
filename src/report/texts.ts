@@ -43,6 +43,18 @@ export const SHARED_UI_KEYS: Partial<Record<ReportTextKey, string>> = {
   "balance.error": "balance.error",
   "balance.timeStep": "balance.timeStep",
   "balance.resolution": "balance.resolution",
+  // Vergleichsbericht (Task_54) = Vergleichsansicht (Task_52)
+  "cmp.row.field": "res.field",
+  "cmp.stat.max": "res.stat.max",
+  "cmp.stat.mean": "res.stat.mean",
+  "cmp.stat.min": "res.stat.min",
+  "cmp.balance.supplied": "res.balance.supplied",
+  "cmp.balance.removed": "res.balance.removed",
+  "cmp.balance.relError": "res.balance.relError",
+  "cmp.status.current": "res.status.current",
+  "cmp.status.stale": "res.status.stale",
+  "cmp.status.missing": "res.status.missing",
+  "cmp.best": "res.best",
 };
 
 /** Text mit Platzhaltern {name}; fehlende Werte bleiben als Platzhalter sichtbar. */

@@ -52,6 +52,7 @@ Lies nur die Dateien, die für deine aktuelle Aufgabe relevant sind:
 - [docs/api.md](docs/api.md) – Lies das, bevor du Kommandos, Skripte oder die MCP-Anbindung nutzt oder änderst. Generiert aus `src/api/catalog.ts`.
 - [docs/mcp.md](docs/mcp.md) – Lies das, bevor du den MCP-Server, die Brücke zur App oder die Einrichtung in MCP-Clients änderst.
 - [docs/scene-format.md](docs/scene-format.md) – Lies das, bevor du Dokumentmodell, Szenendateien, Kommando-API oder Teilen änderst. JSON-Format v1, Einheiten, Versionierung.
+- [docs/project-format.md](docs/project-format.md) – Lies das, bevor du Projekte mit Varianten (Fälle), Projektdateien, `case.*`/`project.*` oder die Variantenleiste änderst.
 - [docs/user-guide.md](docs/user-guide.md) – Kurzanleitung für Nutzer (Funktionsumfang und Grenzen); bei neuen Funktionen oder geänderten Grenzen mitpflegen.
 - `docs/research/` – Lies die passende Aufarbeitung, bevor du Physik oder Numerik änderst.
 - [Roadmap/AGENTS.md](Roadmap/AGENTS.md) – Lies das, bevor du einen Task anlegst oder abarbeitest.

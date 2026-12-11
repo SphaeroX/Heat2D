@@ -54,6 +54,7 @@ let {
   particles = null,
   sunBeta = null,
   simTime = 0,
+  ghosts = [],
 }: {
   t: Translate;
   locale: Locale;
@@ -92,6 +93,8 @@ let {
   sunBeta?: number | null;
   /** simulierte Zeit, s – Lage bewegter Verschatter (Task_41) */
   simTime?: number;
+  /** Geisterkonturen der Ursprungs- bzw. Vergleichsvariante (Task_51), nur Darstellung */
+  ghosts?: readonly Shape[];
 } = $props();
 
 // Partikel (Task_38): Kreise in Durchmesser (mind. 3 px), vorgegebene Bewegung hohl; Quellen als Strecke mit
@@ -433,6 +436,7 @@ function input(e: PointerEvent | MouseEvent): PointerInput {
     type,
     shift: e.shiftKey,
     alt: e.altKey,
+    ctrl: e.ctrlKey || e.metaKey,
   };
 }
 function down(e: PointerEvent) {
@@ -537,6 +541,15 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
         {/each}
         {#each viewPrims.texts as tx}
           {#if tx.text}<text class="ol-x-text" x={tx.x} y={tx.y} text-anchor={tx.anchor}>{tx.text}</text>{/if}
+        {/each}
+      </g>
+    {/if}
+    {#if ghosts.length > 0}
+      <g data-testid="origin-ghosts" data-count={ghosts.length}>
+        {#each ghosts as g (g.id)}
+          {@const d = outline(g)}
+          <path class="ol-ghost-halo" fill-rule="evenodd" {d} />
+          <path class="ol-ghost" class:is-removed={!doc.shapes.some((s) => s.id === g.id)} fill-rule="evenodd" {d} data-ghost={g.id} />
         {/each}
       </g>
     {/if}
@@ -676,6 +689,18 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       <line class="ol-halo" x1={k.a[0]} y1={k.a[1]} x2={k.b[0]} y2={k.b[1]} />
       <line class="ol-ink ol-knife" x1={k.a[0]} y1={k.a[1]} x2={k.b[0]} y2={k.b[1]} data-testid="knife-line" />
     {/if}
+    {#if overlay.snap}
+      <g data-testid="snap-guides" data-count={overlay.snap.lines.length}>
+        {#each overlay.snap.lines as [a, b]}
+          <line class="ol-snap-halo" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
+          <line class="ol-snap" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} data-snap-line />
+        {/each}
+        {#if overlay.snap.point}
+          {@const q = overlay.snap.point}
+          <rect class="ol-snap-point" x={q[0] - 4} y={q[1] - 4} width="8" height="8" transform={`rotate(45 ${q[0]} ${q[1]})`} data-testid="snap-point" />
+        {/if}
+      </g>
+    {/if}
     {#if overlay.nodes}
       {#each overlay.nodes.points as n, i}
         {#each [n.in, n.out] as h}
@@ -776,6 +801,11 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
   {#if overlay.dims}
     <span class="ed-dim" data-testid="dims" style:left="{overlay.dims.at[0]}px" style:top="{overlay.dims.at[1]}px">
       {dimText(overlay.dims.w)} × {dimText(overlay.dims.h)} mm
+    </span>
+  {/if}
+  {#if overlay.offset}
+    <span class="ed-dim" data-testid="offset" style:left="{overlay.offset.at[0]}px" style:top="{overlay.offset.at[1]}px">
+      Δx {dimText(overlay.offset.dx)} · Δy {dimText(overlay.offset.dy)} mm
     </span>
   {/if}
 </div>

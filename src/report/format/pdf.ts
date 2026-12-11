@@ -3,7 +3,7 @@
 // wiederholtem Kopf, Fußzeile mit Seitenzahl, Szene und CSV als eingebettete Dateien, QR des Teilen-Links nur
 // bis 1 200 Zeichen. Ampel als Form (Kreis, Dreieck, Quadrat) + Text, nie nur Farbe.
 import type { AccuracyLevel } from "../../sim/balance";
-import type { Block, ReportModel } from "../model";
+import type { Block, Cell, ReportModel } from "../model";
 import { reportText } from "../texts";
 import { REPORT_THEME } from "../theme";
 import { base64, isWebUrl, utf8 } from "./encode";
@@ -47,6 +47,39 @@ export function levelShape(level: AccuracyLevel): Node {
   return { canvas: [shape], width: 9 };
 }
 
+/** Stern „bester Wert“ als Vektor (7 pt; Roboto hat kein ★) – Vergleichsbericht (Task_54) */
+export function bestShape(): Node {
+  const points = Array.from({ length: 10 }, (_, k) => {
+    const r = k % 2 === 0 ? 3.5 : 1.5;
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    return { x: Number((3.5 + r * Math.cos(a)).toFixed(2)), y: Number((4.5 + r * Math.sin(a)).toFixed(2)) };
+  });
+  return { canvas: [{ type: "polyline", closePath: true, points, color: C.text }], width: 9 };
+}
+
+/**
+ * Tabellenzelle; Markierungen des Vergleichsberichts nur, wenn gesetzt (Einzelbericht unverändert):
+ * Stufe als Form + Text, bester Wert fett mit Stern + Text darunter.
+ */
+function tableCell(m: ReportModel, c: Cell, num: boolean): Node {
+  const alignment = num ? "right" : "left";
+  if (!c.level && !c.mark) return { text: c.text, alignment };
+  if (c.level && !c.mark) return { columns: [levelShape(c.level), { text: c.text }], columnGap: 2 };
+  return {
+    stack: [
+      { text: c.text, bold: true, alignment },
+      {
+        columns: [
+          { text: "", width: "*" },
+          bestShape(),
+          { text: reportText(m.language, "cmp.best"), bold: true, width: "auto" },
+        ],
+        columnGap: 2,
+      },
+    ],
+  };
+}
+
 const tableLayout = {
   hLineWidth: (i: number) => (i === 0 ? 0 : 0.5),
   vLineWidth: () => 0,
@@ -82,9 +115,7 @@ function blockNode(m: ReportModel, b: Block, contentWidth: number): Node {
           widths: b.columns.map(() => "auto"),
           body: [
             b.columns.map((c, i) => ({ text: c, bold: true, alignment: b.numeric[i] ? "right" : "left" })),
-            ...b.rows.map((r) =>
-              r.map((c, i) => ({ text: c.text, alignment: b.numeric[i] ? "right" : "left" })),
-            ),
+            ...b.rows.map((r) => r.map((c, i) => tableCell(m, c, b.numeric[i] === true))),
           ],
         },
         layout: tableLayout,

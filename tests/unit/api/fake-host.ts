@@ -2,7 +2,9 @@
 // auf, damit Tests prüfen können, dass ein API-Kommando dieselbe Wirkung hat wie die Bedienaktion.
 
 import type { ApiHost, ApiSpeed, ApiStats, ApiTimeMode } from "../../../src/api/host";
-import { SceneHistory } from "../../../src/core/scene/history";
+import { addCase, projectFromScene } from "../../../src/core/project/project";
+import { ProjectSession } from "../../../src/core/project/session";
+import type { SceneHistory } from "../../../src/core/scene/history";
 import type { SceneDocument } from "../../../src/core/scene/types";
 import type { TempUnit } from "../../../src/core/units/units";
 import { DEFAULT_VIEW_SETTINGS, type ViewSettings } from "../../../src/render/view-settings";
@@ -66,7 +68,12 @@ export function fixtureScene(): SceneDocument {
 }
 
 export class FakeHost implements ApiHost {
-  readonly history: SceneHistory;
+  /** Projekt (Task_50): Variante A (Testszene, aktiv) und ihre Kopie B – für die Beispiele von case.* */
+  readonly cases: ProjectSession;
+  /** Historie der aktiven Variante */
+  get history(): SceneHistory {
+    return this.cases.history;
+  }
   running = false;
   steps = 0;
   resets = 0;
@@ -79,7 +86,7 @@ export class FakeHost implements ApiHost {
   steadyResult: SteadyResult | null = { converged: true, cancelled: false, iterations: 12, eta: 1e-9, ms: 5 };
 
   constructor(doc: SceneDocument = fixtureScene()) {
-    this.history = new SceneHistory(doc);
+    this.cases = new ProjectSession(addCase(projectFromScene(doc), { from: "C1" }).project);
     this.current = {
       backend: "gpu",
       running: false,
@@ -125,6 +132,9 @@ export class FakeHost implements ApiHost {
   load(doc: SceneDocument): SceneDocument {
     this.history.reset(doc);
     return doc;
+  }
+  session(): ProjectSession {
+    return this.cases;
   }
   setRunning(on: boolean): void {
     this.running = on;
@@ -185,6 +195,11 @@ export class FakeHost implements ApiHost {
   }
   gridLimit(): number | null {
     return null;
+  }
+  /** Task_52: gleichförmiges Feld im Gitter der Szene (für die Beispiele von case.run) */
+  async readField(): Promise<{ nx: number; ny: number; tRef: number; theta: Float32Array }> {
+    const g = this.history.doc.grid;
+    return { nx: g.nx, ny: g.ny, tRef: 293.15, theta: new Float32Array(g.nx * g.ny) };
   }
   /** Wärmetropfer (Task_35) */
   brush: { x: number; y: number; radius: number; power: number } | null = null;

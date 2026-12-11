@@ -2,11 +2,14 @@
 // API kennt weder DOM noch GPU. Laufzeitwerte nur in der Teilmenge, die Abfragen brauchen (strukturell
 // kompatibel mit `RuntimeStats` beider Laufzeiten).
 
+import type { ProjectSession } from "../core/project/session";
+import type { Project } from "../core/project/types";
 import type { Command } from "../core/scene/commands";
 import type { SceneDocument } from "../core/scene/types";
 import type { RgbaImage } from "../core/trace/trace";
 import type { TempUnit } from "../core/units/units";
 import type { ViewSettings } from "../render/view-settings";
+import type { DescribeChanges } from "../report/compare/model";
 import type { HistoryEntryInfo, HistoryInfo } from "../sim/history/ring";
 import type { AccuracyMode } from "../sim/modes";
 import type { SensorLog } from "../sim/sensors/log";
@@ -145,4 +148,27 @@ export interface ApiHost {
   reportPdf?(model: ReportModel): Promise<Uint8Array>;
   /** Datei herunterladen (App: Download-Ordner); fehlt: nicht unterstützt */
   download?(fileName: string, mimeType: string, bytes: Uint8Array): void;
+  /**
+   * Projekt mit Varianten (Task_50): Sitzung, deren aktive Variante `doc()`/`execute()` bedienen. Der Host
+   * übernimmt bei einem Wechsel (`onSwitch`) die neue Szene in die Laufzeit (t = 0). Fehlt: `case.*` und
+   * `project.*` sind nicht verfügbar.
+   */
+  session?(): ProjectSession;
+  /** Projekt laden (App: im CPU-Modus Gitter herunterrechnen); fehlt: `session().loadProject` */
+  loadProject?(p: Project): Project;
+  /**
+   * Temperaturfeld der Laufzeit (Task_52, Ergebnisse je Variante): T = tRef + θ, zeilenweise j·nx + i, j = 0
+   * unten; null ohne Feld. Fehlt: `case.run` ist nicht verfügbar.
+   */
+  readField?(): Promise<{ nx: number; ny: number; tRef: number; theta: ArrayLike<number> } | null>;
+  /**
+   * Wartet, bis die aktuelle Szene in der Laufzeit liegt und `stats()`/`log()` den letzten Stand zeigen
+   * (Task_52; App: Szene übernommen und Sensorwerte zurückgelesen). Fehlt: sofort.
+   */
+  settle?(): Promise<void>;
+  /**
+   * Änderungen einer Variante gegenüber ihrer Ursprungsvariante als Textzeilen in der Berichtssprache
+   * (Vergleichsbericht, Task_54; App: dieselben Zeilen wie „Änderungen“). Fehlt: Kurzform des Berichts.
+   */
+  describeChanges?: DescribeChanges;
 }

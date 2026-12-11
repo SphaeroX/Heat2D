@@ -26,6 +26,17 @@ import type {
 } from "../../core/scene/types";
 import { deleteNode, insertNode, moveHandle, moveNode, toggleSegment } from "./node-ops";
 import {
+  type PointSnap,
+  placeSnapped,
+  type SnapGuide,
+  type SnapPin,
+  type SnapTarget,
+  shapeTarget,
+  snapMove,
+  snapPoint,
+  snapTargets,
+} from "./object-snap";
+import {
   containsPoint,
   HANDLES,
   type Handle,
@@ -84,8 +95,10 @@ export interface PointerInput {
   y: number;
   type: "mouse" | "pen" | "touch";
   shift?: boolean;
-  /** Alt: Fangraster aus (Zoom-Werkzeug: herauszoomen) */
+  /** Alt: Fangraster und Objektfang aus (Zoom-Werkzeug: herauszoomen) */
   alt?: boolean;
+  /** Strg bzw. Cmd: Rechteck/Ellipse aus der Mitte aufziehen (Task_49) */
+  ctrl?: boolean;
 }
 
 export interface EditorHost {
@@ -122,6 +135,12 @@ export interface EditorHost {
   setSelection?(ids: readonly string[]): void;
   /** Hinweis an den Nutzer (i18n-Schlüssel ohne Präfix, z. B. "freehand.selfIntersection") */
   notify?(key: string): void;
+  /**
+   * Formen der Ursprungs- bzw. Vergleichsvariante, die als Geisterkonturen überlagert sind (Task_51; leer, wenn
+   * die Überlagerung aus ist). Sie sind Fangziele; ein verschobener Körper rastet exakt auf seiner Ursprungslage
+   * ein. Dieselbe Liste (gleiches Array) solange sich nichts ändert – sie wird je Array zwischengespeichert.
+   */
+  ghosts?(): readonly Shape[];
 }
 
 /** Knoten im Bildschirm: Lage und (falls gekrümmt) Griffenden. */
@@ -162,6 +181,10 @@ export interface EditorOverlay {
   } | null;
   /** Wärmetropfer (Task_35): Mittelpunkt und Radius (Bildschirm), kühlen; null ohne gedrückten Tropfer */
   brush: { at: [number, number]; r: number; cool: boolean } | null;
+  /** Objektfang (Task_49): Hilfslinien und Fangpunkt (Bildschirm); null ohne Fang */
+  snap: { lines: [[number, number], [number, number]][]; point: [number, number] | null } | null;
+  /** Versatz beim Verschieben (m) am Zeiger (Task_49) */
+  offset: { dx: number; dy: number; at: [number, number] } | null;
 }
 
 type Gesture =
@@ -174,7 +197,7 @@ type Gesture =
   | { kind: "sensorDraw"; sensor: SensorKind; a: Point }
   | { kind: "sensorMove"; id: string; start: Point; orig: Sensor }
   | { kind: "annotMove"; id: string; start: Point; orig: Annotation }
-  | { kind: "draw"; shape: "rect" | "ellipse"; a: Point }
+  | { kind: "draw"; shape: "rect" | "ellipse"; a: Point; as: PointSnap | null }
   | { kind: "move"; id: string; start: Point; orig: Shape }
   | { kind: "resize"; id: string; handle: Handle; orig: Shape }
   | { kind: "rotate"; origs: Shape[]; pivot: Point; start: Point }
@@ -184,7 +207,15 @@ type Gesture =
   | { kind: "pinch" }
   | { kind: "splineNode"; at: Point; start: [number, number]; out: Point | null }
   | { kind: "freehand"; pts: [number, number][]; type: PointerInput["type"] }
-  | { kind: "knife"; a: [number, number]; b: [number, number]; type: PointerInput["type"] }
+  | {
+      kind: "knife";
+      a: [number, number];
+      b: [number, number];
+      type: PointerInput["type"];
+      /** Endpunkte vom Objektfang gefangen (Task_49) */
+      aSnap: boolean;
+      bSnap: boolean;
+    }
   | { kind: "brush"; at: [number, number]; cool: boolean }
   | { kind: "nodePending"; start: [number, number]; target: NodeTarget }
   | { kind: "nodeDrag"; target: NodeTarget; orig: Shape; valid: Geometry | null };
@@ -206,6 +237,18 @@ const ROTATE_STEP = Math.PI / 12;
 export const ROTATE_HANDLE_PX = 24;
 /** Trefferradius des Drehpunkt-Markers (px); Touch kleiner als ein Griff, damit Verschieben möglich bleibt. */
 const PIVOT_PX = { mouse: 6, pen: 8, touch: 12 } as const;
+/** Fangweite des Objektfangs (px, Task_49): wie der Drehpunkt-Marker, Touch etwas größer als die Maus. */
+const OBJECT_SNAP_PX = { mouse: 6, pen: 8, touch: 12 } as const;
+/** Verlängerung gefangener Messer-Endpunkte über den Rand hinaus (Anteil der Gebietsgröße, > Streifenbreite). */
+/**
+ * Liegt der Zeiger (bzw. beim Verschieben der Versatz) bis auf diesen Bruchteil eines Pixels genau auf dem
+ * Fangraster, gewinnt das Raster vor dem Objektfang: so bleiben Eingaben exakt auf Rasterpunkten (Tests,
+ * Skripte, Tastatur) unverändert; echte Zeigerlagen treffen das praktisch nie.
+ */
+const GRID_EXACT_PX = 1e-3;
+/** keine Überlagerung (Task_51): gleiches Array, damit der Zwischenspeicher der Fangziele greift */
+const NO_GHOSTS: readonly Shape[] = [];
+const KNIFE_EXTEND = 4e-6;
 const WHEEL_ZOOM = 0.0015;
 /** Trefferradius eines Sensor-Pins (px): Pin 14 px; Touch halbe --touch-target. */
 const SENSOR_PX = { mouse: 8, pen: 10, touch: 22 } as const;
@@ -229,6 +272,8 @@ export class EditorController {
   private lastDoc: SceneDocument | null = null;
   /** aktive Zeiger (für Zwei-Finger-Gesten) */
   private readonly pointers = new Map<number, [number, number]>();
+  /** Auswahl beim Aufsetzen des ersten Fingers (Zwei-Finger-Drehen nur für eine schon gewählte Form) */
+  private selectedAtFirstDown: string | null = null;
   private pinchStart: { d: number; mid: [number, number]; view: View } | null = null;
   private readonly listeners = new Set<() => void>();
   /** offener Spline: Knoten in Welt (Griffe relativ) */
@@ -253,6 +298,19 @@ export class EditorController {
     at: null,
     dir: null,
   };
+
+  /** Objektfang an/aus (Task_49; Editoreinstellung, Standard an) */
+  objectSnap = true;
+  /** Hilfslinien und Fangpunkt der laufenden Geste bzw. des Zeigers (Welt) */
+  private snapShown: { guides: SnapGuide[]; marker: Point | null } | null = null;
+  private targetCache: {
+    doc: SceneDocument;
+    ghosts: readonly Shape[];
+    key: string;
+    targets: SnapTarget[];
+  } | null = null;
+  /** Versatz-Chip beim Verschieben */
+  private offsetChip: EditorOverlay["offset"] = null;
 
   constructor(private readonly host: EditorHost) {}
 
@@ -302,7 +360,118 @@ export class EditorController {
         g?.kind === "brush"
           ? { at: [g.at[0], g.at[1]], r: (this.host.brushRadius?.() ?? 0) * v.scale, cool: g.cool }
           : null,
+      snap: this.snapShown
+        ? {
+            lines: this.snapShown.guides.map((q) => [worldToScreen(v, q.a), worldToScreen(v, q.b)]),
+            point: this.snapShown.marker ? worldToScreen(v, this.snapShown.marker) : null,
+          }
+        : null,
+      offset: this.offsetChip,
     };
+  }
+
+  // ---- Objektfang (Task_49) ----
+
+  /**
+   * Fangziele des aktuellen Dokuments ohne `exclude`, dazu die Geisterkonturen der Überlagerung (Task_51; auch
+   * die des gezogenen Körpers selbst) – zwischengespeichert je Dokumentstand und Geisterliste.
+   */
+  private targets(exclude: readonly string[] = []): SnapTarget[] {
+    const doc = this.host.doc();
+    const ghosts = this.ghostShapes();
+    const key = exclude.join("\u0000");
+    const c = this.targetCache;
+    if (c && c.doc === doc && c.ghosts === ghosts && c.key === key) return c.targets;
+    const targets = [...snapTargets(doc, exclude), ...ghosts.map((g) => ({ ...shapeTarget(g), id: null }))];
+    this.targetCache = { doc, ghosts, key, targets };
+    return targets;
+  }
+
+  private ghostShapes(): readonly Shape[] {
+    return this.host.ghosts?.() ?? NO_GHOSTS;
+  }
+
+  /**
+   * Fang an der Ursprungslage (Task_51): Hat der gezogene Körper eine Geisterkontur mit gleicher Geometrie und
+   * Drehung und liegt der Versatz innerhalb der Fangweite, übernimmt er deren Lage exakt (gleiche Zahlen).
+   */
+  private originSnap(orig: Shape, dx: number, dy: number, p: PointerInput): { x: number; y: number } | null {
+    const g = this.ghostShapes().find((s) => s.id === orig.id);
+    if (!g || g.transform.rotation !== orig.transform.rotation) return null;
+    if (JSON.stringify(g.geometry) !== JSON.stringify(orig.geometry)) return null;
+    const ox = g.transform.x - orig.transform.x;
+    const oy = g.transform.y - orig.transform.y;
+    const tol = this.snapTol(p);
+    if (Math.hypot(dx - ox, dy - oy) * tol.scale > tol.px) return null;
+    return { x: g.transform.x, y: g.transform.y };
+  }
+
+  /**
+   * Je Achse: liegt das Ziel neben dem Fangraster? Nur dann darf `placeSnapped` die Ausdehnung um Rundungsreste
+   * variieren – auf dem Raster bleiben Maße wie bisher glatt (z. B. 0,1 statt 0,10000000000000002).
+   */
+  private offGrid(x: SnapPin | null, y: SnapPin | null): [boolean, boolean] {
+    const st = snapStep(this.host.view().scale);
+    return [!!x && snap(x.value, st) !== x.value, !!y && snap(y.value, st) !== y.value];
+  }
+
+  private snapTol(p: PointerInput) {
+    return { px: OBJECT_SNAP_PX[p.type], scale: this.host.view().scale };
+  }
+
+  /**
+   * Weltpunkt unter dem Zeiger mit Objektfang (Vorrang) und Fangraster für die nicht gefangenen Achsen; Alt
+   * schaltet beides aus. `axesOnly`: nur Rahmenlinien (Skalieren). Setzt die Hilfslinien des Overlays.
+   */
+  private snapAt(
+    p: { x: number; y: number; type: PointerInput["type"]; alt?: boolean },
+    opts: { exclude?: readonly string[]; axesOnly?: boolean; show?: boolean; grid?: boolean } = {},
+  ): { point: Point; snap: PointSnap | null } {
+    const v = this.host.view();
+    const w = screenToWorld(v, [p.x, p.y]);
+    if (p.alt) return { point: w, snap: null };
+    let os: PointSnap | null = null;
+    if (this.objectSnap) {
+      let ts = this.targets(opts.exclude);
+      if (opts.axesOnly) ts = ts.map((t) => ({ ...t, nodes: [], edges: [] }));
+      os = snapPoint(w, ts, { px: OBJECT_SNAP_PX[p.type], scale: v.scale });
+      if (!os.x && !os.y) os = null;
+    }
+    const st = snapStep(v.scale);
+    const g = (x: number) => (opts.grid === false ? x : snap(x, st));
+    if (os && opts.grid !== false) {
+      const exact = (x: number) => Math.abs(snap(x, st) - x) * v.scale < GRID_EXACT_PX;
+      const ex = exact(w[0]);
+      const ey = exact(w[1]);
+      if (ex || ey) os = ex && ey ? null : { ...os, x: !ex && os.x, y: !ey && os.y };
+      if (os && !os.x && !os.y) os = null;
+    }
+    const point: Point = [os?.x ? os.point[0] : g(w[0]), os?.y ? os.point[1] : g(w[1])];
+    if (opts.show !== false) this.showSnap(os);
+    return { point, snap: os };
+  }
+
+  private showSnap(s: { guides: SnapGuide[]; marker: Point | null } | null, extra: SnapGuide[] = []): void {
+    const guides = [...extra, ...(s?.guides ?? [])];
+    this.snapShown = guides.length > 0 || s?.marker ? { guides, marker: s?.marker ?? null } : null;
+  }
+
+  /** Verschiebt die Auswahl um (dx, dy) Fangweiten (Pfeiltasten); gesperrte Formen bleiben. Ein Kommando. */
+  nudgeSelection(dx: number, dy: number): boolean {
+    const shapes = this.selectedShapes();
+    if (shapes.length === 0) return false;
+    const st = snapStep(this.host.view().scale);
+    const free = shapes.filter((s) => !shapeLock(s).position);
+    if (free.length < shapes.length) this.host.notify?.("lock.locked");
+    const cmds: Command[] = free.map((s) => ({
+      type: "transformShape",
+      id: s.id,
+      transform: { x: s.transform.x + dx * st, y: s.transform.y + dy * st },
+    }));
+    if (cmds.length === 0) return false;
+    this.host.commit(cmds.length === 1 ? (cmds[0] as Command) : { type: "batch", commands: cmds });
+    this.changed();
+    return true;
   }
 
   // ---- Austrittsfläche (Task_30) ----
@@ -616,6 +785,7 @@ export class EditorController {
   }
 
   down(p: PointerInput): void {
+    if (this.pointers.size === 0) this.selectedAtFirstDown = this.host.selected();
     this.pointers.set(p.id, [p.x, p.y]);
     if (this.pointers.size === 2 && p.type === "touch") {
       // zweiter Finger: laufende Geste verwerfen, Pinch/Schwenken beginnen
@@ -661,7 +831,7 @@ export class EditorController {
         this.polygonClick(p);
         return;
       case "spline": {
-        const at = this.world(p, !p.alt);
+        const at = this.snapAt(p).point;
         this.gesture = { kind: "splineNode", at, start, out: null };
         return;
       }
@@ -669,10 +839,12 @@ export class EditorController {
         this.gesture = { kind: "freehand", pts: [start], type: p.type };
         this.changed();
         return;
-      case "knife":
-        this.gesture = { kind: "knife", a: start, b: start, type: p.type };
+      case "knife": {
+        const a = this.knifePoint(p);
+        this.gesture = { kind: "knife", a: a.at, b: a.at, type: p.type, aSnap: a.snapped, bSnap: false };
         this.changed();
         return;
+      }
       case "thermometer":
       case "heatFlux":
       case "areaMean":
@@ -767,13 +939,16 @@ export class EditorController {
     }
     if (this._tool === "polygon" && !g) {
       this.polyType = p.type;
-      this.polyPointer = [p.x, p.y];
-      this.polygonPreview(p);
+      const w = this.polyPoint(p);
+      // Gummiband zum gefangenen bzw. eingerasteten Punkt, sonst zum Zeiger
+      this.polyPointer =
+        this.snapShown || (p.shift && this.poly.length > 0) ? worldToScreen(this.host.view(), w) : [p.x, p.y];
+      this.polygonPreview(w);
       this.changed();
       return;
     }
     if (this._tool === "spline" && !g) {
-      this.splPointer = this.world(p, !p.alt);
+      this.splPointer = this.snapAt(p).point;
       this.changed();
       return;
     }
@@ -784,7 +959,9 @@ export class EditorController {
       return;
     }
     if (g.kind === "knife") {
-      g.b = this.knifeEnd(g.a, p);
+      const e = this.knifeEnd(g.a, p);
+      g.b = e.at;
+      g.bSnap = e.snapped;
       this.changed();
       return;
     }
@@ -843,8 +1020,23 @@ export class EditorController {
         return;
       }
       case "draw": {
-        const b = this.world(p, snapOn);
-        const pl = shapeFromDrag(cur.shape, cur.a, b, { square: p.shift, minSize: this.minSize() });
+        const b = this.snapAt(p, { show: false });
+        const a = cur.a;
+        const center = !!p.ctrl;
+        let pl = shapeFromDrag(cur.shape, a, b.point, { square: p.shift, minSize: this.minSize(), center });
+        if (snapOn) {
+          // gefangene Seite exakt auf den Zielwert (b vor a; aus der Mitte: a ist die Mitte)
+          const pin = (axis: 0 | 1): SnapPin | null => {
+            const hi = (b.point[axis] as number) >= (a[axis] as number);
+            if (axis === 0 ? b.snap?.x : b.snap?.y)
+              return { feature: hi ? "max" : "min", value: b.point[axis] as number };
+            if (axis === 0 ? cur.as?.x : cur.as?.y)
+              return { feature: center ? "mid" : hi ? "min" : "max", value: a[axis] as number };
+            return null;
+          };
+          pl = placeSnapped(pl, { x: pin(0), y: pin(1) }, { resize: this.offGrid(pin(0), pin(1)) });
+        }
+        this.showSnap(snapOn ? b.snap : null, snapOn ? (cur.as?.guides ?? []) : []);
         this.showPreview(this.addCommand(cur.shape, pl));
         this.setDims(pl, p);
         return;
@@ -853,28 +1045,91 @@ export class EditorController {
         const w = screenToWorld(this.host.view(), [p.x, p.y]);
         let dx = w[0] - cur.start[0];
         let dy = w[1] - cur.start[1];
+        let lockX = false;
+        let lockY = false;
         if (p.shift) {
-          if (Math.abs(dx) > Math.abs(dy)) dy = 0;
-          else dx = 0;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            dy = 0;
+            lockY = true;
+          } else {
+            dx = 0;
+            lockX = true;
+          }
+        }
+        let pins: { x: SnapPin | null; y: SnapPin | null } = { x: null, y: null };
+        const home = snapOn && this.objectSnap ? this.originSnap(cur.orig, dx, dy, p) : null;
+        if (home) {
+          // Ursprungslage (Task_51): exakt dieselben Zahlen, keine weitere Rasterung
+          this.showSnap({ guides: [], marker: [home.x, home.y] });
+          this.offsetChip = {
+            dx: home.x - cur.orig.transform.x,
+            dy: home.y - cur.orig.transform.y,
+            at: [p.x, p.y],
+          };
+          this.showPreview({ type: "transformShape", id: cur.id, transform: home });
+          this.changed();
+          return;
         }
         if (snapOn) {
+          if (this.objectSnap) {
+            const v = this.host.view();
+            const st0 = snapStep(v.scale);
+            const exact = (d: number) => Math.abs(snap(d, st0) - d) * v.scale < GRID_EXACT_PX;
+            const r = snapMove(cur.orig, dx, dy, this.targets([cur.id]), this.snapTol(p), {
+              lockX: lockX || exact(dx),
+              lockY: lockY || exact(dy),
+            });
+            pins = r;
+            if (r.x) dx = r.dx;
+            if (r.y) dy = r.dy;
+            this.showSnap(r);
+          }
           const st = snapStep(this.host.view().scale);
-          dx = snap(dx, st);
-          dy = snap(dy, st);
-        }
-        const pl = moveShape(cur.orig, dx, dy);
+          if (!pins.x) dx = snap(dx, st);
+          if (!pins.y) dy = snap(dy, st);
+        } else this.showSnap(null);
+        const pl = placeSnapped(moveShape(cur.orig, dx, dy), pins);
+        this.offsetChip = {
+          dx: pl.transform.x - cur.orig.transform.x,
+          dy: pl.transform.y - cur.orig.transform.y,
+          at: [p.x, p.y],
+        };
         this.showPreview({
           type: "transformShape",
           id: cur.id,
           transform: { x: pl.transform.x, y: pl.transform.y },
         });
+        this.changed();
         return;
       }
       case "resize": {
-        const pl = resizeShape(cur.orig, cur.handle, this.world(p, snapOn), {
+        // Objektfang nur an Rahmenlinien und nur ungedreht (dann sind lokale Kanten Weltkanten)
+        const flat = cur.orig.transform.rotation === 0;
+        const q = flat
+          ? this.snapAt(p, { exclude: [cur.id], axesOnly: true, show: false })
+          : { point: this.world(p, snapOn), snap: null };
+        const pl0 = resizeShape(cur.orig, cur.handle, q.point, {
           keepAspect: p.shift,
           minSize: this.minSize(),
         });
+        const mu = { l: -1, r: 1, tl: -1, bl: -1, tr: 1, br: 1, t: 0, b: 0 }[cur.handle];
+        const mv = { t: 1, b: -1, tl: 1, tr: 1, bl: -1, br: -1, l: 0, r: 0 }[cur.handle];
+        const xs = mu !== 0 && !!q.snap?.x;
+        const ys = mv !== 0 && !!q.snap?.y;
+        const px: SnapPin | null = xs ? { feature: mu > 0 ? "max" : "min", value: q.point[0] } : null;
+        const py: SnapPin | null = ys ? { feature: mv > 0 ? "max" : "min", value: q.point[1] } : null;
+        const pl = placeSnapped(pl0, { x: px, y: py }, { resize: this.offGrid(px, py) });
+        // nur die Hilfslinien der bewegten Achsen
+        this.showSnap(
+          q.snap
+            ? {
+                guides: q.snap.guides.filter((g) =>
+                  g.a[0] === g.b[0] ? xs : g.a[1] === g.b[1] ? ys : false,
+                ),
+                marker: null,
+              }
+            : null,
+        );
         this.showPreview(this.placeCommand(cur.id, pl));
         this.setDims(pl, p);
         return;
@@ -931,6 +1186,8 @@ export class EditorController {
     this.pointers.delete(p.id);
     const g = this.gesture;
     if (!g) return;
+    this.snapShown = null;
+    this.offsetChip = null;
     if (g.kind === "brush") {
       this.gesture = null;
       this.host.heatBrush?.(null);
@@ -974,8 +1231,9 @@ export class EditorController {
     }
     if (g.kind === "knife") {
       this.gesture = null;
-      const b = this.knifeEnd(g.a, p);
-      if (dist(g.a, b) >= DRAG_PX[g.type]) this.finishKnife(g.a, b);
+      const e = this.knifeEnd(g.a, p);
+      this.snapShown = null;
+      if (dist(g.a, e.at) >= DRAG_PX[g.type]) this.finishKnife(g.a, e.at, g.aSnap, e.snapped);
       this.changed();
       return;
     }
@@ -1057,6 +1315,8 @@ export class EditorController {
     if (g?.kind === "brush") this.host.heatBrush?.(null);
     this.dims = null;
     this.angleChip = null;
+    this.snapShown = null;
+    this.offsetChip = null;
     if (
       this.lastDoc ||
       this.poly.length > 0 ||
@@ -1142,9 +1402,25 @@ export class EditorController {
     return true;
   }
 
+  /**
+   * Nächster Polygonpunkt: Umschalt rastet die Richtung ab dem letzten Punkt auf 15° (Länge aufs Fangraster,
+   * Task_49), sonst Objektfang und Fangraster.
+   */
+  private polyPoint(p: PointerInput): Point {
+    const last = this.poly[this.poly.length - 1];
+    if (!p.shift || !last) return this.snapAt(p).point;
+    this.snapShown = null;
+    const v = this.host.view();
+    const w = screenToWorld(v, [p.x, p.y]);
+    const ang = snapAngle(Math.atan2(w[1] - last[1], w[0] - last[0]), ROTATE_STEP);
+    let len = Math.hypot(w[0] - last[0], w[1] - last[1]);
+    if (!p.alt) len = snap(len, snapStep(v.scale));
+    return [last[0] + len * Math.cos(ang), last[1] + len * Math.sin(ang)];
+  }
+
   private polygonClick(p: PointerInput): void {
     this.polyType = p.type;
-    const w = this.world(p, !p.alt);
+    const w = this.polyPoint(p);
     const v = this.host.view();
     const r = CLOSE_PX[p.type];
     const first = this.poly[0];
@@ -1163,7 +1439,7 @@ export class EditorController {
     if (next.length >= 3 && !isSimplePolygon(next) && !this.openChainOk(next)) return;
     this.poly = next;
     this.polyPointer = [p.x, p.y];
-    this.polygonPreview(p);
+    this.polygonPreview(w);
     this.changed();
   }
 
@@ -1178,9 +1454,8 @@ export class EditorController {
     return true;
   }
 
-  private polygonPreview(p: PointerInput): void {
+  private polygonPreview(cur: Point): void {
     if (this.poly.length < 2) return;
-    const cur = this.world(p, !p.alt);
     const pts = [...this.poly, cur];
     if (!isSimplePolygon(pts)) return;
     this.showPreview(this.addCommand("polygon", polygonFromPoints(pts), "preview"));
@@ -1191,9 +1466,8 @@ export class EditorController {
     switch (g.target) {
       case "draw": {
         const kind = this._tool === "ellipse" ? "ellipse" : "rect";
-        const a = screenToWorld(v, g.start);
-        const st = snapStep(v.scale);
-        this.gesture = { kind: "draw", shape: kind, a: p.alt ? a : [snap(a[0], st), snap(a[1], st)] };
+        const a = this.snapAt({ x: g.start[0], y: g.start[1], type: p.type, alt: p.alt });
+        this.gesture = { kind: "draw", shape: kind, a: a.point, as: a.snap };
         return;
       }
       case "move": {
@@ -1247,12 +1521,14 @@ export class EditorController {
     return this.placementsCommand(items);
   }
 
-  /** Zwei Finger auf der ausgewählten, drehbaren Form → Drehgeste. */
+  /** Zwei Finger auf der (schon vor der Geste) ausgewählten, drehbaren Form → Drehgeste. */
   private twistStart(a: [number, number], b: [number, number]): Extract<Gesture, { kind: "twist" }> | null {
     if (this._tool !== "select" || this.nodeId) return null;
     const s = this.selectedShape();
     const pivot = this.pivot();
     if (!s || !pivot || shapeLock(s).rotation) return null;
+    // erst der erste Finger hat die Form gewählt: Pinch-Zoom statt Drehen (docs/design.md, Touch)
+    if (s.id !== this.selectedAtFirstDown) return null;
     const v = this.host.view();
     const tol = HANDLE_PX.touch / v.scale;
     if (!containsPoint(s, screenToWorld(v, a), tol) || !containsPoint(s, screenToWorld(v, b), tol))
@@ -1571,20 +1847,49 @@ export class EditorController {
 
   // ---------- Messer (Task_48) ----------
 
-  /** Endpunkt der Schnittlinie; Umschalt rastet die Richtung auf 15°. */
-  private knifeEnd(a: [number, number], p: PointerInput): [number, number] {
-    if (!p.shift) return [p.x, p.y];
-    const L = Math.hypot(p.x - a[0], p.y - a[1]);
-    const ang = Math.round(Math.atan2(p.y - a[1], p.x - a[0]) / ROTATE_STEP) * ROTATE_STEP;
-    return [a[0] + L * Math.cos(ang), a[1] + L * Math.sin(ang)];
+  /** Messerpunkt (Bildschirm) mit Objektfang, ohne Fangraster (Task_49). */
+  private knifePoint(p: PointerInput): { at: [number, number]; snapped: boolean } {
+    const s = this.snapAt(p, { grid: false });
+    return s.snap
+      ? { at: worldToScreen(this.host.view(), s.point), snapped: true }
+      : { at: [p.x, p.y], snapped: false };
   }
 
-  /** Schneidet die ausgewählten Körper (ohne Auswahl: alle) entlang a–b; Teile danach ausgewählt. */
-  private finishKnife(a: [number, number], b: [number, number]): void {
+  /** Endpunkt der Schnittlinie; Umschalt rastet die Richtung auf 15°, sonst Objektfang. */
+  private knifeEnd(a: [number, number], p: PointerInput): { at: [number, number]; snapped: boolean } {
+    if (!p.shift) return this.knifePoint(p);
+    this.snapShown = null;
+    const L = Math.hypot(p.x - a[0], p.y - a[1]);
+    const ang = Math.round(Math.atan2(p.y - a[1], p.x - a[0]) / ROTATE_STEP) * ROTATE_STEP;
+    return { at: [a[0] + L * Math.cos(ang), a[1] + L * Math.sin(ang)], snapped: false };
+  }
+
+  /**
+   * Schneidet die ausgewählten Körper (ohne Auswahl: alle) entlang a–b; Teile danach ausgewählt. Gefangene
+   * Endpunkte liegen genau auf einer Kontur: die Linie läuft dort minimal darüber hinaus, damit der Schnitt
+   * durchtrennt (Task_49).
+   */
+  private finishKnife(a: [number, number], b: [number, number], aSnap = false, bSnap = false): void {
     const v = this.host.view();
     const doc = this.host.doc();
     const sel = (this.host.selection?.() ?? []).filter((id) => doc.shapes.some((s) => s.id === id));
-    const line = [...screenToWorld(v, a), ...screenToWorld(v, b)];
+    const wa = screenToWorld(v, a);
+    const wb = screenToWorld(v, b);
+    const L = Math.hypot(wb[0] - wa[0], wb[1] - wa[1]);
+    if (L > 0 && (aSnap || bSnap)) {
+      const e = (KNIFE_EXTEND * Math.max(doc.domain.width, doc.domain.height)) / L;
+      const ex = (wb[0] - wa[0]) * e;
+      const ey = (wb[1] - wa[1]) * e;
+      if (aSnap) {
+        wa[0] -= ex;
+        wa[1] -= ey;
+      }
+      if (bSnap) {
+        wb[0] += ex;
+        wb[1] += ey;
+      }
+    }
+    const line = [...wa, ...wb];
     const info = { locked: 0 };
     try {
       const cmd = knifeShapes(doc, line, sel.length > 0 ? sel : undefined, info);

@@ -76,6 +76,11 @@ export interface Runtime {
    * verkürzt; ∞ = keine Grenze.
    */
   setTimeLimit(t: number): void;
+  /**
+   * Task_52: die zuletzt übergebene Szene liegt im Löser (auch ein ausstehender Reset nach `loadScene` ist
+   * erledigt). Grundlage für „Variante rechnen“: erst dann gelten Feld, Sensoren und `solveSteady`.
+   */
+  readonly settled: boolean;
   /** Temperaturfeld für den Bildexport (Task_19): θ = T − T_ref zeilenweise, j = 0 unten; null ohne Feld. */
   readField(): Promise<FieldSnapshot | null>;
   /** Zusatzansichten (Task_33): Feld und je nach Wunsch Wärmestrom/Geschwindigkeit; null ohne Feld. */

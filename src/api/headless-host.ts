@@ -2,7 +2,10 @@
 // selben Thread, ohne DOM. Für Tests der MCP-Kette und für Skripte ohne Oberfläche. Gleiches Verhalten wie der
 // CPU-Modus der App (Gitter wie geladen; keine Strömung).
 
-import { SceneHistory } from "../core/scene/history";
+import { projectFromScene } from "../core/project/project";
+import { ProjectSession } from "../core/project/session";
+import type { Project } from "../core/project/types";
+import type { SceneHistory } from "../core/scene/history";
 import { sceneSensors } from "../core/scene/sensors";
 import type { SceneDocument } from "../core/scene/types";
 import type { TempUnit } from "../core/units/units";
@@ -21,7 +24,11 @@ import type { ApiHost, ApiSpeed, ApiStats, ApiTimeMode } from "./host";
 const STEPS_PER_FRAME = 200;
 
 export class HeadlessHost implements ApiHost {
-  readonly history: SceneHistory;
+  /** Projekt mit Varianten (Task_50); `history` ist die Historie der aktiven Variante */
+  readonly cases: ProjectSession;
+  get history(): SceneHistory {
+    return this.cases.history;
+  }
   private readonly engine = new CpuEngine();
   private api: HeatApi | null = null;
   private running = false;
@@ -38,8 +45,9 @@ export class HeadlessHost implements ApiHost {
   private tempUnit: TempUnit = "K";
 
   constructor(doc: SceneDocument) {
-    this.history = new SceneHistory(doc);
-    this.history.subscribe((d) => this.apply(d, false));
+    this.cases = new ProjectSession(projectFromScene(doc));
+    // Wechsel der Variante: neue Szene ab t = 0, Sensorverlauf neu
+    this.cases.subscribe((d, switched) => this.apply(d, switched));
     this.apply(doc, true);
   }
 
@@ -102,6 +110,13 @@ export class HeadlessHost implements ApiHost {
     this.history.reset(doc);
     this.apply(doc, true);
     return doc;
+  }
+  session(): ProjectSession {
+    return this.cases;
+  }
+  loadProject(p: Project): Project {
+    this.cases.loadProject(p);
+    return this.cases.project;
   }
   /** Wärmetropfer (Task_35): gilt für die folgenden Bilder */
   private brush: { x: number; y: number; radius: number; power: number } | null = null;
@@ -215,5 +230,16 @@ export class HeadlessHost implements ApiHost {
   }
   gridLimit(): number | null {
     return CPU_MAX_GRID;
+  }
+  /** Task_52: Feld des letzten Bilds */
+  async readField(): Promise<{ nx: number; ny: number; tRef: number; theta: Float32Array } | null> {
+    await this.pending;
+    const f = this.frame;
+    return f ? { nx: f.nx, ny: f.ny, tRef: f.tRef, theta: f.theta.slice() } : null;
+  }
+  /** Task_52: Szene liegt im Rechenkern, letztes Bild ausgewertet */
+  async settle(): Promise<void> {
+    while (this.looping) await new Promise((r) => setTimeout(r, 0));
+    await this.pending;
   }
 }

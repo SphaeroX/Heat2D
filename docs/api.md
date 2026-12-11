@@ -224,6 +224,336 @@ Alles verschieben/skalieren (Task_42) in einem Schritt: p' = origin + scale·(p 
 await heat.call("scene.transformAll", {"scale":0.5,"dx":"10 mm"});
 ```
 
+## Projekt und Varianten
+
+### `case.list`
+
+Listet die Varianten (Fälle) des Projekts in Leistenreihenfolge mit ID, Name, Notiz, Ursprungsvariante (basedOn) und Herkunft; dazu die aktive Variante. Alle übrigen Kommandos wirken auf die aktive Variante.
+
+- Bearbeitung: nein
+- Rückgabe: { active, cases: [{ id, name, note, basedOn, origin, active }] } (basedOn/origin null, wenn nicht gesetzt)
+
+```js
+await heat.call("case.list", {});
+```
+
+### `case.add`
+
+Legt eine Variante an: Kopie einer Variante (from, Standard: die aktive; behält die IDs von Formen, Sensoren und Objekten, basedOn = from) oder mit empty eine leere Szene mit deren Einstellungen (Gebiet, Gitter, Ränder, Materialien). Neue Varianten stehen am Ende der Leiste; mit select (Standard) wird sie aktiv und die Simulation beginnt für sie bei t = 0.
+
+- Bearbeitung: nein
+- Rückgabe: { id, name } der neuen Variante
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `from` | Text | nein | ID der Vorlage (Standard: aktive Variante) |
+| `empty` | true/false | nein | leer statt Kopie (ohne basedOn) |
+| `name` | Text | nein | Name (Standard: nächster freier Buchstabe A, B, C …) |
+| `note` | Text | nein | Notiz (Freitext) |
+| `select` | true/false | nein | neue Variante aktiv setzen (Standard true) |
+
+```js
+await heat.call("case.add", {"from":"C1","name":"dicker","note":"Wand 2 cm"});
+```
+
+### `case.select`
+
+Wechselt die aktive Variante. Ihre Szene geht in die Laufzeit, Feld, Zeit, Sensorverlauf und Verlauf beginnen bei t = 0 (Undo-Historien bleiben je Variante erhalten). Keine Wirkung, wenn sie schon aktiv ist.
+
+- Bearbeitung: nein
+- Rückgabe: { id, name } der aktiven Variante
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Variante |
+
+```js
+await heat.call("case.select", {"id":"C2"});
+```
+
+### `case.rename`
+
+Benennt eine Variante um (Name nicht leer).
+
+- Bearbeitung: nein
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Variante |
+| `name` | Text | ja | neuer Name |
+
+```js
+await heat.call("case.rename", {"id":"C2","name":"dicker"});
+```
+
+### `case.setNote`
+
+Setzt die Notiz (Freitext) einer Variante; leerer Text entfernt sie.
+
+- Bearbeitung: nein
+- Rückgabe: true
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Variante |
+| `note` | Text | ja | Notiz |
+
+```js
+await heat.call("case.setNote", {"id":"C2","note":"Wand 2 cm statt 1 cm"});
+```
+
+### `case.move`
+
+Verschiebt eine Variante in der Leiste an die Position index (0 = vorn, wird begrenzt).
+
+- Bearbeitung: nein
+- Rückgabe: Liste der IDs in neuer Reihenfolge
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Variante |
+| `index` | Ganzzahl | ja | Zielposition (0 = vorn) |
+
+```js
+await heat.call("case.move", {"id":"C2","index":0});
+```
+
+### `case.delete`
+
+Löscht eine Variante (die letzte bleibt). Varianten, die auf ihr beruhen, erhalten ihre Ursprungsvariante als basedOn (bzw. keines). War sie aktiv, wird die rechte Nachbarin aktiv (sonst die linke) und beginnt bei t = 0.
+
+- Bearbeitung: nein
+- Rückgabe: { active } nach dem Löschen
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Variante |
+
+```js
+await heat.call("case.delete", {"id":"C2"});
+```
+
+### `case.diff`
+
+Unterschied zweier Varianten über die stabilen IDs (Task_51): je Form neu/entfernt/geändert mit den Merkmalen verschoben (Δx, Δy in m), gedreht (Δ in rad), Geometrie, Material, Rolle, Reihenfolge und übrigen Eigenschaften (alt → neu), dazu Sensoren, Szenenwerte (Gebiet, Gitter, Ränder, Hintergrund, Materialwerte, Strömung/Strahlung/Sonne …) und weitere Objekte. Toleranzfrei: gespeicherte Zahlen gleich oder nicht. Standard: die aktive Variante gegen ihre Ursprungsvariante.
+
+- Bearbeitung: nein
+- Rückgabe: { from: {id, name}, to: {id, name}, count, shapes: [{ id, name, status, changes }], sensors, scene: [{ field, from, to }], objects } – nicht gesetzte Werte als null; Format in docs/project-format.md, „Diff“
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `from` | Text | nein | ID der Bezugsvariante (Standard: Ursprungsvariante basedOn von to) |
+| `to` | Text | nein | ID der verglichenen Variante (Standard: aktive) |
+
+```js
+await heat.call("case.diff", {"from":"C1","to":"C2"});
+```
+
+### `case.revert`
+
+Setzt Körper der aktiven Variante auf ihren Stand in der Ursprungsvariante zurück (Task_51): Lage, Drehung und Geometrie (scope all: zusätzlich Name, Material, Rolle, Anfangstemperatur, Behälter, Sonne); dort vorhandene, hier gelöschte Körper werden an ihrer alten Stelle wiederhergestellt, fehlende Materialien kommen mit. Ein Schritt der Historie. Gesperrte Körper werden abgelehnt, außer mit force (die Sperre bleibt).
+
+- Bearbeitung: ja
+- Rückgabe: { reverted, restored, unchanged, notInOrigin, conflict } – IDs je Ergebnis (notInOrigin: neue Körper, conflict: ID anderweitig belegt)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `ids` | Liste von Text | ja | IDs der Körper |
+| `scope` | `geometry` \\| `all` | nein | geometry = Lage, Drehung, Geometrie (Standard); all = auch Material, Rolle usw. |
+| `from` | Text | nein | ID der Bezugsvariante (Standard: Ursprungsvariante der aktiven) |
+| `force` | true/false | nein | gesperrte Körper trotzdem zurücksetzen |
+
+```js
+await heat.call("case.revert", {"ids":["rect-1"],"from":"C2"});
+```
+
+### `case.setRunSettings`
+
+Lauf-Einstellungen des Projekts (Task_52) für case.run: stationär lösen (steady) oder eine simulierte Dauer rechnen (duration), Genauigkeitsmodus. Gelten für alle Varianten; vorhandene Ergebnisse mit anderen Einstellungen gelten danach als veraltet.
+
+- Bearbeitung: nein
+- Rückgabe: { kind, duration?, mode }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `kind` | `steady` \\| `duration` | ja | Art des Laufs |
+| `duration` | Zahl \| Text mit Einheit | nein | simulierte Dauer (nur bei duration, > 0) [s oder Text mit Einheit] |
+| `mode` | `interactive` \\| `accurate` | nein | Genauigkeitsmodus (Standard interactive) |
+
+```js
+await heat.call("case.setRunSettings", {"kind":"duration","duration":60,"mode":"interactive"});
+```
+
+### `case.run`
+
+Rechnet Varianten nacheinander mit den Lauf-Einstellungen (case.setRunSettings) und hält je Variante das Ergebnis fest (Kennwerte, Sensoren, Bilanz, Ampel, Feldbild, reduziertes Feld; gespeichert in der Projektdatei). Ohne ids/all: die aktive Variante. Aktuelle Ergebnisse werden übersprungen (force rechnet neu). Danach ist die vorher aktive Variante wieder aktiv (t = 0). Abgelehnt, solange ein Lauf läuft (case.cancel bricht ab).
+
+- Bearbeitung: nein
+- Rückgabe: { cases: [{ id, status: computed|skipped|failed|cancelled, error? }], active }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `ids` | Liste von Text | nein | Varianten in dieser Reihenfolge |
+| `all` | true/false | nein | alle Varianten in Leistenreihenfolge |
+| `force` | true/false | nein | auch aktuelle Ergebnisse neu rechnen |
+
+```js
+await heat.call("case.run", {"ids":["C2"]});
+```
+
+### `case.cancel`
+
+Bricht einen laufenden case.run ab: die gerade gerechnete Variante wird nicht festgehalten, die übrigen werden übersprungen (status cancelled).
+
+- Bearbeitung: nein
+- Rückgabe: { cancelled } (false, wenn nichts lief)
+
+```js
+await heat.call("case.cancel", {});
+```
+
+### `case.results`
+
+Festgehaltene Ergebnisse der Varianten mit Status current (passt zu Szene und Lauf-Einstellungen), stale (veraltet) oder missing. Ohne full ohne Feldbild, Temperaturfeld und Zeitreihen.
+
+- Bearbeitung: nein
+- Rückgabe: { run, cases: [{ id, name, status, result }] } (result: CaseResult wie in docs/project-format.md oder null)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `ids` | Liste von Text | nein | Varianten (Standard: alle) |
+| `full` | true/false | nein | mit Feldbild (PNG Base64), Temperaturfeld (Float32 Base64) und Zeitreihen |
+
+```js
+await heat.call("case.results", {});
+```
+
+### `case.compare`
+
+Vergleichstabelle der Varianten (Task_52): Zeilen = Kennwerte (Feld, Körper, Sensoren, Bilanz, Kennzahlen; Schlüssel wie field.max, body.<id>.max, sensor.<id>), Spalten = Varianten mit Wert, Δ und Δ relativ zur Bezugsvariante (Bezugswert 0 → rel null) und bestem Wert je Richtung (min/max; neutral ohne). Mit difference zusätzlich das Differenzfeld T_Variante − T_Bezug (nur bei gleichem Gebiet; verschiedene Gitter auf das gröbere gemittelt). Ohne reference/directions gelten die gespeicherten Einstellungen (case.setCompare).
+
+- Bearbeitung: nein
+- Rückgabe: json: { reference, cases: [{ id, name, status, accuracy, reference }], rows: [{ key, group, name, stat, quantity, direction, cells: [{ id, value, delta, rel, best }], best }], difference: { ok, nx, ny, width, height, maxAbs, data (Float32 Base64) } | { ok: false, reason } | null }; csv: Text
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `reference` | Text | nein | Bezugsvariante (Standard: gespeicherte, sonst erste) |
+| `ids` | Liste von Text | nein | gezeigte Varianten in dieser Reihenfolge (Standard: alle) |
+| `directions` | JSON | nein | Richtung je Zeilenschlüssel { "field.max": "min" } (min, max, neutral) |
+| `difference` | Text | nein | Variante für das Differenzfeld |
+| `format` | `json` \\| `csv` | nein | json (Standard) oder csv (SI) |
+
+```js
+await heat.call("case.compare", {"reference":"C1","directions":{"field.max":"min"}});
+```
+
+### `case.setCompare`
+
+Speichert die Einstellungen der Vergleichsansicht im Projekt: Bezugsvariante und Richtung je Kennwert (min = kleiner ist besser, max = größer ist besser, neutral). Leere Angaben entfernen sie.
+
+- Bearbeitung: nein
+- Rückgabe: { reference?, directions? }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `reference` | Text | nein | Bezugsvariante |
+| `directions` | JSON | nein | { Zeilenschlüssel: min\|max\|neutral } |
+
+```js
+await heat.call("case.setCompare", {"reference":"C1","directions":{"field.max":"min"}});
+```
+
+### `optimize.run`
+
+Optimiert bzw. studiert eine Ausgangsvariante (Task_55): Stellgrößen (variables: { target, lo, hi, step?, start?, levels? }; target z. B. { kind: x|y, shapes }, { kind: width|height|rotation|scale|power|temperature|wall|fillLevel, shape }, { kind: material, shapes, options }, { kind: boundary, side, field: h|Tinf|T }, { kind: materialValue, material, field: k|rho|cp|emissivity }), Zielgröße als Zeile der Vergleichstabelle (objective: { key, sense: min|max|target, target? }) und Nebenbedingungen ({ key, op: <=|>=, limit }). Jeder Punkt wird wie case.run mit den Lauf-Einstellungen gerechnet (Hilfsvariante, danach entfernt). method optimize: Brent (1 Größe) bzw. Mustersuche mit Ersatzmodell (2–6), Auswahllisten aufgezählt; study: volles Raster (1–3 Größen). Wartet bis zum Ende; optimize.cancel bricht ab.
+
+- Bearbeitung: nein
+- Rückgabe: { running, method, base, variables: [{ label, unit, kind, lo, hi, resolution, steps, options? }], objective, constraints, budget, evaluations: [{ n, x, value, constraints, feasible, invalid, reason?, level, phase, bestSoFar, combo? }], best, reason: resolution|budget|cancelled|flat|infeasible, diagnosis: [{ resolution, deltaF, curvature, uncertainty, gridLimited }], epsilon, warnings, error }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `method` | `optimize` \\| `study` | nein | Standard optimize |
+| `base` | Text | nein | Ausgangsvariante (Standard: aktive) |
+| `variables` | Liste von JSON | ja | 1–6 Stellgrößen (Studie: 1–3) |
+| `objective` | JSON | ja | { key, sense: min\|max\|target, target? } |
+| `constraints` | Liste von JSON | nein | Nebenbedingungen |
+| `budget` | Ganzzahl | nein | Zahl der Auswertungen |
+| `restarts` | Ganzzahl | nein | Neustarts (2–6 Größen) |
+| `maxEvaluations` | Ganzzahl | nein | Obergrenze der Studie (Standard 200, höchstens 1000) |
+| `countRed` | true/false | nein | rote Genauigkeitsampel trotzdem werten |
+| `tolF` | Zahl | nein | Abbruch, wenn alle Nachbarn um weniger besser sind |
+| `resume` | true/false | nein | mit dem Speicher des letzten Laufs fortsetzen |
+
+```js
+await heat.call("optimize.run", {"variables":[{"target":{"kind":"x","shapes":["rect-1"]},"lo":0.03,"hi":0.17}],"objective":{"key":"field.max","sense":"min"},"budget":8});
+```
+
+### `optimize.status`
+
+Stand des laufenden bzw. letzten Optimierungslaufs mit Protokoll (je Auswertung: Stellgrößen, Wert, Nebenbedingungen, Ampel, Phase, bester bisher) und Diagnose; null ohne Lauf.
+
+- Bearbeitung: nein
+- Rückgabe: Stand wie optimize.run bzw. null
+
+```js
+await heat.call("optimize.status", {});
+```
+
+### `optimize.cancel`
+
+Bricht eine laufende Optimierung bzw. Studie ab; die laufende Auswertung zählt nicht, das Ergebnis ist der beste der gerechneten Punkte (reason cancelled).
+
+- Bearbeitung: nein
+- Rückgabe: { cancelled } (false, wenn nichts lief)
+
+```js
+await heat.call("optimize.cancel", {});
+```
+
+### `optimize.adopt`
+
+Übernimmt Auswertungen des letzten Laufs als neue Varianten (Kopie der Ausgangsvariante mit den Stellgrößen, Name aus den Stellgrößen, Notiz mit Zielwert, Ergebnis der besten 16 Auswertungen inklusive, Herkunft optimize). Ohne evaluations/count: der beste Punkt; count: die besten N gültigen; ohne Lauf: nichts. Die aktive Variante bleibt.
+
+- Bearbeitung: nein
+- Rückgabe: { cases: [{ id, name, evaluation }] }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `evaluations` | Liste von Ganzzahl | nein | Nummern aus dem Protokoll |
+| `count` | Ganzzahl | nein | die besten N gültigen |
+| `name` | Text | nein | Name (nur bei einer Variante; Standard aus den Stellgrößen) |
+
+```js
+await heat.call("optimize.adopt", {});
+```
+
+### `project.get`
+
+Liefert das Projekt als Projektdatei (format heat2d-project, Version 1, siehe docs/project-format.md) mit allen Varianten und ihren Szenen.
+
+- Bearbeitung: nein
+- Rückgabe: Projektdatei als JSON
+
+```js
+await heat.call("project.get", {});
+```
+
+### `project.load`
+
+Lädt ein Projekt (Projektdatei, prüft und migriert jede Szene) oder eine Szenendatei (wird ein Projekt mit einer Variante). Ersetzt alle Varianten und Historien; die aktive Variante beginnt bei t = 0. Im CPU-Modus werden feine Gitter heruntergerechnet.
+
+- Bearbeitung: nein
+- Rückgabe: { name, cases, active } (cases = Anzahl der Varianten)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `project` | JSON | ja | Projektdatei ({ format: "heat2d-project", … }) oder Szenendatei |
+
+```js
+await heat.call("project.load", {"project":{"format":"heat2d-scene","version":1,"units":{"length":"m","angle":"rad","temperature":"K","power":"W/m","conductivity":"W/(m·K)","density":"kg/m³","specificHeat":"J/(kg·K)","heatTransferCoefficient":"W/(m²·K)","heatFlux":"W/m²","viscosity":"Pa·s","velocity":"m/s","expansion":"1/K"},"scene":{"name":"Leer","domain":{"width":0.1,"height":0.1},"grid":{"nx":32,"ny":32},"initialTemperature":293.15,"background":{"material":"air"},"boundary":{"west":{"type":"adiabatic"},"east":{"type":"adiabatic"},"south":{"type":"adiabatic"},"north":{"type":"adiabatic"}},"materials":{"air":{"name":"Luft","k":0.026,"rho":1.2,"cp":1005,"phase":"fluid"}},"shapes":[]}}});
+```
+
 ## Formen
 
 ### `shape.add`
@@ -1199,6 +1529,33 @@ Bericht der aktuellen Momentaufnahme (Szene, Körper, Materialien mit Quellen, S
 
 ```js
 await heat.call("report.create", {"format":"json","template":"short"});
+```
+
+### `report.compare`
+
+Vergleichsbericht über mehrere Varianten (Task_54): Kopf mit Projekt und Lauf-Einstellungen, Übersicht (Rangfolge nach der Zielgröße, Vergleichstabelle mit Δ zur Bezugsvariante, bester Wert markiert), je Variante Notiz, Herkunft, Änderungen, Feldbild (gemeinsame Farbskala), Kennwerte, Bilanz und Genauigkeitsampel, Differenzfelder, Sensorgraphen über alle Varianten, Annahmen, Anhang (Projektdatei und Vergleichs-CSV). Werte = case.compare. Veraltete oder nicht gerechnete Varianten werden markiert (vorher case.run).
+
+- Bearbeitung: nein
+- Rückgabe: json: Berichtsmodell (kind compare); sonst { fileName, mimeType, data (Base64), bytes, text? (markdown: bericht.md) }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `format` | `pdf` \\| `html` \\| `markdown` \\| `json` | ja | pdf, html, markdown (ZIP mit Bildern) oder json |
+| `ids` | Liste von Text | nein | Varianten in dieser Reihenfolge (mindestens zwei; Standard: alle) |
+| `reference` | Text | nein | Bezugsvariante (Standard: gespeicherte, wenn gewählt, sonst die erste) |
+| `target` | Text | nein | Zielgröße für die Rangfolge: Zeilenschlüssel wie bei case.compare (field.max, sensor.<id>, …) |
+| `direction` | `min` \\| `max` | nein | Richtung der Zielgröße: min = kleiner besser (Standard), max = größer besser |
+| `language` | `de` \\| `en` | nein | Sprache (Standard: die der App) |
+| `template` | `short` \\| `full` | nein | short = nur Übersicht, full = vollständig (Standard) |
+| `sections` | Liste von `head` \\| `overview` \\| `cases` \\| `differences` \\| `sensors` \\| `optimization` \\| `assumptions` \\| `notes` \\| `appendix` | nein | Abschnitte (statt der Vorlage): head, overview, cases, differences, sensors, optimization, assumptions, notes, appendix |
+| `title` | Text | nein | Titel (Standard: Variantenvergleich) |
+| `author` | Text | nein | Autor |
+| `notes` | Text | nein | Notizen/Fazit (reiner Text) |
+| `paper` | `A4` \\| `Letter` | nein | Papierformat (Standard A4) |
+| `download` | true/false | nein | zusätzlich in der App herunterladen (Download-Ordner); nicht für json |
+
+```js
+await heat.call("report.compare", {"format":"markdown","target":"field.max","direction":"min","template":"short"});
 ```
 
 ### `view.image`

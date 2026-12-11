@@ -1,8 +1,11 @@
 <script lang="ts">
 // 3D-Modell schneiden (Task_47): Achse X/Y/Z wählen, Ebene per Regler oder Ziehen in der Seitenansicht
 // verschieben, Schnittfläche live; „Weiter“ übergibt die Schnittkontur als ImportSource an den
-// Übernahme-Dialog (Task_44). Gestaltung: docs/design.md „3D-Modell schneiden“, nur Tokens.
+// Übernahme-Dialog (Task_44). Task_53: Liste „Schnitte“ (Ebene hinzufügen, Serie, umbenennen/entfernen) → je
+// Schnitt eine Variante mit gemeinsamer Einpassung; Modus „Schnitt neu legen“ (Achse fest, nur Lage).
+// Gestaltung: docs/design.md „3D-Modell schneiden“ und „Schnittserie“, nur Tokens.
 import type { Axis, Mesh } from "../../core/mesh/read";
+import { evenPositions, type SeriesEdges, type SeriesItem, sliceSeries } from "../../core/mesh/series";
 import { silhouetteMask } from "../../core/mesh/silhouette";
 import {
   AXIS_INDEX,
@@ -12,30 +15,60 @@ import {
   sliceStats,
   sliceToSource,
 } from "../../core/mesh/slice";
+import { sliceCaseName } from "../../core/project/mesh-slices";
+import { MODEL_EMBED_MAX_BYTES, modelBytes } from "../../core/project/models";
 import type { ImportSource } from "../../core/scene/import/types";
 import { formatInteger, formatNumber } from "../i18n/format";
 import type { Locale, Translate } from "../i18n/translate";
 import Icon from "./Icon.svelte";
+import NumberInput from "./NumberInput.svelte";
 import Select from "./Select.svelte";
+import Switch from "./Switch.svelte";
+
+/** Ergebnis der Liste „Schnitte“ (Task_53): Schnitte mit gemeinsamem Bezugsrahmen je Achse */
+export interface MeshSeries {
+  items: SeriesItem[];
+  /** Name je Eintrag von `items` */
+  names: string[];
+  /** Meter je Modelleinheit und ihr Kürzel */
+  unit: number;
+  unitLabel: string;
+  /** Modell in die Projektdatei einbetten */
+  embed: boolean;
+  /** übersprungene leere Ebenen */
+  empty: number;
+}
 
 let {
   t,
   locale,
   mesh,
   name,
+  reslice = null,
   onNext,
+  onReslice = undefined,
   onClose,
 }: {
   t: Translate;
   locale: Locale;
   mesh: Mesh;
   name: string;
-  onNext: (source: ImportSource) => void;
+  /** „Schnitt neu legen“ (Task_53): Achse fest, Lage verschiebbar, keine Liste */
+  reslice?: { axis: Axis; position: number; unit: number } | null;
+  /** `series` null: einzelner Schnitt wie bisher (Task_47) */
+  onNext: (
+    source: ImportSource,
+    series: MeshSeries | null,
+    single?: { axis: Axis; position: number; unit: number; unitLabel: string; embed: boolean },
+  ) => void;
+  onReslice?: ((position: number) => void) | undefined;
   onClose: () => void;
 } = $props();
 
 const UNITS = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254 } as const;
 type Unit = keyof typeof UNITS;
+/** Kürzel zu Meter je Einheit (Standard mm) */
+const unitOf = (m: number): Unit => (Object.keys(UNITS) as Unit[]).find((u) => UNITS[u] === m) ?? "mm";
 const unitOptions = (Object.keys(UNITS) as Unit[]).map((u) => ({ value: u, label: u }));
 
 // svelte-ignore state_referenced_locally
@@ -44,12 +77,14 @@ const b = mesh.bounds;
 const lo3 = (i: number) => b.min[i] as number;
 const hi3 = (i: number) => b.max[i] as number;
 const mid = (a: Axis) => (lo3(AXIS_INDEX[a]) + hi3(AXIS_INDEX[a])) / 2;
-// Standard: Y-Schnitt (Seitenansicht bei „Z oben“), Ebene mittig
-let axis = $state<Axis>("y");
-let pos = $state(mid("y"));
-let unit = $state<Unit>("mm");
+// Standard: Y-Schnitt (Seitenansicht bei „Z oben“), Ebene mittig; „Schnitt neu legen“: Ebene der Variante
 // svelte-ignore state_referenced_locally
-let slice = $state.raw<Slice>(sliceMesh(mesh, "y", mid("y")));
+const init = reslice;
+let axis = $state<Axis>(init?.axis ?? "y");
+let pos = $state(init?.position ?? mid("y"));
+let unit = $state<Unit>(init ? unitOf(init.unit) : "mm");
+// svelte-ignore state_referenced_locally
+let slice = $state.raw<Slice>(sliceMesh(mesh, axis, pos));
 const stats = $derived(sliceStats(slice));
 const lo = $derived(lo3(AXIS_INDEX[axis]));
 const hi = $derived(hi3(AXIS_INDEX[axis]));
@@ -58,6 +93,65 @@ const step = $derived((hi - lo) / 1000 || 1);
 function setAxis(a: Axis) {
   axis = a;
   pos = mid(a);
+  seriesFrom = lo3(AXIS_INDEX[a]);
+  seriesTo = hi3(AXIS_INDEX[a]);
+  current = null;
+}
+
+// Liste „Schnitte“ (Task_53): Name null = automatisch aus Achse und Lage in der Modelleinheit
+interface Plane {
+  axis: Axis;
+  position: number;
+  name: string | null;
+}
+let planes = $state<Plane[]>([]);
+let current = $state<number | null>(null);
+let seriesCount = $state(3);
+// svelte-ignore state_referenced_locally
+let seriesFrom = $state(lo3(AXIS_INDEX[axis]));
+// svelte-ignore state_referenced_locally
+let seriesTo = $state(hi3(AXIS_INDEX[axis]));
+let seriesEdges = $state<SeriesEdges>("exclude");
+// svelte-ignore state_referenced_locally
+const bytes = modelBytes(mesh);
+const tooBig = bytes > MODEL_EMBED_MAX_BYTES;
+let embed = $state(!tooBig);
+const kib = (b: number) => `${formatInteger(Math.ceil(b / 1024), locale)} KiB`;
+const planeName = (p: Plane) => p.name ?? sliceCaseName(p.axis, p.position, unit, locale);
+/** leere Ebenen der Liste (Schnitt außerhalb des Modells) */
+const emptyPlanes = $derived(
+  new Set(planes.flatMap((p, i) => (sliceMesh(mesh, p.axis, p.position).loops.length === 0 ? [i] : []))),
+);
+const edgeOptions = $derived([
+  { value: "exclude" as const, label: t("mesh.edges.exclude") },
+  { value: "include" as const, label: t("mesh.edges.include") },
+  { value: "centered" as const, label: t("mesh.edges.centered") },
+]);
+/** Lage auf die angezeigten Nachkommastellen runden (Namen „Y = 40 mm“ statt „Y = 39,987 mm“) */
+const rounded = (x: number) => Number(x.toFixed(digits));
+function addPlane() {
+  planes = [...planes, { axis, position: rounded(pos), name: null }];
+  current = planes.length - 1;
+}
+function addSeries() {
+  const ps = evenPositions(seriesFrom, seriesTo, seriesCount, seriesEdges);
+  planes = [...planes, ...ps.map((position) => ({ axis, position, name: null }))];
+  current = null;
+}
+function removePlane(i: number) {
+  planes = planes.filter((_, k) => k !== i);
+  current = null;
+}
+function showPlane(i: number) {
+  const p = planes[i];
+  if (!p) return;
+  axis = p.axis;
+  pos = p.position;
+  current = i;
+}
+function renamePlane(i: number, text: string) {
+  const v = text.trim();
+  planes = planes.map((p, k) => (k === i ? { ...p, name: v === "" ? null : v } : p));
 }
 
 // Schnitt höchstens einmal je Bild neu rechnen
@@ -154,25 +248,39 @@ $effect(() => {
   ctx.fillStyle = css.getPropertyValue("--text-disabled").trim() || "gray";
   silhouette(ctx, c, view, h, v);
   // Schnittlinie mit Halo
-  const line = () => {
+  const line = (at: number) => {
     ctx.beginPath();
     if (lineVertical) {
-      const x = view.ox + view.s * pos;
+      const x = view.ox + view.s * at;
       ctx.moveTo(x, 0);
       ctx.lineTo(x, c.clientHeight);
     } else {
-      const y = view.oy - view.s * pos;
+      const y = view.oy - view.s * at;
       ctx.moveTo(0, y);
       ctx.lineTo(c.clientWidth, y);
     }
     ctx.stroke();
   };
-  ctx.strokeStyle = css.getPropertyValue("--overlay-halo").trim() || "black";
+  // Ebenen der Liste (Task_53) fein, die aktuelle kräftig
+  const halo = css.getPropertyValue("--overlay-halo").trim() || "black";
+  const ink = css.getPropertyValue("--overlay-ink").trim() || "white";
+  for (const p of planes) {
+    if (p.axis !== axis) continue;
+    ctx.globalAlpha = 0.7;
+    ctx.strokeStyle = halo;
+    ctx.lineWidth = 3;
+    line(p.position);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1;
+    line(p.position);
+    ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = halo;
   ctx.lineWidth = 4;
-  line();
-  ctx.strokeStyle = css.getPropertyValue("--overlay-ink").trim() || "white";
+  line(pos);
+  ctx.strokeStyle = ink;
   ctx.lineWidth = 2;
-  line();
+  line(pos);
 });
 
 $effect(() => {
@@ -229,10 +337,42 @@ function onUp() {
 }
 
 function next() {
-  const fresh = sliceMesh(mesh, axis, pos);
-  const src = sliceToSource(fresh, UNITS[unit]);
-  onNext({ ...src, outlines: src.outlines.map((o) => ({ ...o, name })) });
+  if (reslice) {
+    onReslice?.(pos);
+    return;
+  }
+  if (planes.length === 0) {
+    const fresh = sliceMesh(mesh, axis, pos);
+    const src = sliceToSource(fresh, UNITS[unit]);
+    onNext({ ...src, outlines: src.outlines.map((o) => ({ ...o, name })) }, null, {
+      axis,
+      position: rounded(pos),
+      unit: UNITS[unit],
+      unitLabel: unit,
+      embed: embed && !tooBig,
+    });
+    return;
+  }
+  const r = sliceSeries(mesh, planes, { unit: UNITS[unit] });
+  const first = r.items[0];
+  if (!first) return;
+  const named = (s: ImportSource): ImportSource => ({
+    ...s,
+    outlines: s.outlines.map((o) => ({ ...o, name })),
+  });
+  const items = r.items.map((it) => ({ ...it, source: named(it.source) }));
+  onNext(items[0]?.source as ImportSource, {
+    items,
+    names: r.items.map((it) => planeName(planes[it.index] as Plane)),
+    unit: UNITS[unit],
+    unitLabel: unit,
+    embed: embed && !tooBig,
+    empty: r.empty.length,
+  });
 }
+const nextDisabled = $derived(
+  planes.length > 0 && !reslice ? emptyPlanes.size === planes.length : slice.loops.length === 0,
+);
 
 function onKey(e: KeyboardEvent) {
   if (e.key === "Escape") {
@@ -248,9 +388,9 @@ const digits = $derived(Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(hi - l
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="ed-scrim" onkeydown={onKey} onpointerdown={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="dialog dialog--import dialog--mesh" role="dialog" aria-modal="true" aria-label={t("mesh.title")} data-testid="mesh-dialog">
+  <div class="dialog dialog--import dialog--mesh" role="dialog" aria-modal="true" aria-label={reslice ? t("mesh.resliceTitle") : t("mesh.title")} data-testid="mesh-dialog">
     <div class="dialog-head">
-      {t("mesh.title")}
+      {reslice ? t("mesh.resliceTitle") : t("mesh.title")}
       <button class="icon-btn" type="button" aria-label={t("console.close")} data-testid="mesh-close" onclick={onClose}>
         <Icon name="close" />
       </button>
@@ -291,7 +431,7 @@ const digits = $derived(Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(hi - l
           <span class="label">{t("mesh.axis")}</span>
           <div class="segmented" role="group" aria-label={t("mesh.axis")} data-testid="mesh-axis">
             {#each ["x", "y", "z"] as const as a (a)}
-              <button type="button" aria-pressed={axis === a} data-testid={`mesh-axis-${a}`} onclick={() => setAxis(a)}>{a.toUpperCase()}</button>
+              <button type="button" aria-pressed={axis === a} disabled={!!reslice && a !== axis} data-testid={`mesh-axis-${a}`} onclick={() => setAxis(a)}>{a.toUpperCase()}</button>
             {/each}
           </div>
         </div>
@@ -314,7 +454,7 @@ const digits = $derived(Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(hi - l
         </div>
         <div class="field-row">
           <span class="label">{t("mesh.unit")}</span>
-          <Select bind:value={unit} options={unitOptions} label={t("mesh.unit")} testid="mesh-unit" />
+          <Select bind:value={unit} options={unitOptions} label={t("mesh.unit")} testid="mesh-unit" disabled={!!reslice} />
         </div>
         <div class="ed-import-stats" data-testid="mesh-stats">
           <span>{t("import.stats.parts", { n: formatInteger(stats.parts, locale) })}</span>
@@ -327,14 +467,75 @@ const digits = $derived(Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(hi - l
         {#if slice.open > 0}
           <p class="help ed-import-warn" role="alert" data-testid="mesh-open">{t("mesh.open", { n: formatInteger(slice.open, locale) })}</p>
         {/if}
-        <p class="help">{t("mesh.hint")}</p>
+        {#if reslice}
+          <p class="help">{t("mesh.resliceHint")}</p>
+        {:else}
+          <p class="help">{t("mesh.hint")}</p>
+          <section class="ed-mesh-slices" aria-label={t("mesh.slices")} data-testid="mesh-slices">
+            <div class="ed-mesh-slices-head">
+              <span>{t("mesh.slices")} · {formatInteger(planes.length, locale)}</span>
+              <button class="btn btn--sm" type="button" disabled={slice.loops.length === 0} data-testid="mesh-add" onclick={addPlane}>
+                <Icon name="plus" />{t("mesh.addPlane")}
+              </button>
+            </div>
+            <div class="ed-mesh-series">
+              <label>{t("mesh.seriesCount")}<NumberInput value={seriesCount} {locale} digits={0} min={1} max={50} label={t("mesh.seriesCount")} testid="mesh-series-count" onCommit={(v) => (seriesCount = Math.round(v))} /></label>
+              <label>{t("mesh.seriesFrom")}<NumberInput value={seriesFrom} {locale} unit={unit} digits={digits} label={t("mesh.seriesFrom")} testid="mesh-series-from" onCommit={(v) => (seriesFrom = v)} /></label>
+              <label>{t("mesh.seriesTo")}<NumberInput value={seriesTo} {locale} unit={unit} digits={digits} label={t("mesh.seriesTo")} testid="mesh-series-to" onCommit={(v) => (seriesTo = v)} /></label>
+            </div>
+            <div class="ed-mesh-series-actions">
+              <Select bind:value={seriesEdges} options={edgeOptions} label={t("mesh.seriesEdges")} testid="mesh-series-edges" />
+              <button class="btn btn--sm" type="button" data-testid="mesh-series-create" onclick={addSeries}>{t("mesh.seriesCreate")}</button>
+            </div>
+            {#if planes.length === 0}
+              <p class="help" data-testid="mesh-slices-empty">{t("mesh.slicesEmpty")}</p>
+            {:else}
+              <ul class="ed-mesh-planes" data-testid="mesh-planes">
+                {#each planes as p, i (i)}
+                  <li class="ed-mesh-plane" class:is-current={current === i} class:is-empty={emptyPlanes.has(i)} data-testid="mesh-plane">
+                    <span class="input-wrap"><input
+                      class="input"
+                      type="text"
+                      aria-label={t("mesh.planeName")}
+                      data-testid="mesh-plane-name"
+                      value={planeName(p)}
+                      onchange={(e) => renamePlane(i, (e.currentTarget as HTMLInputElement).value)}
+                    /></span>
+                    <button class="ed-mesh-plane-pos" type="button" title={t("mesh.planeShow")} onclick={() => showPlane(i)}>
+                      {p.axis} = {formatNumber(p.position, locale, digits)}{emptyPlanes.has(i) ? ` · ${t("mesh.planeEmpty")}` : ""}
+                    </button>
+                    <button class="icon-btn" type="button" aria-label={t("mesh.planeRemove")} title={t("mesh.planeRemove")} data-testid="mesh-plane-remove" onclick={() => removePlane(i)}>
+                      <Icon name="close" />
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+              <p class="help">{t("mesh.slicesHint")}</p>
+              {#if emptyPlanes.size > 0}
+                <p class="help ed-import-warn" role="alert" data-testid="mesh-planes-empty">{t("mesh.emptySkipped", { n: formatInteger(emptyPlanes.size, locale) })}</p>
+              {/if}
+            {/if}
+            <Switch checked={embed && !tooBig} disabled={tooBig} testid="mesh-embed" onchange={(v) => (embed = v)}>{t("mesh.embed")}</Switch>
+            <p class="help" data-testid="mesh-embed-help">
+              {tooBig
+                ? t("mesh.embedTooBig", { size: kib(bytes), max: kib(MODEL_EMBED_MAX_BYTES) })
+                : t("mesh.embedHelp", { size: kib(bytes) })}
+            </p>
+          </section>
+        {/if}
       </div>
     </div>
     <div class="dialog-foot">
       <button class="btn" type="button" onclick={onClose}>{t("xform.cancel")}</button>
-      <button class="btn btn--primary" type="button" disabled={slice.loops.length === 0} data-testid="mesh-next" onclick={next}>
-        {t("mesh.next")}
-      </button>
+      {#if reslice}
+        <button class="btn btn--primary" type="button" disabled={slice.loops.length === 0} data-testid="mesh-reslice-apply" onclick={next}>
+          {t("mesh.resliceApply")}
+        </button>
+      {:else}
+        <button class="btn btn--primary" type="button" disabled={nextDisabled} data-testid="mesh-next" onclick={next}>
+          {planes.length > 0 ? t("mesh.nextN", { n: formatInteger(planes.length - emptyPlanes.size, locale) }) : t("mesh.next")}
+        </button>
+      {/if}
     </div>
   </div>
 </div>

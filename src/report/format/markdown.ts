@@ -1,7 +1,7 @@
 // Markdown-Formatierer des Berichts (Task_29): bericht.md (bzw. report.md) mit Bildern als Dateien,
 // Szene und Sensor-CSV im Archiv; ZIP mit fflate. Nutzertexte für Markdown maskiert (Tabellen spaltenrein).
 import { zipSync } from "fflate";
-import type { Block, ReportModel } from "../model";
+import type { Block, Cell, ReportModel } from "../model";
 import { reportText } from "../texts";
 import { utf8 } from "./encode";
 import { LEVEL_SHAPE } from "./html";
@@ -19,10 +19,19 @@ const mdLink = (text: string, url?: string) =>
     ? `[${mdEscape(text)}](<${url.replace(/[<>\s]/g, encodeURIComponent)}>)`
     : mdEscape(text);
 
-function table(columns: string[], numeric: boolean[], rows: string[][]): string {
+function table(columns: string[], numeric: boolean[], rows: string[][], escaped = false): string {
   const head = `| ${columns.map(mdCell).join(" | ")} |`;
   const sep = `|${numeric.map((n) => (n ? " ---: " : " --- ")).join("|")}|`;
-  return [head, sep, ...rows.map((r) => `| ${r.map(mdCell).join(" | ")} |`)].join("\n");
+  const cell = escaped ? (c: string) => c : mdCell;
+  return [head, sep, ...rows.map((r) => `| ${r.map(cell).join(" | ")} |`)].join("\n");
+}
+
+/** Zelle mit Markierungen des Vergleichsberichts (Task_54): Stufe als Form + Text, bester Wert fett mit ★ */
+function markedCell(m: ReportModel, c: Cell): string {
+  let s = mdCell(c.text);
+  if (c.level) s = `${LEVEL_SHAPE[c.level]} ${s}`;
+  if (c.mark === "best") s += ` **★ ${mdEscape(reportText(m.language, "cmp.best"))}**`;
+  return s;
 }
 
 export function reportMarkdownFiles(m: ReportModel): ReportFile[] {
@@ -54,7 +63,8 @@ export function reportMarkdownFiles(m: ReportModel): ReportFile[] {
         return table(
           b.columns,
           b.numeric,
-          b.rows.map((r) => r.map((c) => c.text)),
+          b.rows.map((r) => r.map((c) => markedCell(m, c))),
+          true,
         );
       case "text":
         return b.text

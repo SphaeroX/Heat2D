@@ -2,12 +2,14 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>Heat2D – Muster Bericht (Task_29)</title>
+<title>Heat2D – Muster Bericht (Task_29, Vergleich Task_54)</title>
 <!--
   Design-Muster für Berichte (Task_29, per Delegation entschieden; Abnahme mit der Durchsicht am Ende).
   Links: Dialog „Bericht erstellen“ (dunkles Editor-Thema, nur Tokens). Rechts: eine Berichtsseite A4 (immer hell),
   Werte in pt/mm wie in docs/design.md, Abschnitt „Berichte (Task_29)“, und src/report/theme.ts.
   Die echte Ausgabe erzeugt src/report/format/html.ts bzw. pdf.ts; Abgleich docs/screens/task29-bericht.png.
+  Task_54 (zweite Zeile): Dialog im Modus „Vergleich“ und Übersichtsseite des Vergleichsberichts (Rangfolge,
+  Vergleichstabelle, Δ zum Bezug); docs/design.md, Abschnitt „Vergleichsbericht (Task_54)“.
 -->
 <style>
   :root {
@@ -51,6 +53,14 @@
   .lv-ok { color: var(--ok); } .lv-warn { color: var(--warn); } .lv-error { color: var(--error); }
   .foot { position: absolute; left: 40px; right: 40px; bottom: 16px; display: flex; justify-content: space-between; font-size: 10.6px; color: var(--text-muted); }
   svg text { font: 10px Roboto, sans-serif; fill: var(--text-secondary); }
+  /* Task_54: Vergleich – Segment (.segmented), Hinweis fehlende Ergebnisse (dunkel --warn / --warn-subtle), bester Wert, Stufe als Form + Text */
+  .seg { display: inline-flex; justify-self: start; padding: 2px; gap: 2px; border-radius: 4px; background: var(--bg-sunken-d); border: 1px solid var(--border-d); }
+  .seg span { padding: 3px 10px; border-radius: 3px; color: var(--text2-d); }
+  .seg span.on { background: var(--bg-panel-d); color: var(--text-d); box-shadow: inset 0 0 0 1px var(--border-d); }
+  .miss { border: 1px solid #E8B043; background: #33280F; border-radius: 4px; padding: 6px 8px; display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .tagw { color: #E8B043; font-size: 11px; margin-left: 4px; }
+  td.best { font-weight: 500; } td.best b { font-weight: 500; white-space: nowrap; }
+  .lvl { white-space: nowrap; padding: 0 3px; }
 </style>
 </head>
 <body>
@@ -104,6 +114,49 @@
       <text x="200" y="40" style="fill:#1F6FD1">— T1</text><text x="240" y="40" style="fill:#B0560D">- - T2</text>
     </svg>
     <div class="foot"><span>Heat2D 1.0.0 · Kupferstab in PVC</span><span>Seite 1 von 3</span></div>
+  </article>
+
+  <h1 class="note">Vergleichsbericht (Task_54) – links Dialog im Modus „Vergleich“, rechts Übersichtsseite</h1>
+
+  <section class="dlg" aria-label="Dialog Bericht erstellen, Vergleich">
+    <div class="dlg-head">Bericht erstellen <span>✕</span></div>
+    <div class="dlg-body">
+      <div class="seg" role="group" aria-label="Bericht über"><span>Diese Variante</span><span class="on">Vergleich</span></div>
+      <div class="lab">Varianten
+        <div class="chk"><span>A</span><span>B</span><span>C <i class="tagw">▲ veraltet</i></span></div>
+      </div>
+      <div class="miss">Ohne aktuelles Ergebnis: C <span class="btn">Fehlende jetzt rechnen</span></div>
+      <div class="g2">
+        <label class="lab">Bezugsvariante<span class="in">A ▾</span></label>
+        <label class="lab">Richtung<span class="in">kleiner ist besser ▾</span></label>
+      </div>
+      <label class="lab">Zielgröße (Rangfolge)<span class="in">Gebiet · T max (°C) ▾</span></label>
+      <label class="lab">Titel<span class="in" style="color:var(--text2-d)">Variantenvergleich</span></label>
+      <div class="g2">
+        <label class="lab">Sprache<span class="in">Deutsch ▾</span></label>
+        <label class="lab">Papier<span class="in">A4 ▾</span></label>
+        <label class="lab">Vorlage<span class="in">Vollständig ▾ (oder „Nur Übersicht“)</span></label>
+        <label class="lab">Format<span class="in">PDF ▾</span></label>
+      </div>
+      <div class="lab">Abschnitte
+        <div class="chk"><span>Projekt und Lauf</span><span>Übersicht und Rangfolge</span><span>Je Variante</span><span>Differenzfelder</span><span>Sensoren über alle Varianten</span><span>Annahmen und Grenzen</span><span>Notizen und Fazit</span><span>Anhang (Projekt, CSV)</span></div>
+      </div>
+    </div>
+    <div class="dlg-foot"><span class="grow">Projektstand mit 3 Varianten</span><button class="btn">Abbrechen</button><button class="btn btn--primary">Speichern</button></div>
+  </section>
+
+  <article class="page" aria-label="Übersichtsseite des Vergleichsberichts">
+    <div class="head"><div class="t"><b>Variantenvergleich</b><span>3. Dezember 2026</span></div></div>
+    <div class="warnbox"><b>Wichtige Hinweise</b><br>• 2D-Schnitt: … je Meter Tiefe.<br>• Das Ergebnis von „C“ ist veraltet …</div>
+    <h2>Übersicht: Rangfolge und Vergleich</h2>
+    <table>
+      <tr><th class="n">Rang</th><th>Variante</th><th class="n">Wert</th><th class="n">Δ zum Bezug</th><th class="n">Δ relativ</th><th>Ergebnis</th></tr>
+      <tr><td class="n">1</td><td>B</td><td class="n best">66,85&#8239;°C <b>★ bester</b></td><td class="n">−10,00&#8239;K</td><td class="n">−2,9&#8239;%</td><td><span class="lvl lv-ok">● aktuell</span></td></tr>
+      <tr><td class="n">2</td><td>A</td><td class="n">76,85&#8239;°C</td><td class="n">–</td><td class="n">–</td><td><span class="lvl lv-ok">● aktuell</span></td></tr>
+      <tr><td class="n">3</td><td>C</td><td class="n">86,85&#8239;°C</td><td class="n">+10,00&#8239;K</td><td class="n">+2,9&#8239;%</td><td><span class="lvl lv-warn">▲ veraltet</span></td></tr>
+    </table>
+    <p style="font-size:12px;color:var(--text-secondary)">Vergleichstabelle: Kennwert | Einheit | je Variante (höchstens 5 Spalten je Tabelle, weitere in einer Folgetabelle); im PDF Stern und Stufe als Vektorform.</p>
+    <div class="foot"><span>Heat2D 1.0.0 · Variantenvergleich</span><span>Seite 1 von 6</span></div>
   </article>
 </main>
 </body>

@@ -1574,6 +1574,10 @@ export class SimRuntime implements Runtime {
     return this.steadyCtl !== null;
   }
 
+  get settled(): boolean {
+    return this.applied === this.scene && this.resetPending === null;
+  }
+
   /**
    * „Stationär lösen“ (Task_11): pausiert die Bildschleife, löst mit der Toleranz des Modus und übernimmt
    * das Ergebnis bei Konvergenz (die simulierte Zeit läuft weiter, die Bilanz beginnt neu). null, wenn

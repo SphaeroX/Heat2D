@@ -1,6 +1,9 @@
 // Szenen laden und speichern: File System Access API, wo verfügbar (Chrome/Edge, Tauri-WebView), sonst
-// Download bzw. Dateiauswahl über <input type="file">. Format: docs/scene-format.md.
+// Download bzw. Dateiauswahl über <input type="file">. Formate: docs/scene-format.md, docs/project-format.md
+// (Projekt mit Varianten, Task_50).
 
+import { PROJECT_FILE_EXTENSION, parseProjectOrScene, serializeProject } from "../core/project/serialize";
+import type { Project } from "../core/project/types";
 import { parseScene, SCENE_FILE_EXTENSION, serializeScene } from "../core/scene/serialize";
 import type { SceneDocument } from "../core/scene/types";
 
@@ -23,18 +26,31 @@ export interface FileHost {
 }
 
 const TYPES: PickerTypes = [{ description: "Heat2D-Szene", accept: { "application/json": [".json"] } }];
+const PROJECT_TYPES: PickerTypes = [
+  { description: "Heat2D-Projekt oder -Szene", accept: { "application/json": [".json"] } },
+];
 
-/** Dateiname aus dem Szenennamen (ohne Sonderzeichen), Endung `.heat2d.json`. */
-export function sceneFileName(doc: SceneDocument): string {
-  const base =
-    doc.name
+/** Dateiname ohne Sonderzeichen */
+function safeBase(name: string, fallback: string): string {
+  return (
+    name
       .replace(/ß/g, "ss")
       .normalize("NFKD")
       .replace(/\p{M}/gu, "")
       .replace(/[^A-Za-z0-9._-]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 80) || "szene";
-  return `${base}${SCENE_FILE_EXTENSION}`;
+      .slice(0, 80) || fallback
+  );
+}
+
+/** Dateiname aus dem Szenennamen (ohne Sonderzeichen), Endung `.heat2d.json`. */
+export function sceneFileName(doc: SceneDocument): string {
+  return `${safeBase(doc.name, "szene")}${SCENE_FILE_EXTENSION}`;
+}
+
+/** Dateiname aus dem Projektnamen, Endung `.heat2d-project.json` (Task_50). */
+export function projectFileName(p: Project): string {
+  return `${safeBase(p.name, "projekt")}${PROJECT_FILE_EXTENSION}`;
 }
 
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
@@ -44,11 +60,26 @@ export async function saveSceneFile(
   doc: SceneDocument,
   host: FileHost = globalThis as unknown as FileHost,
 ): Promise<"saved" | "downloaded" | "cancelled"> {
-  const text = serializeScene(doc);
-  const name = sceneFileName(doc);
+  return saveText(serializeScene(doc), sceneFileName(doc), TYPES, host);
+}
+
+/** Speichert ein Projekt mit Varianten als Projektdatei (Task_50). */
+export async function saveProjectFile(
+  p: Project,
+  host: FileHost = globalThis as unknown as FileHost,
+): Promise<"saved" | "downloaded" | "cancelled"> {
+  return saveText(serializeProject(p), projectFileName(p), PROJECT_TYPES, host);
+}
+
+async function saveText(
+  text: string,
+  name: string,
+  types: PickerTypes,
+  host: FileHost,
+): Promise<"saved" | "downloaded" | "cancelled"> {
   if (host.showSaveFilePicker) {
     try {
-      const handle = await host.showSaveFilePicker({ suggestedName: name, types: TYPES });
+      const handle = await host.showSaveFilePicker({ suggestedName: name, types });
       const w = await handle.createWritable();
       await w.write(text);
       await w.close();
@@ -77,10 +108,27 @@ export async function saveSceneFile(
 export async function openSceneFile(
   host: FileHost = globalThis as unknown as FileHost,
 ): Promise<SceneDocument | null> {
+  const text = await pickText(TYPES, host);
+  return text === null ? null : parseScene(text);
+}
+
+/**
+ * Lässt den Nutzer eine Projekt- oder Szenendatei wählen (Task_50); eine Szene wird zu einem Projekt mit einer
+ * Variante. `null` bei Abbruch.
+ * @throws SceneValidationError bzw. ProjectFormatError bei ungültiger Datei
+ */
+export async function openProjectFile(
+  host: FileHost = globalThis as unknown as FileHost,
+): Promise<Project | null> {
+  const text = await pickText(PROJECT_TYPES, host);
+  return text === null ? null : parseProjectOrScene(text);
+}
+
+async function pickText(types: PickerTypes, host: FileHost): Promise<string | null> {
   let text: string | null;
   if (host.showOpenFilePicker) {
     try {
-      const [handle] = await host.showOpenFilePicker({ types: TYPES, multiple: false });
+      const [handle] = await host.showOpenFilePicker({ types, multiple: false });
       text = handle ? await (await handle.getFile()).text() : null;
     } catch (e) {
       if (isAbort(e)) return null;
@@ -102,5 +150,5 @@ export async function openSceneFile(
       input.click();
     });
   }
-  return text === null ? null : parseScene(text);
+  return text;
 }

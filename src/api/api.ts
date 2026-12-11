@@ -2,6 +2,7 @@
 // verwaltet den Planer in simulierter Zeit und gibt den Katalog als JSON-Schema aus. Wirft nie: Ergebnisse
 // sind `{ ok: true, value }` oder `{ ok: false, error: { code, message, path? } }`.
 
+import { ProjectError } from "../core/project/project";
 import { CommandError } from "../core/scene/commands";
 import { SceneValidationError } from "../core/scene/validate";
 import { type ApiContext, COMMANDS, type CommandDef, type CommandGroup } from "./catalog";
@@ -25,7 +26,7 @@ const BY_NAME = new Map(COMMANDS.map((c) => [c.name, c]));
 
 function toError(e: unknown): ApiErrorData {
   if (e instanceof ApiError) return e.toJSON();
-  if (e instanceof CommandError || e instanceof SceneValidationError)
+  if (e instanceof CommandError || e instanceof SceneValidationError || e instanceof ProjectError)
     return { code: "rejected", message: e.message };
   return { code: "internal", message: e instanceof Error ? e.message : String(e) };
 }

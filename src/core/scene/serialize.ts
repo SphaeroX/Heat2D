@@ -44,6 +44,36 @@ export function serializeScene(doc: SceneDocument): string {
   return `${JSON.stringify({ format: SCENE_FORMAT, version: SCENE_VERSION, units: SCENE_UNITS, scene: doc }, null, 2)}\n`;
 }
 
+/**
+ * Migriert eine Roh-Szenendatei ({ format, version, units, scene }) auf die aktuelle Version (auch für die
+ * Szenen der Varianten einer Projektdatei, Task_50).
+ */
+export function migrateScene(
+  raw: Record<string, unknown>,
+  migrations: Readonly<Record<number, Migration>> = MIGRATIONS,
+): Record<string, unknown> {
+  return migrate(raw, migrations);
+}
+
+/** Prüft den Einheitenkopf `units` (Pfad `path`, z. B. "units"). */
+export function checkSceneUnits(units: unknown, path = "units"): void {
+  if (typeof units !== "object" || units === null)
+    throw new SceneFormatError(path, "fehlt oder ist kein Objekt");
+  for (const [key, unit] of Object.entries(SCENE_UNITS)) {
+    const got = (units as Record<string, unknown>)[key];
+    if (got === undefined && UNITS_ADDED_LATER.has(key)) continue;
+    if (got !== unit) {
+      throw new SceneFormatError(
+        `${path}.${key}`,
+        `Einheit muss "${unit}" sein (ist ${JSON.stringify(got)})`,
+      );
+    }
+  }
+  for (const key of Object.keys(units)) {
+    if (!Object.hasOwn(SCENE_UNITS, key)) throw new SceneFormatError(`${path}.${key}`, "unbekannte Einheit");
+  }
+}
+
 function migrate(raw: Record<string, unknown>, migrations: Readonly<Record<number, Migration>>) {
   let cur = raw;
   let v = cur.version as number;
@@ -94,19 +124,7 @@ export function parseScene(
     if (!["format", "version", "units", "scene"].includes(key))
       throw new SceneFormatError(key, "unbekanntes Feld");
   }
-  const units = o.units;
-  if (typeof units !== "object" || units === null)
-    throw new SceneFormatError("units", "fehlt oder ist kein Objekt");
-  for (const [key, unit] of Object.entries(SCENE_UNITS)) {
-    const got = (units as Record<string, unknown>)[key];
-    if (got === undefined && UNITS_ADDED_LATER.has(key)) continue;
-    if (got !== unit) {
-      throw new SceneFormatError(`units.${key}`, `Einheit muss "${unit}" sein (ist ${JSON.stringify(got)})`);
-    }
-  }
-  for (const key of Object.keys(units)) {
-    if (!Object.hasOwn(SCENE_UNITS, key)) throw new SceneFormatError(`units.${key}`, "unbekannte Einheit");
-  }
+  checkSceneUnits(o.units);
   try {
     return decodeScene(o.scene, "scene");
   } catch (e) {

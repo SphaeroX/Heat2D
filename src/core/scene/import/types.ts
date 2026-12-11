@@ -42,6 +42,11 @@ export interface ImportSource {
   ignored: IgnoredInfo[];
   /** Bildfläche der Quelle in Quellkoordinaten (SVG: Viewport), für „In Körper umwandeln“ */
   viewport?: { x: number; y: number; width: number; height: number };
+  /**
+   * Bezugsrahmen in Quellkoordinaten für Einpassen, Bezugsmaß und Lage (Task_53: Hülle des 3D-Modells in der
+   * Schnittebene, damit alle Schnitte einer Achse dieselbe Abbildung bekommen); fehlt: Hülle der Umrisse.
+   */
+  frame?: { x: number; y: number; width: number; height: number };
   /** Warnung, wenn ein Strich stark ungleichmäßig skaliert wurde */
   strokeApprox?: number;
 }

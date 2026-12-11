@@ -72,16 +72,28 @@ export function handlePoints(shape: Shape): Record<Handle, [number, number]> {
   };
 }
 
-/** Rechteck oder Ellipse aus zwei gegenüberliegenden Ecken (Umschalt: Quadrat/Kreis). */
+/**
+ * Rechteck oder Ellipse aus zwei gegenüberliegenden Ecken (Umschalt: Quadrat/Kreis); `center` (Strg, Task_49):
+ * `a` ist die Mitte, `b` eine Ecke.
+ */
 export function shapeFromDrag(
   kind: "rect" | "ellipse",
   a: Point,
   b: Point,
-  opts: { square?: boolean; minSize?: number } = {},
+  opts: { square?: boolean; minSize?: number; center?: boolean } = {},
 ): Placement {
   const min = opts.minSize ?? 0;
   // auf 12 signifikante Stellen: Differenzen eingerasteter Punkte ohne Gleitkomma-Rest
   const r12 = (v: number) => Number(v.toPrecision(12));
+  if (opts.center) {
+    let w = 2 * r12(Math.abs(b[0] - a[0]));
+    let h = 2 * r12(Math.abs(b[1] - a[1]));
+    if (opts.square) w = h = Math.max(w, h);
+    return {
+      geometry: { kind, width: Math.max(w, min), height: Math.max(h, min) },
+      transform: { x: a[0], y: a[1], rotation: 0 },
+    };
+  }
   let w = r12(Math.abs(b[0] - a[0]));
   let h = r12(Math.abs(b[1] - a[1]));
   if (opts.square) w = h = Math.max(w, h);

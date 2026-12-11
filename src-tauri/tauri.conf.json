@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Heat2D",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "identifier": "io.github.sphaerox.heat2d",
   "build": {
     "frontendDist": "../dist",

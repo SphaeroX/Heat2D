@@ -1,6 +1,8 @@
 # Szenen-Dateiformat (JSON, Version 1)
 
 > Wann lesen: bevor du das Dokumentmodell, Laden/Speichern, die Kommando-API (Task_18), Teilen per Link (Task_20) oder die Beispielgalerie (Task_21) änderst. Umsetzung: `src/core/scene/` (`types.ts`, `validate.ts`, `serialize.ts`); Beispiele: `src/core/scene/examples/kupferstab.json`, ISO-10211-Referenzfälle `iso10211-fall1.json` und `iso10211-fall2.json` (Task_11, Definition: `docs/research/Task_11-mehrgitter-stationaer.md`, Abschnitt 6).
+>
+> Mehrere Varianten einer Szene speichert die **Projektdatei** (`.heat2d-project.json`, Task_50): [project-format.md](project-format.md). Sie bettet je Variante eine Szene in diesem Format ein (gleiche Prüfung und Migrationen, `migrateScene`, `checkSceneUnits`); Szenendateien laden als Projekt mit einer Variante.
 
 ## Grundsätze
 

@@ -13,6 +13,7 @@ export class SceneHistory {
   private readonly past: Entry[] = [];
   private readonly future: Entry[] = [];
   private readonly listeners = new Set<(doc: SceneDocument) => void>();
+  private readonly stepListeners = new Set<(cmd: Command, kind: "do" | "undo" | "redo") => void>();
   private readonly limit: number;
 
   constructor(doc: SceneDocument, opts: { limit?: number } = {}) {
@@ -37,6 +38,7 @@ export class SceneHistory {
     this.past.push({ cmd, inverse: r.inverse });
     if (this.past.length > this.limit) this.past.shift();
     this.future.length = 0;
+    this.step(cmd, "do");
     this.notify();
     return this.current;
   }
@@ -46,6 +48,7 @@ export class SceneHistory {
     if (!e) return false;
     this.current = applyCommand(this.current, e.inverse).doc;
     this.future.push(e);
+    this.step(e.cmd, "undo");
     this.notify();
     return true;
   }
@@ -56,6 +59,7 @@ export class SceneHistory {
     const r = applyCommand(this.current, e.cmd);
     this.current = r.doc;
     this.past.push({ cmd: e.cmd, inverse: r.inverse });
+    this.step(e.cmd, "redo");
     this.notify();
     return true;
   }
@@ -71,6 +75,19 @@ export class SceneHistory {
   subscribe(fn: (doc: SceneDocument) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /**
+   * Meldet je Ausführen/Rückgängig/Wiederholen das ursprüngliche Kommando (gleiches Objekt), vor den
+   * Dokument-Abonnenten (Task_53: Herkunft einer Variante im selben Undo-Schritt).
+   */
+  onStep(fn: (cmd: Command, kind: "do" | "undo" | "redo") => void): () => void {
+    this.stepListeners.add(fn);
+    return () => this.stepListeners.delete(fn);
+  }
+
+  private step(cmd: Command, kind: "do" | "undo" | "redo"): void {
+    for (const fn of this.stepListeners) fn(cmd, kind);
   }
 
   private notify(): void {

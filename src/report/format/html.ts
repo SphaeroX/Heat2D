@@ -2,7 +2,7 @@
 // data:-URL, Graph als Inline-SVG), Druck-Stylesheet für A4/Letter. Die Vorschau im Dialog ist dieselbe Ausgabe
 // in einem iframe (sandbox). Alle Nutzertexte maskiert; die Szene liegt als JSON-Block und als Download bei.
 import type { AccuracyLevel } from "../../sim/balance";
-import type { Block, ReportModel } from "../model";
+import type { Block, Cell, ReportModel } from "../model";
 import { reportText } from "../texts";
 import { REPORT_THEME } from "../theme";
 import { base64, htmlEscape as esc, isWebUrl, utf8 } from "./encode";
@@ -50,6 +50,27 @@ footer { margin-top: 18pt; border-top: 1px solid ${C.border}; padding-top: 4pt; 
 const link = (text: string, url?: string) =>
   isWebUrl(url) ? `<a href="${esc(url)}" rel="noopener noreferrer">${esc(text)}</a>` : esc(text);
 
+/**
+ * Tabellenzelle; Markierungen des Vergleichsberichts (Task_54) nur, wenn gesetzt – Einzelbericht unverändert:
+ * bester Wert fett mit ★ + Text, Stufe als Form + Text (nie Farbe allein).
+ */
+function tableCell(m: ReportModel, c: Cell, num: boolean): string {
+  const classes = [num ? "num" : "", c.mark === "best" ? "is-best" : ""].filter(Boolean).join(" ");
+  const attr = classes ? ` class="${classes}"` : "";
+  let body = esc(c.text);
+  if (c.level) body = `<span class="lvl lvl-${c.level}">${LEVEL_SHAPE[c.level]} ${body}</span>`;
+  if (c.mark === "best")
+    body += ` <strong class="best">★ ${esc(reportText(m.language, "cmp.best"))}</strong>`;
+  return `<td${attr}>${body}</td>`;
+}
+
+/** Zusatzstil nur für den Vergleichsbericht (der Einzelbericht bleibt bytegleich) */
+const COMPARE_CSS = `
+td.is-best { font-weight: 500; }
+strong.best { font-weight: 500; color: ${C.text}; white-space: nowrap; }
+span.lvl { display: inline-block; padding: 0 4pt; white-space: nowrap; }
+`;
+
 function block(m: ReportModel, b: Block): string {
   switch (b.kind) {
     case "kv":
@@ -64,7 +85,7 @@ function block(m: ReportModel, b: Block): string {
       return `<table data-table="${esc(b.id)}"><thead><tr>${b.columns
         .map((c, i) => `<th${cls(i)}>${esc(c)}</th>`)
         .join("")}</tr></thead><tbody>${b.rows
-        .map((r) => `<tr>${r.map((c, i) => `<td${cls(i)}>${esc(c.text)}</td>`).join("")}</tr>`)
+        .map((r) => `<tr>${r.map((c, i) => tableCell(m, c, b.numeric[i] === true)).join("")}</tr>`)
         .join("")}</tbody></table>`;
     }
     case "text":
@@ -130,7 +151,7 @@ export function reportHtml(m: ReportModel): string {
 <meta name="generator" content="Heat2D ${esc(m.appVersion)}">
 <meta name="created" content="${esc(m.created)}">
 <title>${esc(m.title)}</title>
-<style>${css(m.paper)}</style>
+<style>${css(m.paper)}${m.kind === "compare" ? COMPARE_CSS : ""}</style>
 </head>
 <body>
 <header>${logo}<div><h1>${esc(m.title)}</h1><p class="meta">${meta}</p></div></header>

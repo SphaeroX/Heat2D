@@ -18,6 +18,7 @@ let {
   historyFrames = 0,
   onClose,
   droppedImages = 0,
+  activeCaseName = null,
 }: {
   t: Translate;
   /** Link erzeugen (wirft mit verständlicher Meldung, z. B. Szene zu groß) */
@@ -29,6 +30,8 @@ let {
   onClose: () => void;
   /** eigene Bilder, die nur in der Datei stehen und im Link fehlen (Task_34) */
   droppedImages?: number;
+  /** Projekt mit mehreren Varianten (Task_50): Name der aktiven Variante, die der Link enthält; sonst null */
+  activeCaseName?: string | null;
 } = $props();
 
 let url = $state("");
@@ -141,6 +144,7 @@ function onKey(e: KeyboardEvent) {
           <p class="help">{t("share.linkHelp", { n: url.length })}</p>
           {#if droppedImages > 0}<p class="help" data-testid="share-images-dropped">{t("share.imagesDropped", { n: droppedImages })}</p>{/if}
         {/if}
+        {#if activeCaseName !== null}<p class="help" data-testid="share-cases-note">{t("share.casesNote", { name: activeCaseName })}</p>{/if}
       </section>
       <section>
         <h4>{t("share.embed")}</h4>

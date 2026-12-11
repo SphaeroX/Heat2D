@@ -7,6 +7,7 @@ import type { AccuracyLevel } from "../sim/balance";
 import type { AccuracyMode } from "../sim/modes";
 import type { SensorLog } from "../sim/sensors/log";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
+import type { CompareSectionId } from "./compare/model";
 import type { ReportLanguage } from "./texts";
 
 export const SECTION_IDS = [
@@ -37,6 +38,12 @@ export interface Cell {
   text: string;
   si?: number;
   unit?: string;
+  /** Zeilenschlüssel (Vergleichsbericht, Task_54: z. B. `field.max`) */
+  key?: string;
+  /** bester Wert (Task_54): Form + Text „bester“ in allen Formaten */
+  mark?: "best";
+  /** Stufe als Form + Text (Task_54: Ergebnisstatus, Ampel je Variante) */
+  level?: AccuracyLevel;
 }
 
 export interface ListItem {
@@ -69,8 +76,11 @@ export type Block =
   | { kind: "svg"; id: string; svg: string; width: number; height: number; caption: string }
   | { kind: "verdict"; level: AccuracyLevel; label: string; rows: VerdictRow[] };
 
+/** Abschnitts-ID: Einzelbericht (Task_29), Vergleichsbericht (Task_54) und je Variante `case-<ID>` */
+export type ReportSectionId = SectionId | CompareSectionId | `case-${string}`;
+
 export interface ReportSection {
-  id: SectionId;
+  id: ReportSectionId;
   title: string;
   blocks: Block[];
 }
@@ -97,6 +107,8 @@ export interface ReportAttachment {
 export interface ReportModel {
   format: "heat2d-report";
   version: 1;
+  /** Vergleichsbericht über mehrere Varianten (Task_54); fehlt beim Einzelbericht */
+  kind?: "compare";
   language: ReportLanguage;
   paper: Paper;
   title: string;

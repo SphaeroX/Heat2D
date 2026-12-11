@@ -118,6 +118,8 @@ export interface ImportPlan {
   warnings: ImportWarning[];
   /** Meter je Quelleinheit (Matrix: √|det|) */
   scale: number;
+  /** Abbildung Quelle → Gebiet (Task_53: festgehalten, damit ein neuer Schnitt dieselbe Lage bekommt) */
+  matrix: Affine;
   /** Hülle der Formen im Gebiet */
   bounds: Box;
   /** Zellweite der Szene (m) */
@@ -393,12 +395,22 @@ export function planImport(
       stats: { shapes: 0, parts: 0, holes: 0, nodes: 0, minWidth: null },
       warnings: [...warn.values()],
       scale: 1,
+      matrix: [1, 0, 0, 1, 0, 0],
       bounds: { x0: 0, y0: 0, x1: 0, y1: 0 },
       cell,
     };
   }
-  const bw = sb.x1 - sb.x0;
-  const bh = sb.y1 - sb.y0;
+  // Bezugsrahmen: vorgegeben (Task_53, Modellhülle) oder Hülle der genutzten Umrisse
+  const fr = src.frame
+    ? {
+        x0: src.frame.x,
+        y0: src.frame.y,
+        x1: src.frame.x + src.frame.width,
+        y1: src.frame.y + src.frame.height,
+      }
+    : sb;
+  const bw = fr.x1 - fr.x0;
+  const bh = fr.y1 - fr.y0;
 
   // Abbildung Quelle → Gebiet
   let m: Affine;
@@ -427,8 +439,8 @@ export function planImport(
     const a = o.anchor;
     const cx = a === "center" || a === "bottom" ? W / 2 : a.x;
     const cy = a === "center" ? H / 2 : a === "bottom" ? (scale * bh) / 2 : a.y;
-    const scx = (sb.x0 + sb.x1) / 2;
-    const scy = (sb.y0 + sb.y1) / 2;
+    const scx = (fr.x0 + fr.x1) / 2;
+    const scy = (fr.y0 + fr.y1) / 2;
     m = [scale, 0, 0, flip * scale, cx - scale * scx, cy - flip * scale * scy];
   }
 
@@ -578,6 +590,7 @@ export function planImport(
     stats: { shapes: shapes.length, parts, holes, nodes, minWidth },
     warnings: [...warn.values()],
     scale,
+    matrix: m,
     bounds,
     cell,
   };

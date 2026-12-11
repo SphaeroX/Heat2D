@@ -28,6 +28,8 @@ let {
   source,
   sourceName,
   initial = {},
+  series = 0,
+  targets = false,
   onApply,
   onClose,
 }: {
@@ -38,7 +40,12 @@ let {
   sourceName: string;
   /** Vorgaben (z. B. Lage und Größe eines SVG-Bilds bei „In Körper umwandeln“) */
   initial?: Partial<ImportOptions>;
-  onApply: (plan: ImportPlan) => void;
+  /** Task_53: Anzahl der Schnitte einer Serie (> 0: Hinweis „n Schnitte → n Varianten“, Vorschau zeigt den ersten) */
+  series?: number;
+  /** Task_53: Ziel wählbar (aktive oder neue Variante), z. B. ein einzelner Modellschnitt */
+  targets?: boolean;
+  /** `options`: Einstellungen des Dialogs (für weitere Schnitte einer Serie), `target`: gewähltes Ziel */
+  onApply: (plan: ImportPlan, options: Partial<ImportOptions>, target: "active" | "case") => void;
   onClose: () => void;
 } = $props();
 
@@ -63,6 +70,7 @@ let openWalls = $state(false);
 let merge = $state(init.merge ?? true);
 let simplify = $state<number | null>(null);
 let groups = $state<Record<string, GroupOptions>>({});
+let target = $state<"active" | "case">("active");
 
 const cell = $derived(Math.min(doc.domain.width / doc.grid.nx, doc.domain.height / doc.grid.ny));
 const options = $derived<Partial<ImportOptions>>({
@@ -240,6 +248,17 @@ const fmtLen = (m: number) => `${formatNumber(m * 1000, locale, m < 0.01 ? 2 : 1
             {/each}
           </ul>
         {/if}
+        {#if series > 0}
+          <p class="help" data-testid="import-target-series">{t("import.targetSeries", { n: formatInteger(series, locale) })}</p>
+        {:else if targets}
+          <div class="field-row">
+            <span class="label">{t("import.target")}</span>
+            <div class="segmented" role="group" aria-label={t("import.target")}>
+              <button type="button" aria-pressed={target === "active"} data-testid="import-target-active" onclick={() => (target = "active")}>{t("import.targetActive")}</button>
+              <button type="button" aria-pressed={target === "case"} data-testid="import-target-case" onclick={() => (target = "case")}>{t("import.targetCase")}</button>
+            </div>
+          </div>
+        {/if}
       </div>
       <div class="ed-import-settings">
         {#if !matrix}
@@ -325,7 +344,7 @@ const fmtLen = (m: number) => `${formatNumber(m * 1000, locale, m < 0.01 ? 2 : 1
         type="button"
         disabled={!plan || plan.shapes.length === 0}
         data-testid="import-apply"
-        onclick={() => plan && onApply(plan)}
+        onclick={() => plan && onApply(plan, $state.snapshot(options) as Partial<ImportOptions>, target)}
       >
         {t("import.apply")}
       </button>

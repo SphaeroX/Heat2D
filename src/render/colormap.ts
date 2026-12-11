@@ -69,6 +69,29 @@ export const COLORMAPS = {
 
 export type ColormapName = keyof typeof COLORMAPS;
 
+/**
+ * Task_52: divergierende Skala des Differenzfelds (ColorBrewer RdBu, umgekehrt; docs/design.md „differenz“).
+ * Ungerade Zahl von Stützstellen: die mittlere (unbunt) liegt bei 0 K. Nicht im Farbskalen-Dropdown.
+ */
+export const DIFF_COLORMAP: readonly string[] = [
+  "#2166AC",
+  "#4393C3",
+  "#92C5DE",
+  "#D1E5F0",
+  "#F7F7F7",
+  "#FDDBC7",
+  "#F4A582",
+  "#D6604D",
+  "#B2182B",
+];
+
+/** Index in eine 255er-LUT der Differenzskala: 0 K → 127, ±span → 0 bzw. 254 (begrenzt, symmetrisch). */
+export function diffIndex(d: number, span: number): number {
+  if (!(span > 0)) return 127;
+  const t = Math.max(-1, Math.min(1, d / span));
+  return 127 + Math.round(t * 127);
+}
+
 /** Reihenfolge im Farbskalen-Dropdown (Standard Temperatur: inferno). Turbo/Jet bewusst nicht. */
 export const COLORMAP_NAMES: readonly ColormapName[] = ["inferno", "viridis", "cividis", "waermebild"];
 

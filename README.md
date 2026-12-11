@@ -32,7 +32,7 @@ Heat2D ist ein Sandkasten für Wärmeübertragung im Stil von Energy2D – neu g
 ## Funktionen
 
 - **Physik:** Wärmeleitung (explizit, RKL2-Superschritte, implizit, „stationär lösen“ per Mehrgitter-PCG) · inkompressible Strömung und Konvektion (Boussinesq, konjugiert, Ventilatoren) · graue diffuse Wärmestrahlung mit Sichtfaktoren · Sonne aus Ort und Zeit mit Schatten und Glas · Zweipunkt- und PI-Thermostate.
-- **Editor:** Rechtecke, Ellipsen, Polygone und Freiformen live bearbeiten, während die Simulation läuft · Körper aus SVG-Dateien importieren oder aus Bildern und Fotos nachzeichnen (Konturerkennung, Pinsel, Nachfahren) · Materialbibliothek mit 69 Stoffen und Quelle je Wert · Ränder je Seite · Undo/Redo · Maus, Stift und Touch · Deutsch/Englisch, hell/dunkel.
+- **Editor:** Rechtecke, Ellipsen, Polygone und Freiformen live bearbeiten, während die Simulation läuft · Körper aus SVG-Dateien importieren oder aus Bildern und Fotos nachzeichnen (Konturerkennung, Pinsel, Nachfahren) · Materialbibliothek mit 69 Stoffen und Quelle je Wert · Ränder je Seite · Varianten (A, B, C …) einer Szene in einer Projektdatei · Undo/Redo · Maus, Stift und Touch · Deutsch/Englisch, hell/dunkel.
 - **Messen:** Thermometer, Wärmestromlinien, Bereichsmittel, Anemometer · Live-Graph und CSV · Energiebilanz und Genauigkeitsampel · Kennzahlen Ra, Re, Pr, Nu.
 - **Darstellung:** vier Farbskalen, Isothermen, Wärmestrompfeile, Tracer, Stromlinien, Wirbelstärke · Zeitraffer bis ×1000.
 - **Teilen:** Link mit der ganzen Szene im URL-Fragment (nichts wird hochgeladen) · iframe-Einbettung für Lernplattformen · Export als PNG, Video (WebM), CSV und VTK.
@@ -55,7 +55,7 @@ Modus „Genau“ auf der Entwicklungs-GPU; die Validierungsgalerie (Datei → G
 ## Installieren
 
 - **Browser:** <https://sphaerox.github.io/Heat2D/> in Chrome oder Edge ab Version 113 öffnen; über das Installieren-Symbol der Adressleiste als App einrichten.
-- **Windows:** Installer `Heat2D_1.2.0_x64-setup.exe` bzw. `.msi` von den [Releases](https://github.com/SphaeroX/Heat2D/releases) laden oder selbst bauen (`npm run tauri build`, siehe unten). Die Pakete sind nicht signiert; SmartScreen zeigt beim ersten Start eine Warnung. WebView2 wird bei Bedarf mitinstalliert.
+- **Windows:** Installer `Heat2D_1.3.0_x64-setup.exe` bzw. `.msi` von den [Releases](https://github.com/SphaeroX/Heat2D/releases) laden oder selbst bauen (`npm run tauri build`, siehe unten). Die Pakete sind nicht signiert; SmartScreen zeigt beim ersten Start eine Warnung. WebView2 wird bei Bedarf mitinstalliert.
 - **Ohne WebGPU** startet Heat2D automatisch im CPU-Modus (Hinweis in der App).
 
 ## Entwickeln

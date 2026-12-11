@@ -150,6 +150,10 @@ export class CpuRuntime implements Runtime {
     return this.steadyBusy;
   }
 
+  get settled(): boolean {
+    return this.applied === this.scene && this.resetPending === null;
+  }
+
   /** Übernimmt immer nur den neuesten Szenenstand (Zwischenstände während einer Rasterung entfallen). */
   private async pump(): Promise<void> {
     if (this.sending || this.steadyBusy || this.destroyed) return;
@@ -323,21 +327,34 @@ export class CpuRuntime implements Runtime {
   async historySeek(target: HistoryTarget): Promise<HistoryEntryInfo | null> {
     if (this.running || this.steadyBusy) return null;
     await this.inflight;
-    const e = await this.history.seek(target);
-    if (e) this.arrived(e);
+    const e = await this.untilDestroyed(this.history.seek(target));
+    if (e && !this.destroyed) this.arrived(e);
     return e;
   }
 
   async historyStep(direction: -1 | 1, big = false): Promise<HistoryEntryInfo | null> {
     if (this.running || this.steadyBusy) return null;
     await this.inflight;
-    const e = await this.history.step(direction, big);
-    if (e) this.arrived(e);
+    const e = await this.untilDestroyed(this.history.step(direction, big));
+    if (e && !this.destroyed) this.arrived(e);
     return e;
   }
 
   historyThumb(entry: number, max = 64): Promise<HistoryThumb | null> {
-    return this.history.thumb(entry, max);
+    return this.untilDestroyed(this.history.thumb(entry, max));
+  }
+
+  /**
+   * Verlaufsauftrag, den die Oberfläche ohne Fehlerbehandlung anstößt: Beenden lehnt laufende Aufträge ab
+   * („CPU-Worker beendet“) – danach null statt Ablehnung (wie die GPU-Laufzeit). Andere Fehler bleiben.
+   */
+  private async untilDestroyed<T>(p: Promise<T | null>): Promise<T | null> {
+    try {
+      return await p;
+    } catch (e) {
+      if (this.destroyed) return null;
+      throw e;
+    }
   }
 
   /** nach dem Spulen: Szenenstand des Eintrags übernehmen (der Rechenkern rechnet schon damit) */

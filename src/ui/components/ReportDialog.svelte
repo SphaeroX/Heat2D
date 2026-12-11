@@ -3,9 +3,22 @@
 // Vorschau = HTML-Formatierer im iframe (srcdoc, sandbox ohne Skripte). Die Momentaufnahme wird beim Öffnen
 // einmal gezogen; Erzeugen und Speichern laufen über denselben Weg wie das Kommando report.create.
 // Gestaltung: Dialog-Komponenten aus dem Design-System, nur Tokens (docs/design.md, „Berichte“).
+// Task_54: Umschalter „Diese Variante | Vergleich“ (nur bei mehr als einer Variante): Varianten, Bezug, Zielgröße
+// mit Richtung, „Fehlende jetzt rechnen“; Vorschau = Vergleichsbericht (report.compare).
 import { onMount, untrack } from "svelte";
 import { formatSimTime } from "../../core/format/number";
+import type { ResultStatus } from "../../core/project/results";
 import { buildReport } from "../../report/build";
+import { buildCompareReport, compareContext } from "../../report/compare/build";
+import {
+  COMPARE_SECTION_IDS,
+  COMPARE_TEMPLATES,
+  type CompareReportInput,
+  type CompareSectionId,
+  type CompareTarget,
+  orderCompareSections,
+} from "../../report/compare/model";
+import { rowLabel, rowUnit, textsOf } from "../../report/compare/rows";
 import { reportHtml } from "../../report/format/html";
 import {
   type Paper,
@@ -16,11 +29,24 @@ import {
   TEMPLATES,
 } from "../../report/model";
 import { orderSections, type ReportFormat, type ReportSettings } from "../../report/options";
+import { reportText } from "../../report/texts";
 import type { Translate } from "../i18n/translate";
 import Icon from "./Icon.svelte";
 
 type Logo = { png: Uint8Array; width: number; height: number } | null;
 type FileFormat = Exclude<ReportFormat, "json">;
+type Mode = "single" | "compare";
+
+/** Vergleichsbericht (Task_54): Varianten des Projekts und Wege zur App */
+export interface CompareSource {
+  cases: readonly { id: string; name: string; status: ResultStatus }[];
+  /** gespeicherte Bezugsvariante */
+  reference?: string;
+  /** Zielgröße beim Öffnen (z. B. Sortierzeile der Vergleichsansicht) */
+  target?: CompareTarget | null;
+  snapshot: (sel: { ids: string[]; reference: string }) => Promise<CompareReportInput>;
+  runMissing: (ids: string[]) => Promise<void>;
+}
 
 let {
   t,
@@ -34,6 +60,8 @@ let {
   onSettings,
   onLogo,
   onClose,
+  compare = null,
+  initialMode = "single",
 }: {
   t: Translate;
   locale: "de" | "en";
@@ -49,6 +77,8 @@ let {
   onSettings: (s: ReportSettings) => void;
   onLogo: (l: Logo) => void;
   onClose: () => void;
+  compare?: CompareSource | null;
+  initialMode?: Mode;
 } = $props();
 
 const init = untrack(() => settings);
@@ -64,6 +94,112 @@ let input = $state<ReportInput | null>(null);
 let busy = $state(false);
 let status = $state("");
 let error = $state("");
+
+// ---- Vergleich (Task_54)
+const canCompare = $derived((compare?.cases.length ?? 0) > 1);
+let mode = $state<Mode>(
+  untrack(() => (initialMode === "compare" && (compare?.cases.length ?? 0) > 1 ? "compare" : "single")),
+);
+let cmpIds = $state<string[]>(untrack(() => compare?.cases.map((c) => c.id) ?? []));
+let cmpReference = $state(
+  untrack(() => {
+    const ids = compare?.cases.map((c) => c.id) ?? [];
+    return compare?.reference !== undefined && ids.includes(compare.reference)
+      ? compare.reference
+      : (ids[0] ?? "");
+  }),
+);
+let cmpTargetKey = $state(untrack(() => compare?.target?.key ?? ""));
+let cmpDirection = $state<"min" | "max">(untrack(() => compare?.target?.direction ?? "min"));
+let cmpTemplate = $state<"short" | "full">("full");
+let cmpSections = $state<CompareSectionId[]>([...COMPARE_TEMPLATES.full]);
+let cmpTitle = $state("");
+let cmpInput = $state<CompareReportInput | null>(null);
+let cmpRev = $state(0);
+let running = $state(false);
+let token = 0;
+
+const shownCases = $derived(compare?.cases.filter((c) => cmpIds.includes(c.id)) ?? []);
+const notCurrent = $derived(shownCases.filter((c) => c.status !== "current"));
+const statusKey = $derived(shownCases.map((c) => `${c.id}:${c.status}`).join(","));
+
+// Momentaufnahme des Projekts, sobald sich Auswahl, Bezug oder ein Ergebnis ändert
+$effect(() => {
+  // nur Auswahl, Bezug und Ergebnisstand lösen eine neue Momentaufnahme aus (nicht jedes neue Props-Objekt)
+  const src = untrack(() => compare);
+  if (mode !== "compare" || !src) return;
+  const ids = [...cmpIds];
+  const reference = cmpReference;
+  void statusKey;
+  void cmpRev;
+  if (ids.length < 2 || !ids.includes(reference)) {
+    cmpInput = null;
+    return;
+  }
+  const my = ++token;
+  untrack(() =>
+    src.snapshot({ ids, reference }).then(
+      (i) => {
+        if (my === token) {
+          cmpInput = i;
+          error = "";
+        }
+      },
+      (e: Error) => {
+        if (my === token) error = t("report.error", { msg: e.message });
+      },
+    ),
+  );
+});
+
+const cmpOptions = $derived({
+  language,
+  paper,
+  template: cmpTemplate,
+  sections: orderCompareSections(cmpSections),
+  title: cmpTitle,
+  author,
+  notes,
+  logo,
+});
+const cmpTarget = $derived<CompareTarget | null>(
+  cmpTargetKey ? { key: cmpTargetKey, direction: cmpDirection } : null,
+);
+const cmpRows = $derived(cmpInput ? compareContext(cmpInput, cmpOptions).table.rows : []);
+const cmpModel = $derived(
+  cmpInput ? buildCompareReport({ ...cmpInput, target: cmpTarget }, cmpOptions) : null,
+);
+
+function rowText(r: (typeof cmpRows)[number]): string {
+  const unit = rowUnit(cmpInput?.units.temperature ?? "°C", r);
+  return `${rowLabel(textsOf(locale), r)}${unit ? ` (${unit})` : ""}`;
+}
+
+function setCmpTemplate(v: "short" | "full") {
+  cmpTemplate = v;
+  cmpSections = [...COMPARE_TEMPLATES[v]];
+}
+function toggleCmp(id: CompareSectionId, on: boolean) {
+  cmpSections = on ? orderCompareSections([...cmpSections, id]) : cmpSections.filter((s) => s !== id);
+}
+function toggleCase(id: string, on: boolean) {
+  const order = compare?.cases.map((c) => c.id) ?? [];
+  cmpIds = on ? order.filter((x) => x === id || cmpIds.includes(x)) : cmpIds.filter((x) => x !== id);
+  if (!cmpIds.includes(cmpReference)) cmpReference = cmpIds[0] ?? "";
+}
+async function runMissing() {
+  if (!compare) return;
+  running = true;
+  error = "";
+  try {
+    await compare.runMissing(notCurrent.map((c) => c.id));
+    cmpRev++;
+  } catch (e) {
+    error = t("report.error", { msg: (e as Error).message });
+  } finally {
+    running = false;
+  }
+}
 
 onMount(() => {
   snapshot().then(
@@ -82,7 +218,8 @@ const options = $derived({
   notes,
   logo,
 });
-const model = $derived(input ? buildReport(input, options) : null);
+const singleModel = $derived(input ? buildReport(input, options) : null);
+const model = $derived(mode === "compare" ? cmpModel : singleModel);
 const html = $derived(model ? reportHtml(model) : "");
 
 // Auswahl merken (Browser-Einstellung), sobald sie sich ändert
@@ -158,9 +295,67 @@ function onKey(e: KeyboardEvent) {
     </div>
     <div class="dialog-body report-body">
       <form class="form" onsubmit={(e) => e.preventDefault()}>
+        {#if canCompare}
+          <div class="segmented" role="group" aria-label={t("report.mode")} data-testid="report-mode">
+            <button type="button" aria-pressed={mode === "single"} data-testid="report-mode-single" onclick={() => (mode = "single")}>{t("report.modeSingle")}</button>
+            <button type="button" aria-pressed={mode === "compare"} data-testid="report-mode-compare" onclick={() => (mode = "compare")}>{t("report.modeCompare")}</button>
+          </div>
+        {/if}
+        {#if mode === "compare" && compare}
+          <fieldset class="field">
+            <legend class="label">{t("report.cases")}</legend>
+            <div class="checks">
+              {#each compare.cases as c (c.id)}
+                <label class="check">
+                  <input type="checkbox" checked={cmpIds.includes(c.id)} onchange={(e) => toggleCase(c.id, (e.currentTarget as HTMLInputElement).checked)} data-testid={`report-case-${c.id}`} />
+                  {c.name}
+                  {#if c.status !== "current"}<span class="tag tag--warn">{t(`res.status.${c.status}`)}</span>{/if}
+                </label>
+              {/each}
+            </div>
+            {#if cmpIds.length < 2}<span class="help err" data-testid="report-cases-hint">{t("report.casesHint")}</span>{/if}
+          </fieldset>
+          {#if notCurrent.length > 0}
+            <div class="missing" role="note" data-testid="report-missing">
+              <span>{t("report.missing", { names: notCurrent.map((c) => c.name).join(", ") })}</span>
+              <button class="btn btn--sm" type="button" disabled={running} onclick={runMissing} data-testid="report-run-missing">
+                {running ? t("report.running") : t("report.runMissing")}
+              </button>
+            </div>
+          {/if}
+          <div class="grid2">
+            <label class="field">
+              <span class="label">{t("report.reference")}</span>
+              <select class="select" bind:value={cmpReference} data-testid="report-reference">
+                {#each shownCases as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">{t("report.direction")}</span>
+              <select class="select" bind:value={cmpDirection} disabled={!cmpTargetKey} data-testid="report-direction">
+                <option value="min">{t("report.dirMin")}</option>
+                <option value="max">{t("report.dirMax")}</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span class="label">{t("report.target")}</span>
+            <select class="select" bind:value={cmpTargetKey} data-testid="report-target">
+              <option value="">{t("report.targetNone")}</option>
+              {#if cmpTargetKey && !cmpRows.some((r) => r.key === cmpTargetKey)}<option value={cmpTargetKey}>{cmpTargetKey}</option>{/if}
+              {#each cmpRows as r (r.key)}<option value={r.key}>{rowText(r)}</option>{/each}
+            </select>
+          </label>
+        {/if}
         <label class="field">
           <span class="label">{t("report.fieldTitle")}</span>
-          <span class="input-wrap"><input class="input" bind:value={title} data-testid="report-title" /></span>
+          <span class="input-wrap">
+            {#if mode === "compare"}
+              <input class="input" bind:value={cmpTitle} placeholder={reportText(language, "cmp.defaultTitle")} data-testid="report-title" />
+            {:else}
+              <input class="input" bind:value={title} data-testid="report-title" />
+            {/if}
+          </span>
         </label>
         <label class="field">
           <span class="label">{t("report.author")}</span>
@@ -188,15 +383,27 @@ function onKey(e: KeyboardEvent) {
           </label>
           <label class="field">
             <span class="label">{t("report.template")}</span>
-            <select
-              class="select"
-              value={template}
-              onchange={(e) => setTemplate((e.currentTarget as HTMLSelectElement).value as "short" | "full")}
-              data-testid="report-template"
-            >
-              <option value="short">{t("report.templateShort")}</option>
-              <option value="full">{t("report.templateFull")}</option>
-            </select>
+            {#if mode === "compare"}
+              <select
+                class="select"
+                value={cmpTemplate}
+                onchange={(e) => setCmpTemplate((e.currentTarget as HTMLSelectElement).value as "short" | "full")}
+                data-testid="report-template"
+              >
+                <option value="short">{t("report.cmpTemplateShort")}</option>
+                <option value="full">{t("report.templateFull")}</option>
+              </select>
+            {:else}
+              <select
+                class="select"
+                value={template}
+                onchange={(e) => setTemplate((e.currentTarget as HTMLSelectElement).value as "short" | "full")}
+                data-testid="report-template"
+              >
+                <option value="short">{t("report.templateShort")}</option>
+                <option value="full">{t("report.templateFull")}</option>
+              </select>
+            {/if}
           </label>
           <label class="field">
             <span class="label">{t("report.format")}</span>
@@ -210,6 +417,19 @@ function onKey(e: KeyboardEvent) {
         <fieldset class="field">
           <legend class="label">{t("report.sections")}</legend>
           <div class="checks">
+            {#if mode === "compare"}
+              {#each COMPARE_SECTION_IDS as id (id)}
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    checked={cmpSections.includes(id)}
+                    onchange={(e) => toggleCmp(id, (e.currentTarget as HTMLInputElement).checked)}
+                    data-testid={`report-section-${id}`}
+                  />
+                  {t(`report.cmpSection.${id}`)}
+                </label>
+              {/each}
+            {:else}
             {#each SECTION_IDS as id (id)}
               <label class="check">
                 <input
@@ -221,8 +441,9 @@ function onKey(e: KeyboardEvent) {
                 {t(`report.section.${id}`)}
               </label>
             {/each}
+            {/if}
           </div>
-          <span class="help">{t("report.mandatory")}</span>
+          <span class="help">{t(mode === "compare" ? "report.cmpMandatory" : "report.mandatory")}</span>
         </fieldset>
         <div class="row">
           <span class="label">{t("report.logo")}</span>
@@ -238,7 +459,7 @@ function onKey(e: KeyboardEvent) {
       <div class="preview">
         <div class="preview-head">
           <span class="label">{t("report.preview")}</span>
-          {#if input?.stats}<span class="help">{t("report.snapshot", { t: formatSimTime(input.stats.simTime, locale) })}</span>{/if}
+          {#if mode === "compare"}<span class="help">{t("report.cmpSnapshot", { n: shownCases.length })}</span>{:else if input?.stats}<span class="help">{t("report.snapshot", { t: formatSimTime(input.stats.simTime, locale) })}</span>{/if}
         </div>
         <iframe title={t("report.preview")} sandbox="" srcdoc={html} data-testid="report-preview"></iframe>
       </div>
@@ -353,5 +574,22 @@ function onKey(e: KeyboardEvent) {
   }
   .err {
     color: var(--error);
+  }
+  /* Task_54: Hinweis fehlende/veraltete Ergebnisse (Tokens wie Warnungen) */
+  .missing {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: var(--space-1-5) var(--space-2);
+    border: 1px solid var(--warn);
+    border-radius: var(--radius-sm);
+    background: var(--warn-subtle);
+    font-size: var(--fs-sm);
+  }
+  .tag--warn {
+    margin-left: var(--space-1);
+    color: var(--warn);
+    font-size: var(--fs-xs, var(--fs-sm));
   }
 </style>
