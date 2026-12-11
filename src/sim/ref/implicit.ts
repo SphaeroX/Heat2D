@@ -56,6 +56,49 @@ function applySystem(c: Coefficients, cDiag: Float64Array, v: Float64Array, out:
 }
 
 /**
+ * Beträge der Flussanteile von M in Flussform (Task_58, `PcgOptions.fluxMagnitude`):
+ * out_p = s_p·|v_p| + Σ_{N frei} G_pN·|v_p − v_N| mit s_p = mDiag_p − Σ_{N frei} G_pN (Kapazität/Δt, Rand,
+ * Tiefe, Kopplung an feste Zellen); feste Zeilen |v_p|. Ein konstanter Anteil von v zählt nur über s_p.
+ */
+function fluxMagnitude(c: Coefficients, mDiag: Float64Array): (v: Float64Array, out: Float64Array) => void {
+  const { nx, ny } = c.grid;
+  const { gx, gy, fixed } = c;
+  const n = nx * ny;
+  const isFree = (p: number) => fixed[p] !== 1;
+  const sink = new Float64Array(n);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const p = j * nx + i;
+      if (!isFree(p)) continue;
+      let g = 0;
+      if (i > 0 && isFree(p - 1)) g += gx[j * (nx - 1) + i - 1] as number;
+      if (i < nx - 1 && isFree(p + 1)) g += gx[j * (nx - 1) + i] as number;
+      if (j > 0 && isFree(p - nx)) g += gy[p - nx] as number;
+      if (j < ny - 1 && isFree(p + nx)) g += gy[p] as number;
+      sink[p] = Math.max(0, (mDiag[p] as number) - g);
+    }
+  return (v, out) => {
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const p = j * nx + i;
+        const vp = v[p] as number;
+        if (!isFree(p)) {
+          out[p] = Math.abs(vp);
+          continue;
+        }
+        let s = (sink[p] as number) * Math.abs(vp);
+        if (i > 0 && isFree(p - 1))
+          s += (gx[j * (nx - 1) + i - 1] as number) * Math.abs(vp - (v[p - 1] as number));
+        if (i < nx - 1 && isFree(p + 1))
+          s += (gx[j * (nx - 1) + i] as number) * Math.abs(vp - (v[p + 1] as number));
+        if (j > 0 && isFree(p - nx)) s += (gy[p - nx] as number) * Math.abs(vp - (v[p - nx] as number));
+        if (j < ny - 1 && isFree(p + nx)) s += (gy[p] as number) * Math.abs(vp - (v[p + nx] as number));
+        out[p] = s;
+      }
+  };
+}
+
+/**
  * Gemeinsamer Kern in Zuwachsform: M·δ = R(T⁰) mit M = diag(c) + L, T = T⁰ + δ (Abschnitt 3.6/5).
  * c_p = Cap_p/Δt (implizit) bzw. 0 (stationär). Die Zuwachsform vermeidet die Auslöschung D·T − ΣG·T_N,
  * die bei großem Δt nahe dem Gleichgewicht sonst die Energiebilanz verrauscht.
@@ -86,7 +129,7 @@ function solveSystem(
   const w = new Float64Array(n);
   for (let p = 0; p < n; p++) w[p] = c.fixed[p] === 1 ? 0 : 1;
   const delta = new Float64Array(n);
-  const pcgOpts: PcgOptions = { deflation: w, ...opts };
+  const pcgOpts: PcgOptions = { deflation: w, fluxMagnitude: fluxMagnitude(c, mDiag), ...opts };
   if (opts.multigrid) {
     const mg = new MultigridPreconditioner(fineLevel(c), opts.multigrid, invDt);
     pcgOpts.precondition = (r, z) => mg.apply(r, z);

@@ -4,6 +4,12 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.4.1] – 2026-12-11
+
+### Behoben
+
+- **„Stationär lösen“ und implizite Schritte im CPU-Modus/kopflos bei Metall in Luft auf feinem Gitter:** Im Modus „Interaktiv“ hielt der f64-Löser schon vor der ersten Iteration an und lieferte ein gleichförmiges Feld (Kühlkörper-Varianten 306,214 K statt Chip 354,908 K, Leiterplatte mit Chip 314,329 K statt 366,598 K); implizite Zeitschritte (Leitungs-Zeitraffer) lagen dort je Schritt bis 19 K daneben. Ursache: Das Abbruchmaß (normweiser Rückwärtsfehler) wurde durch den großen konstanten Anteil der Temperaturänderung klein, obwohl die Lösung falsch war. Zusätzlich gilt jetzt der strukturierte Rückwärtsfehler (relative Störung der Leitwerte statt der Matrixeinträge), der einen konstanten Anteil nicht mitzählt. Ergebnisse jetzt auf ≤ 10⁻⁵ der Temperaturspanne wie die strenge Referenz; das Beispiel „Kühlkörper-Varianten“ rechnet wieder im Modus „Interaktiv“. Fälle, die schon richtig waren (ISO 10211 Fall 1/2), rechnen unverändert; die GPU war nicht betroffen.
+
 ## [1.4.0] – 2026-12-11
 
 ### Neu

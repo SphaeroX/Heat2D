@@ -20,7 +20,7 @@
   "active": "C1",
   "run": {
     "kind": "steady",
-    "mode": "accurate"
+    "mode": "interactive"
   },
   "compare": {
     "reference": "C1",

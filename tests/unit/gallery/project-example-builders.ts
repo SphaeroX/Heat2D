@@ -248,9 +248,8 @@ export function sinkProject(): Project {
   return {
     name: "Kühlkörper-Varianten",
     active: "C1",
-    // „Genau“: der stationäre f64-Löser (CPU-Modus, kopflos) bricht im Modus „Interaktiv“ bei Metall in Luft zu
-    // früh ab (Rückwärtsfehler-Kriterium, siehe Task_56 „Erkenntnisse“); die GPU ist nicht betroffen
-    run: { kind: "steady", mode: "accurate" },
+    // „Interaktiv“ (Task_58: der f64-Löser brach dort bei Metall in Luft zu früh ab, behoben)
+    run: { kind: "steady", mode: "interactive" },
     compare: { reference: "C1", directions: { "body.chip.max": "min", "sensor.T1": "min" } },
     cases: [
       kase("C1", "4 dicke Rippen", "4 Rippen × 5 mm, 25 mm hoch", sinkScene(fins(4, 0.005, SINK.finTop))),

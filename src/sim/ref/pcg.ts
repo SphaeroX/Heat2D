@@ -36,7 +36,23 @@ export interface PcgOptions {
   precondition?: (r: Float64Array, z: Float64Array) => void;
   /** Wird nach jeder Iteration mit (Iteration, ‖r‖₂ des rekursiven Residuums) aufgerufen (Messung). */
   onIteration?: (iteration: number, residualNorm: number) => void;
+  /**
+   * Optional (Task_58): Beträge der Flussanteile je Zeile, out_p = Σ_N G_pN·|v_p − v_N| + s_p·|v_p| für M in
+   * Flussform (M v)_p = Σ_N G_pN (v_p − v_N) + s_p v_p (G, s ≥ 0). Damit gilt zusätzlich zu η ≤ tol der
+   * strukturierte Rückwärtsfehler η_S = ‖b − Mx‖₂ / (‖b‖₂ + ‖out(x)‖₂) ≤ tol (relative Störung der Leitwerte
+   * statt der Matrixeinträge). η_S ist unempfindlich gegen einen konstanten Anteil von x, den M fast
+   * annulliert (Temperaturen in Kelvin, Metall); η allein ist dort schon bei O(ΔT) falscher Lösung klein.
+   * Liegt η unter ROUNDING_FLOOR, entscheidet η allein (Rundungsuntergrenze wie bisher).
+   */
+  fluxMagnitude?: (v: Float64Array, out: Float64Array) => void;
 }
+
+/**
+ * Unterhalb dieses Rückwärtsfehlers η gilt das Residuum als Rundung und η allein entscheidet (Task_58):
+ * Rundungsschranke des Residuums b − Mx (≤ 5 Nachbarn) ≈ 2γ₆ + 2u ≈ 1,6·10⁻¹⁵, mit Reserve für die
+ * Anhäufung über viele Zellen; Aufrufe mit tol ≤ 1e-13 verhalten sich unverändert.
+ */
+export const ROUNDING_FLOOR = 1e-13;
 
 export interface PcgResult {
   iterations: number;
@@ -109,8 +125,22 @@ export function solvePcg(
     return rel;
   };
 
+  // strukturierter Rückwärtsfehler (Task_58, siehe PcgOptions.fluxMagnitude)
+  const flux = opts.fluxMagnitude;
+  const fs = flux ? new Float64Array(n) : null;
+  /** zuletzt geprüftes η_S (für ConvergenceError) */
+  let etaS = 0;
+  /** Zusatzbedingung zu η ≤ tol: η_S ≤ tol oder η an der Rundungsuntergrenze */
+  const structuredOk = (rNorm: number, eta: number): boolean => {
+    if (!flux || !fs || eta <= ROUNDING_FLOOR) return true;
+    flux(x, fs);
+    etaS = rNorm / (bNorm + Math.sqrt(dot(fs, fs)));
+    return etaS <= tol;
+  };
+  const accepted = (eta: number): boolean => eta <= tol && structuredOk(Math.sqrt(dot(r, r)), eta);
+
   let rel = checkpoint();
-  if (rel <= tol) return { iterations: 0, relativeResidual: rel };
+  if (accepted(rel)) return { iterations: 0, relativeResidual: rel };
   let it = 0;
   // äußere Schleife: Neustart mit dem wahren Residuum, falls das rekursive Residuum zu optimistisch war
   while (it < maxIt) {
@@ -126,9 +156,13 @@ export function solvePcg(
       }
       it++;
       opts.onIteration?.(it, Math.sqrt(dot(r, r)));
-      // ‖b‖ ≤ Nenner von η: billige Vorprüfung, die genaue Prüfung folgt mit dem wahren Residuum
-      if (Math.sqrt(dot(r, r)) <= tol * bNorm || (it % 16 === 0 && Math.sqrt(dot(r, r)) / scale() <= tol))
-        break;
+      // ‖b‖ ≤ Nenner von η und η_S: billige Vorprüfung, die genaue Prüfung folgt mit dem wahren Residuum
+      const rn = Math.sqrt(dot(r, r));
+      if (rn <= tol * bNorm) break;
+      if (it % 16 === 0) {
+        const eta = rn / scale();
+        if (eta <= tol && structuredOk(rn, eta)) break;
+      }
       precond(r, z);
       const rzNew = dot(r, z);
       const beta = rzNew / rz;
@@ -136,7 +170,8 @@ export function solvePcg(
       for (let i = 0; i < n; i++) pDir[i] = (z[i] ?? 0) + beta * (pDir[i] ?? 0);
     }
     rel = checkpoint();
-    if (rel <= tol) return { iterations: it, relativeResidual: rel };
+    if (accepted(rel)) return { iterations: it, relativeResidual: rel };
   }
-  throw new ConvergenceError(it, rel, tol);
+  // η ≤ tol, aber η_S nicht: den verfehlten strukturierten Wert melden
+  throw new ConvergenceError(it, rel <= tol ? etaS : rel, tol);
 }

@@ -5,7 +5,7 @@
 ## Start and install
 
 - **In the browser:** open <https://sphaerox.github.io/Heat2D/> in a current Chrome or Edge (desktop or tablet). The install icon in the address bar turns Heat2D into an app; after the first visit it also works **offline**. When a new version is available, a “Reload” notice appears.
-- **Windows desktop app:** run the installer (`Heat2D_1.4.0_x64-setup.exe` or `.msi`, [Releases](https://github.com/SphaeroX/Heat2D/releases)); WebView2 is installed if missing. The packages are not signed (yet) – Windows SmartScreen shows a warning (“More info → Run anyway”).
+- **Windows desktop app:** run the installer (`Heat2D_1.4.1_x64-setup.exe` or `.msi`, [Releases](https://github.com/SphaeroX/Heat2D/releases)); WebView2 is installed if missing. The packages are not signed (yet) – Windows SmartScreen shows a warning (“More info → Run anyway”).
 - **Requirements:** a WebGPU browser (Chrome/Edge 113+) and a GPU with a current driver for full performance (grids up to 2048 × 2048). **Without WebGPU** Heat2D starts in **CPU mode** automatically (notice at the bottom right, status bar “CPU mode”): the same solver in double precision on a background thread, grids up to 256 × 256 (loaded scenes are reduced to 128 cells per side), **no flow**. Force it with `?backend=cpu`.
 - **Build it yourself:** `npm install`, then `npm run dev` and <http://localhost:5173>.
 

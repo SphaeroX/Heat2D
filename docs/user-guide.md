@@ -5,7 +5,7 @@
 ## Starten und installieren
 
 - **Im Browser:** <https://sphaerox.github.io/Heat2D/> in aktuellem Chrome oder Edge (Desktop oder Tablet) öffnen. Über das Installieren-Symbol in der Adressleiste wird Heat2D zur App; nach dem ersten Besuch läuft sie auch **offline**. Gibt es eine neue Version, erscheint ein Hinweis „Neu laden“.
-- **Windows-Desktop-App:** Installer (`Heat2D_1.4.0_x64-setup.exe` bzw. `.msi`, [Releases](https://github.com/SphaeroX/Heat2D/releases)) ausführen; WebView2 wird bei Bedarf mitinstalliert. Die Pakete sind (noch) nicht signiert – Windows SmartScreen zeigt eine Warnung („Weitere Informationen → Trotzdem ausführen“).
+- **Windows-Desktop-App:** Installer (`Heat2D_1.4.1_x64-setup.exe` bzw. `.msi`, [Releases](https://github.com/SphaeroX/Heat2D/releases)) ausführen; WebView2 wird bei Bedarf mitinstalliert. Die Pakete sind (noch) nicht signiert – Windows SmartScreen zeigt eine Warnung („Weitere Informationen → Trotzdem ausführen“).
 - **Systemanforderungen:** WebGPU-fähiger Browser (Chrome/Edge ab 113) und Grafikkarte mit aktuellem Treiber für die volle Leistung (Gitter bis 2048 × 2048). **Ohne WebGPU** startet Heat2D automatisch im **CPU-Modus** (Hinweis unten rechts, Statusleiste „CPU-Modus“): derselbe Löser in doppelter Genauigkeit in einem Hintergrund-Thread, Gitter höchstens 256 × 256 (geladene Szenen werden auf 128 Zellen je Seite heruntergerechnet), **keine Strömung**. Erzwingen mit dem Adresszusatz `?backend=cpu`.
 - **Selbst bauen:** `npm install`, dann `npm run dev` und <http://localhost:5173>.
 
