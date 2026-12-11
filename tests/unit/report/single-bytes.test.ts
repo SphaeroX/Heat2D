@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildReport } from "../../../src/report/build";
 import { reportHtml } from "../../../src/report/format/html";
-import { reportMarkdownFiles, reportZip } from "../../../src/report/format/markdown";
+import { reportMarkdownFiles } from "../../../src/report/format/markdown";
 import { reportPdfDefinition } from "../../../src/report/format/pdf";
 import type { ReportFigure } from "../../../src/report/model";
 import { defaultReportOptions } from "../../../src/report/options";
@@ -48,7 +48,10 @@ function outputs(): Record<string, string> {
         });
         const key = `${scene}/${lang}/${template}`;
         out[`${key}/html`] = sha(reportHtml(m));
-        out[`${key}/zip`] = sha(reportZip(reportMarkdownFiles(m), m.created));
+        // Dateien statt ZIP-Bytes: Das ZIP trägt die Änderungszeit in Ortszeit (zeitzonenabhängig, CI ≠ lokal).
+        const files = createHash("sha256");
+        for (const f of reportMarkdownFiles(m)) files.update(f.path).update("\0").update(f.bytes);
+        out[`${key}/zip`] = files.digest("hex");
         out[`${key}/pdf`] = sha(JSON.stringify(reportPdfDefinition(m)));
       }
   return out;
