@@ -16,7 +16,9 @@ describe("scene.update mit Einströmzustand (Task_63)", () => {
     const host = new FakeHost();
     const api = new HeatApi(host);
     const r = await api.call("scene.update", {
-      changes: { flow: { boundary: boundary({ type: "inlet", velocity: 0.1, temperature: 291.15, humidity: 0.4 }) } },
+      changes: {
+        flow: { boundary: boundary({ type: "inlet", velocity: 0.1, temperature: 291.15, humidity: 0.4 }) },
+      },
     });
     expect(r).toMatchObject({ ok: true });
     expect(host.doc().flow?.boundary.west).toEqual({
