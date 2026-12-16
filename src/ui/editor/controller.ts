@@ -2,6 +2,7 @@
 // Bildschirmpunkte im Feld-Viewport; Ausgaben gehen an den Host: Live-Vorschau des Dokuments während
 // einer Geste (ohne Historie), genau ein Kommando beim Loslassen, Auswahl und Ansicht.
 
+import { addAirMass, airMassFluid } from "../../core/scene/air-mass";
 import { annotationBox, nextAnnotationId, sceneAnnotations } from "../../core/scene/annotations";
 import { BooleanError, knifeShapes } from "../../core/scene/boolean";
 import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
@@ -71,6 +72,8 @@ export type Tool =
   | "spline"
   | "freehand"
   | "knife"
+  /** Luftmasse (Task_59): Rechteck aus dem strömenden Fluid unter allen Körpern */
+  | "airMass"
   | SensorKind
   | "heat"
   | "text"
@@ -84,16 +87,28 @@ export const TOOLS: readonly Tool[] = [
   "spline",
   "freehand",
   "knife",
+  "airMass",
   "thermometer",
   "heatFlux",
   "areaMean",
   "anemometer",
+  "volumeFlow",
+  "markerMean",
+  "hygrometer",
   "heat",
   "text",
   "hand",
   "zoom",
 ];
-export const SENSOR_TOOLS: readonly SensorKind[] = ["thermometer", "heatFlux", "areaMean", "anemometer"];
+export const SENSOR_TOOLS: readonly SensorKind[] = [
+  "thermometer",
+  "heatFlux",
+  "areaMean",
+  "anemometer",
+  "volumeFlow",
+  "markerMean",
+  "hygrometer",
+];
 export const isSensorTool = (t: Tool): t is SensorKind => (SENSOR_TOOLS as readonly string[]).includes(t);
 
 export interface PointerInput {
@@ -144,6 +159,8 @@ export interface EditorHost {
   setSelection?(ids: readonly string[]): void;
   /** Hinweis an den Nutzer (i18n-Schlüssel ohne Präfix, z. B. "freehand.selfIntersection") */
   notify?(key: string): void;
+  /** Name einer neuen Luftmasse (Task_59), z. B. „Luftmasse 2“; fehlt: die ID */
+  airMassName?(): string;
   /**
    * Formen der Ursprungs- bzw. Vergleichsvariante, die als Geisterkonturen überlagert sind (Task_51; leer, wenn
    * die Überlagerung aus ist). Sie sind Fangziele; ein verschobener Körper rastet exakt auf seiner Ursprungslage
@@ -212,7 +229,7 @@ type Gesture =
   | { kind: "sensorDraw"; sensor: SensorKind; a: Point }
   | { kind: "sensorMove"; id: string; start: Point; orig: Sensor }
   | { kind: "annotMove"; id: string; start: Point; orig: Annotation }
-  | { kind: "draw"; shape: "rect" | "ellipse"; a: Point; as: PointSnap | null }
+  | { kind: "draw"; shape: "rect" | "ellipse"; a: Point; as: PointSnap | null; airMass?: boolean }
   | { kind: "move"; id: string; start: Point; orig: Shape }
   | { kind: "resize"; id: string; handle: Handle; orig: Shape }
   | { kind: "rotate"; origs: Shape[]; pivot: Point; start: Point }
@@ -762,10 +779,14 @@ export class EditorController {
       case "spline":
       case "freehand":
       case "knife":
+      case "airMass":
       case "thermometer":
       case "heatFlux":
       case "areaMean":
       case "anemometer":
+      case "volumeFlow":
+      case "markerMean":
+      case "hygrometer":
       case "heat":
         return "crosshair";
       case "text":
@@ -843,6 +864,7 @@ export class EditorController {
         return;
       case "rect":
       case "ellipse":
+      case "airMass":
         this.gesture = { kind: "pending", start, target: "draw" };
         return;
       case "polygon":
@@ -868,6 +890,9 @@ export class EditorController {
       case "heatFlux":
       case "areaMean":
       case "anemometer":
+      case "volumeFlow":
+      case "markerMean":
+      case "hygrometer":
         this.gesture = { kind: "pending", start, target: "sensor" };
         return;
       case "text":
@@ -1057,7 +1082,7 @@ export class EditorController {
           pl = placeSnapped(pl, { x: pin(0), y: pin(1) }, { resize: this.offGrid(pin(0), pin(1)) });
         }
         this.showSnap(snapOn ? b.snap : null, snapOn ? (cur.as?.guides ?? []) : []);
-        this.showPreview(this.addCommand(cur.shape, pl));
+        this.showPreview(cur.airMass ? this.airMassCommand(pl) : this.addCommand(cur.shape, pl));
         this.setDims(pl, p);
         return;
       }
@@ -1298,7 +1323,7 @@ export class EditorController {
       if (cmd) {
         this.host.commit(cmd);
         if (g.kind === "draw") {
-          this.host.select(last.shapes[last.shapes.length - 1]?.id ?? null);
+          this.host.select((g.airMass ? last.shapes[0] : last.shapes[last.shapes.length - 1])?.id ?? null);
           this._tool = "select";
         }
         if (g.kind === "sensorDraw" && cmd.type === "addSensor") {
@@ -1487,6 +1512,15 @@ export class EditorController {
       case "draw": {
         const kind = this._tool === "ellipse" ? "ellipse" : "rect";
         const a = this.snapAt({ x: g.start[0], y: g.start[1], type: p.type, alt: p.alt });
+        if (this._tool === "airMass") {
+          if (airMassFluid(this.host.doc()) === undefined) {
+            this.host.notify?.("airMass.noFluid");
+            this.gesture = null;
+            return;
+          }
+          this.gesture = { kind: "draw", shape: "rect", a: a.point, as: a.snap, airMass: true };
+          return;
+        }
         this.gesture = { kind: "draw", shape: kind, a: a.point, as: a.snap };
         return;
       }
@@ -1618,6 +1652,19 @@ export class EditorController {
     };
   }
 
+  /** Luftmasse (Task_59): Rechteck aus dem strömenden Fluid an Position 0, Anfangstemperatur der Szene. */
+  private airMassCommand(pl: Placement): Command {
+    const doc = this.host.doc();
+    const id = nextShapeId(doc, "L");
+    return addAirMass(doc, {
+      id,
+      name: this.host.airMassName?.() ?? id,
+      geometry: pl.geometry,
+      transform: pl.transform,
+      temperature: doc.initialTemperature,
+    });
+  }
+
   private placeCommand(id: string, pl: Placement): Command {
     return {
       type: "batch",
@@ -1632,6 +1679,10 @@ export class EditorController {
   private finalCommand(g: Gesture, last: SceneDocument): Command | null {
     switch (g.kind) {
       case "draw": {
+        if (g.airMass) {
+          const s = last.shapes[0];
+          return s ? { type: "addShape", shape: s, index: 0 } : null;
+        }
         const s = last.shapes[last.shapes.length - 1];
         return s ? { type: "addShape", shape: s } : null;
       }
@@ -1757,7 +1808,7 @@ export class EditorController {
     const geo: SensorGeometry =
       kind === "thermometer" || kind === "anemometer"
         ? { kind, x: at[0], y: at[1] }
-        : kind === "heatFlux"
+        : kind === "heatFlux" || kind === "volumeFlow"
           ? { kind, x: at[0], y: at[1], length: SENSOR_DEFAULT_PX.heatFlux * px, angle: 0 }
           : {
               kind,
@@ -2208,10 +2259,10 @@ function annotationOffset(a: Annotation, dx: number, dy: number): AnnotationChan
 }
 
 export function sensorFromDrag(kind: SensorKind, a: Point, b: Point, minSize: number): SensorGeometry {
-  if (kind === "thermometer") return { kind, x: b[0], y: b[1] };
+  if (kind === "thermometer" || kind === "anemometer") return { kind, x: b[0], y: b[1] };
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
-  if (kind === "heatFlux") {
+  if (kind === "heatFlux" || kind === "volumeFlow") {
     const len = Math.max(minSize, Math.hypot(dx, dy));
     const angle = Math.hypot(dx, dy) > 0 ? Math.atan2(dy, dx) - Math.PI / 2 : 0;
     return {

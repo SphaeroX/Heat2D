@@ -18,8 +18,13 @@
 // - Bereichsmittel: Σ w_p T_p / Σ w_p mit dem Überlappungsanteil w_p jeder Zelle mit dem Rechteck.
 // - Anemometer (Task_15): u und v je bilinear auf ihrem MAC-Gitter (u an x-Flächen, v an y-Flächen),
 //   Betrag √(u² + v²) in m/s und Richtung atan2(v, u) (Zusatzwert `aux`); ohne Strömungsfeld 0.
+// - Markierungs-Mittel (Task_60): wie Bereichsmittel auf dem Markierungsanteil, Zellen ohne Fluid (NaN) zählen nicht.
+// - Volumenstrom (Task_59): Mittelpunktregel wie beim Wärmestrom auf der bilinear interpolierten Geschwindigkeit
+//   (`velocityAt` = Interpolation der Flächenwerte wie `qx_at`/`qy_at`); Q = Σ u·n ds in m²/s, Zusatzwert
+//   Q⁺ = Σ max(u·n, 0) ds. Eine Linie auf einer Zellfläche über ganze Zellen misst Σ u_f Δy exakt.
 
 import type { SensorGeometry } from "../../core/scene/types";
+import { dewPoint, mixingRatio, relativeHumidity } from "../humidity";
 import type { RadiationModel } from "../radiation/model";
 import type { Coefficients } from "../ref/coefficients";
 import { advectiveFaceFlux } from "../ref/convection";
@@ -28,7 +33,26 @@ import type { Grid } from "../ref/problem";
 /** Sensor-Geometrie ohne ID/Name (auch für Hilfsfühler wie „T unter dem Zeiger“). */
 export type SensorSpec = SensorGeometry;
 
-export const SENSOR_KIND = { thermometer: 0, heatFlux: 1, areaMean: 2, anemometer: 3 } as const;
+export const SENSOR_KIND = {
+  thermometer: 0,
+  heatFlux: 1,
+  areaMean: 2,
+  anemometer: 3,
+  volumeFlow: 4,
+  markerMean: 5,
+  hygrometer: 6,
+} as const;
+
+/** Messgröße des Hygrometers als Zahl (params[o + 4]): 0 rel. Feuchte, 1 Wasserbeladung, 2 Taupunkt */
+export const HYGRO_MEASURE = { relative: 0, mixingRatio: 1, dewPoint: 2 } as const;
+
+/** Hygrometerwert aus mittlerer Temperatur (K) und mittlerer spezifischer Feuchte q (Task_61) */
+export function hygrometerValue(measure: number, T: number, q: number, pressure: number): number {
+  if (!Number.isFinite(T) || !Number.isFinite(q)) return Number.NaN;
+  if (measure === HYGRO_MEASURE.mixingRatio) return mixingRatio(q);
+  if (measure === HYGRO_MEASURE.dewPoint) return dewPoint(q, pressure);
+  return relativeHumidity(T, q, pressure);
+}
 /** Gleitkommaparameter je Sensor (GPU-Struktur: 4 × u32 + 8 × f32 = 48 Byte). */
 export const SENSOR_PARAMS = 8;
 /** Höchstzahl Stützstellen einer Wärmestromlinie. */
@@ -137,7 +161,8 @@ export function compileSensors(
         params[o] = s.x / dx;
         params[o + 1] = s.y / dy;
         break;
-      case "heatFlux": {
+      case "heatFlux":
+      case "volumeFlow": {
         // Normale n = (cos a, sin a); Linie in Richtung t = (−sin a, cos a)
         const nX = Math.cos(s.angle);
         const nY = Math.sin(s.angle);
@@ -154,10 +179,13 @@ export function compileSensors(
         break;
       }
       case "areaMean":
+      case "markerMean":
+      case "hygrometer":
         params[o] = (s.x - s.width / 2) / dx;
         params[o + 1] = (s.y - s.height / 2) / dy;
         params[o + 2] = (s.x + s.width / 2) / dx;
         params[o + 3] = (s.y + s.height / 2) / dy;
+        if (s.kind === "hygrometer") params[o + 4] = HYGRO_MEASURE[s.measure ?? "relative"];
         break;
     }
   });
@@ -298,6 +326,10 @@ export interface FluxExtras {
   advection?: { fu: ArrayLike<number>; fv: ArrayLike<number>; cf: number; tin: number; tRef: number };
   /** Radiosität J je Flächenstück des Strahlungsmodells, mit dem das Programm übersetzt wurde (W/m²) */
   radiosity?: ArrayLike<number>;
+  /** Markierungsanteil c je Zelle (Task_60); NaN in Zellen ohne Fluid */
+  marker?: ArrayLike<number>;
+  /** Feuchte (Task_61): w = q − q_b je Zelle (NaN ohne Fluid), q_b und Gesamtdruck in Pa */
+  humidity?: { w: ArrayLike<number>; qb: number; pressure: number };
 }
 
 /** Anteile der Wärmestromsensoren je Sensor (NaN bei anderen Sensoren); undefined ohne Anteile. */
@@ -443,6 +475,52 @@ export function evaluateSensorsCpu(
         out[k] = adv || rad !== 0 ? cond + advP + rad : cond;
         break;
       }
+      case SENSOR_KIND.volumeFlow: {
+        const m = prog.samples[k] as number;
+        const [ax, ay, bx, by, nX, nY, ds] = [0, 1, 2, 3, 4, 5, 6].map((d) => p[o + d] as number) as [
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+        ];
+        let net = 0;
+        let plus = 0;
+        let inside = 0;
+        for (let s = 0; s < m; s++) {
+          const t = (s + 0.5) / m;
+          const fx = ax + t * (bx - ax);
+          const fy = ay + t * (by - ay);
+          if (fx < 0 || fx > nx || fy < 0 || fy > ny) continue;
+          inside++;
+          if (!vel) continue;
+          const [uu, vv] = velocityAt(nx, ny, vel.u, vel.v, fx, fy);
+          const un = uu * nX + vv * nY;
+          net += un;
+          if (un > 0) plus += un;
+        }
+        out[k] = inside === 0 ? Number.NaN : net * ds;
+        aux[k] = inside === 0 ? Number.NaN : plus * ds;
+        break;
+      }
+      case SENSOR_KIND.markerMean: {
+        const mk = extras?.marker;
+        out[k] = mk ? rectMean(p, o, nx, ny, (i, j) => mk[j * nx + i] as number) : Number.NaN;
+        break;
+      }
+      case SENSOR_KIND.hygrometer: {
+        const h = extras?.humidity;
+        if (!h) {
+          out[k] = Number.NaN;
+          break;
+        }
+        const Tm = rectMean(p, o, nx, ny, cellT);
+        const wm = rectMean(p, o, nx, ny, (i, j) => h.w[j * nx + i] as number);
+        out[k] = hygrometerValue(p[o + 4] as number, Tm, h.qb + wm, h.pressure);
+        break;
+      }
       case SENSOR_KIND.areaMean: {
         const x0 = Math.max(0, p[o] as number);
         const y0 = Math.max(0, p[o + 1] as number);
@@ -466,4 +544,32 @@ export function evaluateSensorsCpu(
     }
   }
   return out;
+}
+
+/** Σ w c / Σ w über das Rechteck (Zellkoordinaten in p[o…o+3]); nicht endliche Werte zählen nicht. */
+function rectMean(
+  p: Float64Array,
+  o: number,
+  nx: number,
+  ny: number,
+  at: (i: number, j: number) => number,
+): number {
+  const x0 = Math.max(0, p[o] as number);
+  const y0 = Math.max(0, p[o + 1] as number);
+  const x1 = Math.min(nx, p[o + 2] as number);
+  const y1 = Math.min(ny, p[o + 3] as number);
+  let sw = 0;
+  let sc = 0;
+  for (let j = Math.floor(y0); j < Math.ceil(y1); j++) {
+    const wy = Math.min(j + 1, y1) - Math.max(j, y0);
+    if (wy <= 0) continue;
+    for (let i = Math.floor(x0); i < Math.ceil(x1); i++) {
+      const w = wy * (Math.min(i + 1, x1) - Math.max(i, x0));
+      const c = at(i, j);
+      if (w <= 0 || !Number.isFinite(c)) continue;
+      sw += w;
+      sc += w * c;
+    }
+  }
+  return sw > 0 ? sc / sw : Number.NaN;
 }

@@ -86,6 +86,8 @@
 .ed-overlay .ol-ink { fill: none; stroke: var(--overlay-ink); stroke-width: 1.5; stroke-linejoin: round; }
 .ed-overlay .ol-inner { fill: none; stroke: var(--overlay-ink); stroke-width: 1; stroke-dasharray: 4 3; stroke-linejoin: round; opacity: 0.8; } /* Task_31: Füllung im Behälter */
 .ed-overlay .ol-fixed { stroke-dasharray: 4 3; }
+/* Luftmasse (Task_59): gepunktet, unterscheidbar von festen Temperaturen */
+.ed-overlay .ol-airmass { stroke-dasharray: 1.5 3; }
 .ed-overlay .ol-draft { stroke-dasharray: 3 3; }
 .ed-overlay .ol-vertex { fill: var(--overlay-ink); stroke: var(--overlay-halo); stroke-width: 1; }
 .ed-overlay .ol-vertex.is-first { fill: var(--overlay-halo); stroke: var(--overlay-ink); stroke-width: 1.5; }

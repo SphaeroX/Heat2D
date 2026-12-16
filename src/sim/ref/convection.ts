@@ -16,6 +16,7 @@ import {
 } from "./flow";
 import { netHeatInflow } from "./operator";
 import { SIDES, type Side } from "./problem";
+import { type ScalarGeometry, scalarDtLimit, scalarGeometry, stepScalar } from "./scalar";
 
 /** Normfallbeschleunigung, m/s² (wirkt in −y). */
 export const GRAVITY = 9.80665;
@@ -146,16 +147,19 @@ export function addBuoyancyForces(
 export function coupledTimeStep(
   pr: FlowProblem,
   geo: FlowGeometry,
-  st: { flow: FlowState; T: Float64Array },
+  st: { flow: FlowState; T: Float64Array; scalars?: readonly CoupledScalar[] },
   params: ConvectionParams,
   cfl: number,
   dtMax = Infinity,
 ): number {
-  const dt = flowTimeStep(pr, geo, st.flow, cfl, dtMax);
+  let dtLim = dtMax;
+  // Diffusionsgrenze der Skalare (Task_60, Aufarbeitung Task_59 5.3)
+  for (const sc of st.scalars ?? []) dtLim = Math.min(dtLim, scalarDtLimit(sc.D, geo.dx, geo.dy));
+  const dt = flowTimeStep(pr, geo, st.flow, cfl, dtLim);
   if (params.gBeta === 0) return dt;
   const au = new Float64Array(st.flow.u.length);
   const a = new Float64Array(st.flow.v.length);
-  addBuoyancyForces(geo, st.T, params, au, a);
+  addBuoyancyForces(geo, buoyancyTemperature(st.T, st.scalars), params, au, a);
   let amax = 0;
   for (const x of au) amax = Math.max(amax, Math.abs(x));
   for (const x of a) amax = Math.max(amax, Math.abs(x));
@@ -274,6 +278,36 @@ export function advectionRate(
   return out;
 }
 
+/**
+ * Passiver Skalar der gekoppelten Rechnung (Task_60): Feld in Differenzform w = c − c_b je Zelle, Diffusivität
+ * D (m²/s) und Wert einströmenden Fluids w_in. Zellen ohne Fluid (ε_eff = 0) bleiben unverändert.
+ */
+export interface CoupledScalar {
+  w: Float64Array;
+  D: number;
+  win: number;
+  /**
+   * Auftriebsanteil (Task_61) r in K je Einheit von w: der Auftrieb rechnet mit T + r·w (Feuchte: r = β_q/β,
+   * virtuelle Temperatur); fehlt bzw. 0: passiv
+   */
+  buoyancy?: number;
+}
+
+/**
+ * Temperatur für den Auftrieb (Task_61): T + Σ r_k·w_k über die Skalare mit Auftriebsanteil; ohne solche Skalare
+ * dasselbe Feld T (bitgleich).
+ */
+export function buoyancyTemperature(T: Float64Array, scalars?: readonly CoupledScalar[]): Float64Array {
+  const act = scalars?.filter((s) => s.buoyancy !== undefined && s.buoyancy !== 0) ?? [];
+  if (act.length === 0) return T;
+  const out = Float64Array.from(T);
+  for (const s of act) {
+    const r = s.buoyancy as number;
+    for (let p = 0; p < out.length; p++) out[p] = (out[p] as number) + r * (s.w[p] as number);
+  }
+  return out;
+}
+
 /** Zustand der gekoppelten f64-Rechnung. */
 export interface CoupledState {
   flow: FlowState;
@@ -281,6 +315,18 @@ export interface CoupledState {
   T: Float64Array;
   time: number;
   steps: number;
+  /** Skalare (Task_60), mit denselben Flächenflüssen und demselben Δt wie T fortgeschrieben */
+  scalars?: CoupledScalar[];
+}
+
+const SCALAR_GEO = new WeakMap<FlowGeometry, ScalarGeometry>();
+function cachedScalarGeometry(pr: FlowProblem, geo: FlowGeometry): ScalarGeometry {
+  let sg = SCALAR_GEO.get(geo);
+  if (!sg) {
+    sg = scalarGeometry(pr, geo);
+    SCALAR_GEO.set(geo, sg);
+  }
+  return sg;
 }
 
 /** Ventilator-Vorgaben je Knoten (Zielgeschwindigkeit und Gewicht), optional. */
@@ -325,7 +371,7 @@ export function stepCoupled(
   const n = nx * ny;
   const fu0 = new Float64Array(st.flow.u.length);
   const fv0 = new Float64Array(st.flow.v.length);
-  addBuoyancyForces(geo, st.T, params, fu0, fv0);
+  addBuoyancyForces(geo, buoyancyTemperature(st.T, st.scalars), params, fu0, fv0);
   if (opts.fans) {
     addFanForce(geo.uKind, st.flow.u, opts.fans.uTarget, opts.fans.uWeight, dt, fu0);
     addFanForce(geo.vKind, st.flow.v, opts.fans.vTarget, opts.fans.vWeight, dt, fv0);
@@ -413,6 +459,10 @@ export function stepCoupled(
     acc.source +
     (acc.depth ?? 0);
   st.T = T2;
+  if (st.scalars?.length) {
+    const sg = cachedScalarGeometry(pr, geo);
+    for (const sc of st.scalars) sc.w = stepScalar(sg, sc.w, fu, fv, dt, sc.D, sc.win);
+  }
   st.time += dt;
   st.steps++;
   return acc;

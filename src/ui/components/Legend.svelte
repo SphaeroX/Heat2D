@@ -28,6 +28,8 @@ let {
   height = undefined,
   speed = null,
   flowKind = "speed",
+  tempTitle = "T",
+  humidityMarks = false,
   onToggleFixed,
 }: {
   t: Translate;
@@ -45,7 +47,11 @@ let {
   /** Geschwindigkeitsbetrag statt Temperatur (Task_13): Bereich in m/s, immer automatisch */
   speed?: ColorRange | null;
   /** Größe des Strömungsfelds (Task_15): Geschwindigkeitsbetrag oder Wirbelstärke */
-  flowKind?: "speed" | "vorticity" | "energy";
+  flowKind?: "speed" | "vorticity" | "energy" | "marker" | "humidity" | "mixingRatio";
+  /** Titel der Temperaturskala (Task_61: „Taupunkt“) */
+  tempTitle?: string;
+  /** Feuchte-Ansichten (Task_61): Schlüssel der Markierungen Übersättigung und Tauwasser-Risiko */
+  humidityMarks?: boolean;
   onToggleFixed: () => void;
 } = $props();
 
@@ -59,7 +65,15 @@ const energyUnit = $derived(
 const model = $derived(
   speed
     ? {
-        unit: energyUnit ? energyUnit.unit : flowKind === "vorticity" ? "1/s" : "m/s",
+        unit: energyUnit
+          ? energyUnit.unit
+          : flowKind === "vorticity"
+            ? "1/s"
+            : flowKind === "marker" || flowKind === "humidity"
+              ? "%"
+              : flowKind === "mixingRatio"
+                ? "g/kg"
+                : "m/s",
         ticks: speedLegendModel(
           energyUnit ? { min: speed.min * energyUnit.factor, max: speed.max * energyUnit.factor } : speed,
           locale,
@@ -71,6 +85,14 @@ const model = $derived(
 );
 const ramp = $derived(colormapGradient(colormap, orientation === "v" ? "to top" : "to right"));
 const ARROW_LEN = 24;
+const LEGEND_TITLE = {
+  speed: "legend.speed",
+  vorticity: "legend.vorticity",
+  energy: "legend.energy",
+  marker: "legend.marker",
+  humidity: "legend.humidity",
+  mixingRatio: "legend.mixingRatio",
+} as const;
 </script>
 
 <div
@@ -81,8 +103,8 @@ const ARROW_LEN = 24;
   data-testid="legend"
 >
   <div class="legend-title" data-quantity={speed ? flowKind : "temperature"}>
-    {speed ? t(flowKind === "vorticity" ? "legend.vorticity" : flowKind === "energy" ? "legend.energy" : "legend.speed") : "T"} <span class="u">{model.unit}</span>
-    {#if speed}
+    {speed ? t(LEGEND_TITLE[flowKind]) : tempTitle} <span class="u">{model.unit}</span>
+    {#if speed || humidityMarks}
       <span class="range-lock" title={t("legend.rangeAutoTitle")}>{t("legend.rangeAuto")}</span>
     {:else}
     <button
@@ -132,11 +154,29 @@ const ARROW_LEN = 24;
       {/if}
     </div>
   {/if}
+  {#if humidityMarks}
+    <div class="legend-extra" data-testid="legend-humidity-marks">
+      <span><i class="mark-swatch" style:background="#ffffff"></i>{t("legend.supersaturated")}</span>
+      <span><i class="mark-swatch" style:background="#e3198c"></i>{t("legend.condensationRisk")}</span>
+      <span class="mark-note">{t("legend.noCondensation")}</span>
+    </div>
+  {/if}
 </div>
 
 <style>
   .legend-box {
     flex: none;
     margin-right: var(--space-8);
+  }
+  .mark-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: var(--space-1);
+    border: 1px solid var(--border-control);
+    vertical-align: middle;
+  }
+  .mark-note {
+    opacity: 0.75;
   }
 </style>

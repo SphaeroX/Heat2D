@@ -54,12 +54,18 @@ const SENSOR_ICON: Record<SensorKind, IconName> = {
   heatFlux: "flux",
   areaMean: "area",
   anemometer: "anemo",
+  volumeFlow: "vflow",
+  markerMean: "marker",
+  hygrometer: "hygro",
 };
 const SENSOR_KEY: Record<SensorKind, MessageKey> = {
   thermometer: "toolbar.sensor.thermometer",
   heatFlux: "toolbar.sensor.heatFlux",
   areaMean: "toolbar.sensor.areaMean",
   anemometer: "toolbar.sensor.anemometer",
+  volumeFlow: "toolbar.sensor.volumeFlow",
+  markerMean: "toolbar.sensor.markerMean",
+  hygrometer: "toolbar.sensor.hygrometer",
 };
 const groups: Entry[][] = [
   [
@@ -71,6 +77,7 @@ const groups: Entry[][] = [
     { icon: "freehand", key: "toolbar.freehand.tooltip", tool: "freehand" },
     { icon: "knife", key: "toolbar.knife.tooltip", tool: "knife" },
   ],
+  [{ icon: "airmass", key: "toolbar.airMass.tooltip", tool: "airMass" }],
   [
     { icon: "thermo", key: "toolbar.sensor.tooltip", tool: "sensor" },
     { icon: "flame", key: "toolbar.heat.tooltip", tool: "heat" },

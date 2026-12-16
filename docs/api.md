@@ -57,7 +57,7 @@ await heat.call("scene.load", {"scene":{"name":"Leer","domain":{"width":0.1,"hei
 
 ### `scene.update`
 
-Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow, radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.
+Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow (mit flow.tracer.diffusivity für die Markierung und flow.humidity {ambient 0…1, pressure Pa, diffusivity m²/s, buoyancy} für die Luftfeuchte), radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.
 
 - Bearbeitung: ja
 - Rückgabe: true
@@ -584,6 +584,33 @@ Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mi
 await heat.call("shape.add", {"kind":"rect","x":"120 mm","y":"50 mm","width":"30 mm","height":"10 mm","material":"copper"});
 ```
 
+### `shape.addAirMass`
+
+Fügt eine Luftmasse hinzu (Task_59): Form aus dem strömenden Fluid der Szene mit eigener Anfangstemperatur, ganz unten in der Zeichenreihenfolge (Körper bleiben darüber). Sie strömt mit; ohne Fluid in der Szene abgelehnt. Geometrie wie shape.add.
+
+- Bearbeitung: ja
+- Rückgabe: { id }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `kind` | `rect` \\| `ellipse` \\| `polygon` \\| `path` | ja | Formtyp |
+| `x` | Zahl \| Text mit Einheit | nein | Mittelpunkt x (Rechteck, Ellipse; Standard Gebietsmitte) [m oder Text mit Einheit] |
+| `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite (Rechteck, Ellipse) [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe (Rechteck, Ellipse) [m oder Text mit Einheit] |
+| `points` | Liste von Liste von Zahl \| Text mit Einheit | nein | Eckpunkte des Polygons in Weltkoordinaten |
+| `contours` | Liste von Liste von Liste von Zahl \| Text mit Einheit | nein | Pfadform wie bei shape.add |
+| `rotation` | Zahl \| Text mit Einheit | nein | Drehung gegen den Uhrzeigersinn [rad oder Text mit Einheit] |
+| `temperature` | Zahl \| Text mit Einheit | ja | Anfangstemperatur der Luftmasse [K oder Text mit Einheit] |
+| `humidity` | Zahl \| Text mit Einheit | nein | relative Anfangsfeuchte bei der Anfangstemperatur (Task_61, 0…1 bzw. %; wirkt mit flow.humidity, Standard: spezifische Feuchte der Umgebung) [1 oder Text mit Einheit] |
+| `marked` | true/false | nein | Luftmasse markieren (Task_60; Feld „Markierung“, Sensor markerMean) |
+| `name` | Text | nein | Anzeigename (Standard: die ID) |
+| `id` | Text | nein | eigene ID (Standard: L-N) |
+
+```js
+await heat.call("shape.addAirMass", {"kind":"rect","x":"50 mm","y":"25 mm","width":"40 mm","height":"20 mm","temperature":"21 °C"});
+```
+
 ### `shape.importSvg`
 
 Übernimmt die Flächen einer SVG-Datei als Pfadformen (Task_44): je Füllfarbe eine Gruppe mit eigenem Material, Löcher nach der Füllregel, Bögen und Kurven exakt, Polygone auf ½ Zelle vereinfacht. Text, Bilder, Verläufe und Masken werden ignoriert und gemeldet. dryRun liefert nur den Plan (Gruppen, Kennzahlen, Warnungen). Ein Schritt der Historie.
@@ -659,6 +686,9 @@ await heat.call("shape.importOutlines", {"outlines":[{"contours":[[[0,0],[30,0],
 | `role` | JSON | nein | Rolle (siehe shape.add; Ventilator mit outlet = Austrittsfläche) |
 | `initialTemperature` | Zahl \| Text mit Einheit | nein | eigene Anfangstemperatur [K oder Text mit Einheit] |
 | `clearInitialTemperature` | true/false | nein | true: eigene Anfangstemperatur entfernen (es gilt die der Szene) |
+| `marked` | true/false | nein | Luftmasse markieren (Anteil 1, Feld „Markierung“ und Sensor markerMean); false hebt die Markierung auf |
+| `initialHumidity` | Zahl \| Text mit Einheit | nein | relative Anfangsfeuchte einer Luftmasse (Task_61, 0…1 bzw. %, bei ihrer Anfangstemperatur) [1 oder Text mit Einheit] |
+| `clearInitialHumidity` | true/false | nein | true: eigene Anfangsfeuchte entfernen (es gilt die spezifische Feuchte der Umgebung) |
 
 ```js
 await heat.call("shape.update", {"id":"rect-1","role":{"kind":"heater","power":50}});
@@ -979,22 +1009,23 @@ await heat.call("material.set", {"key":"eigen-1","material":{"name":"Dämmung","
 
 ### `sensor.add`
 
-Setzt einen Sensor: thermometer (Punkt), heatFlux (Linie der Länge length, Normale unter angle), areaMean (Rechteck width × height) oder anemometer (Punkt).
+Setzt einen Sensor: thermometer (Punkt), heatFlux (Linie der Länge length, Normale unter angle), areaMean (Rechteck width × height), anemometer (Punkt), volumeFlow (Linie wie heatFlux; Volumenstrom in m²/s je Meter Tiefe, Zusatzwert Q⁺), markerMean (Rechteck wie areaMean; Anteil markierter Luft 0…1) oder hygrometer (Rechteck wie areaMean; Luftfeuchte als measure = relative 0…1, mixingRatio kg/kg oder dewPoint K; nur mit flow.humidity).
 
 - Bearbeitung: ja
 - Rückgabe: { id }
 
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
-| `kind` | `thermometer` \\| `heatFlux` \\| `areaMean` \\| `anemometer` | ja | Typ |
+| `kind` | `thermometer` \\| `heatFlux` \\| `areaMean` \\| `anemometer` \\| `volumeFlow` \\| `markerMean` \\| `hygrometer` | ja | Typ |
+| `measure` | `relative` \\| `mixingRatio` \\| `dewPoint` | nein | Messgröße des Hygrometers (Standard relative) |
 | `x` | Zahl \| Text mit Einheit | ja | Mittelpunkt x [m oder Text mit Einheit] |
 | `y` | Zahl \| Text mit Einheit | ja | Mittelpunkt y [m oder Text mit Einheit] |
-| `length` | Zahl \| Text mit Einheit | nein | Länge der Linie (heatFlux; Standard ⅕ der kürzeren Gebietsseite) [m oder Text mit Einheit] |
-| `angle` | Zahl \| Text mit Einheit | nein | Richtung der Normalen (heatFlux; 0 = Fluss nach +x) [rad oder Text mit Einheit] |
-| `width` | Zahl \| Text mit Einheit | nein | Breite (areaMean) [m oder Text mit Einheit] |
-| `height` | Zahl \| Text mit Einheit | nein | Höhe (areaMean) [m oder Text mit Einheit] |
+| `length` | Zahl \| Text mit Einheit | nein | Länge der Linie (heatFlux, volumeFlow; Standard ⅕ der kürzeren Gebietsseite) [m oder Text mit Einheit] |
+| `angle` | Zahl \| Text mit Einheit | nein | Richtung der Normalen (heatFlux, volumeFlow; 0 = Fluss nach +x) [rad oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite (areaMean, markerMean, hygrometer) [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe (areaMean, markerMean, hygrometer) [m oder Text mit Einheit] |
 | `name` | Text | nein | Anzeigename (Standard: die ID) |
-| `id` | Text | nein | eigene ID (Standard: T1, Q1, A1, U1 …) |
+| `id` | Text | nein | eigene ID (Standard: T1, Q1, A1, U1, F1 …) |
 
 ```js
 await heat.call("sensor.add", {"kind":"thermometer","x":"150 mm","y":"50 mm","name":"Rechts"});
@@ -1015,8 +1046,9 @@ await heat.call("sensor.add", {"kind":"thermometer","x":"150 mm","y":"50 mm","na
 | `y` | Zahl \| Text mit Einheit | nein | Mittelpunkt y [m oder Text mit Einheit] |
 | `length` | Zahl \| Text mit Einheit | nein | Länge (heatFlux) [m oder Text mit Einheit] |
 | `angle` | Zahl \| Text mit Einheit | nein | Normale (heatFlux) [rad oder Text mit Einheit] |
-| `width` | Zahl \| Text mit Einheit | nein | Breite (areaMean) [m oder Text mit Einheit] |
-| `height` | Zahl \| Text mit Einheit | nein | Höhe (areaMean) [m oder Text mit Einheit] |
+| `width` | Zahl \| Text mit Einheit | nein | Breite (areaMean, markerMean, hygrometer) [m oder Text mit Einheit] |
+| `height` | Zahl \| Text mit Einheit | nein | Höhe (areaMean, markerMean, hygrometer) [m oder Text mit Einheit] |
+| `measure` | `relative` \\| `mixingRatio` \\| `dewPoint` | nein | Messgröße des Hygrometers |
 
 ```js
 await heat.call("sensor.update", {"id":"T1","x":"80 mm"});

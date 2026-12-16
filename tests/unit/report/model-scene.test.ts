@@ -69,3 +69,23 @@ describe("Abschnitt Körper", () => {
     expect(row?.[6]?.si).toBe(12.5);
   });
 });
+
+describe("Luftfeuchte im Bericht (Task_61)", () => {
+  it("Physik nennt Feuchte; Zeile mit Umgebungsfeuchte, Druck und Auftrieb", async () => {
+    const { parseScene } = await import("../../../src/core/scene/serialize");
+    const kanal = (await import("../../../src/core/scene/examples/kanal-hindernis.json?raw")).default;
+    const base = parseScene(kanal);
+    const flow = base.flow;
+    if (!flow) throw new Error("Beispiel ohne Strömung");
+    const doc = { ...base, flow: { ...flow, humidity: { ambient: 0.8, pressure: 100000 } } };
+    const m = buildReport(inputOf(doc, { stats: statsOf() }), defaultReportOptions("de"));
+    expect(kv(m, "scene", "physics")?.text).toMatch(/Luftfeuchte/);
+    const h = kv(m, "scene", "humidity");
+    expect(h?.si).toBe(0.8);
+    expect(h?.text).toMatch(/^80 % /);
+    expect(h?.text).toMatch(/1\D?000\u00a0hPa/); // Tausendertrennzeichen der App
+    expect(h?.text).toMatch(/Auftrieb/);
+    const plain = buildReport(inputOf(base, { stats: statsOf() }), defaultReportOptions("de"));
+    expect(kv(plain, "scene", "humidity")).toBeUndefined();
+  });
+});

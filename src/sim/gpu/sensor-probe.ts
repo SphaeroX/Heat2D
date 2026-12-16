@@ -2,8 +2,15 @@
 // einen kleinen Buffer; die Kopie geht in einen freien Staging-Buffer eines Rings und wird asynchron
 // gelesen (kein Stocken, kein Readback pro Teilschritt). Formeln: `src/sim/sensors/program.ts`. Kein DOM.
 
-import { SENSOR_KIND, SENSOR_PARAMS, type SensorProgram, type SensorValues } from "../sensors/program";
+import {
+  hygrometerValue,
+  SENSOR_KIND,
+  SENSOR_PARAMS,
+  type SensorProgram,
+  type SensorValues,
+} from "../sensors/program";
 import faceFlux from "./face-flux.wgsl?raw";
+import markerCode from "./sensor-marker.wgsl?raw";
 import partsCode from "./sensor-parts.wgsl?raw";
 import sensorsCode from "./sensors.wgsl?raw";
 
@@ -31,6 +38,10 @@ export interface SensorSource {
   advection?: { fl: GPUBuffer; cf: number; tin: number };
   /** Radiosität je Flächenstück (Reihenfolge des Modells, mit dem das Programm übersetzt wurde) */
   radiosity?: GPUBuffer;
+  /** Markierungsanteil je Zelle (Task_60, `GpuScalars`); Zellen ohne Fluid tragen `SCALAR_NO_FLUID` */
+  marker?: GPUBuffer;
+  /** Feuchte (Task_61): Skalar w = q − q_b (`GpuScalars`), q_b und Gesamtdruck in Pa – für Hygrometer */
+  humidity?: { buffer: GPUBuffer; qb: number; pressure: number };
 }
 
 /** Verschiebung der Anemometer-Richtung im Gewichtskanal (sensors.wgsl DIR_SHIFT) */
@@ -54,8 +65,12 @@ export interface SensorTicket {
   readonly count: number;
   readonly kinds: Uint32Array;
   readonly tRef: number;
-  /** Anteile gerechnet (Bit 0 Enthalpiestrom, Bit 1 Strahlung) */
+  /** Anteile gerechnet (Bit 0 Enthalpiestrom, Bit 1 Strahlung, Bit 2 Markierung, Bit 3 Feuchte) */
   readonly flags: number;
+  /** Parameter des Programms (Messgröße der Hygrometer) */
+  readonly params: Float64Array;
+  /** Feuchte-Bezug (Task_61), null ohne Feuchte */
+  readonly humidity: { qb: number; pressure: number } | null;
 }
 
 export class GpuSensorProbe {
@@ -77,6 +92,12 @@ export class GpuSensorProbe {
   private parts: GPUBuffer | null = null;
   private radW: GPUBuffer | null = null;
   private partsGroup: { key: readonly GPUBuffer[]; bg: GPUBindGroup } | null = null;
+  private readonly markerPipeline: GPUComputePipeline;
+  private markerGroup: { marker: GPUBuffer; desc: GPUBuffer; parts: GPUBuffer; bg: GPUBindGroup } | null =
+    null;
+  private readonly humidityPipeline: GPUComputePipeline;
+  private humidityGroup: { marker: GPUBuffer; desc: GPUBuffer; parts: GPUBuffer; bg: GPUBindGroup } | null =
+    null;
   private destroyed = false;
 
   constructor(device: GPUDevice) {
@@ -133,6 +154,17 @@ export class GpuSensorProbe {
         module: device.createShaderModule({ label: "sensor-parts.wgsl", code: partsCode }),
         entryPoint: "parts",
       },
+    });
+    const markerModule = device.createShaderModule({ label: "sensor-marker.wgsl", code: markerCode });
+    this.markerPipeline = device.createComputePipeline({
+      label: "sensor-marker",
+      layout: "auto",
+      compute: { module: markerModule, entryPoint: "marker" },
+    });
+    this.humidityPipeline = device.createComputePipeline({
+      label: "sensor-humidity",
+      layout: "auto",
+      compute: { module: markerModule, entryPoint: "humidity" },
     });
     this.partsUniform = device.createBuffer({
       label: "sensor-parts-params",
@@ -269,6 +301,24 @@ export class GpuSensorProbe {
     return bg;
   }
 
+  private markerBindGroup(marker: GPUBuffer, hum = false): GPUBindGroup {
+    const g = hum ? this.humidityGroup : this.markerGroup;
+    if (g && g.marker === marker && g.desc === this.desc && g.parts === this.parts) return g.bg;
+    const bg = this.device.createBindGroup({
+      layout: (hum ? this.humidityPipeline : this.markerPipeline).getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.uniform } },
+        { binding: 1, resource: { buffer: this.desc as GPUBuffer } },
+        { binding: 2, resource: { buffer: marker } },
+        { binding: 3, resource: { buffer: this.parts as GPUBuffer } },
+      ],
+    });
+    const entry = { marker, desc: this.desc as GPUBuffer, parts: this.parts as GPUBuffer, bg };
+    if (hum) this.humidityGroup = entry;
+    else this.markerGroup = entry;
+    return bg;
+  }
+
   private partsBindGroup(src: SensorSource): GPUBindGroup {
     const key = [
       this.desc as GPUBuffer,
@@ -315,8 +365,11 @@ export class GpuSensorProbe {
     pass.end();
     encoder.copyBufferToBuffer(this.out as GPUBuffer, 0, s.buf, 0, prog.count * 8);
     // Anteile der Wärmestromsensoren (Task_37)
-    const flags = (src.advection ? 1 : 0) | (src.radiosity && prog.rad ? 2 : 0);
-    if (flags !== 0) {
+    const partFlags = (src.advection ? 1 : 0) | (src.radiosity && prog.rad ? 2 : 0);
+    const marker = src.marker && prog.kinds.includes(SENSOR_KIND.markerMean) ? src.marker : null;
+    const hum = src.humidity && prog.kinds.includes(SENSOR_KIND.hygrometer) ? src.humidity : null;
+    const flags = partFlags | (marker ? 4 : 0) | (hum ? 8 : 0);
+    if (partFlags !== 0) {
       const pu = new ArrayBuffer(32);
       new Uint32Array(pu, 0, 4).set([src.nx, src.ny, prog.count, flags]);
       new Float32Array(pu, 16, 4).set([
@@ -331,9 +384,35 @@ export class GpuSensorProbe {
       pp.setBindGroup(0, this.partsBindGroup(src));
       pp.dispatchWorkgroups(prog.count);
       pp.end();
-      encoder.copyBufferToBuffer(this.parts as GPUBuffer, 0, s.buf, prog.count * 8, prog.count * 8);
     }
-    return { slot, gen: this.gen, count: prog.count, kinds: prog.kinds, tRef: src.tRef, flags };
+    // Markierungs-Mittel (Task_60): (Σ w·c, Σ w) in den Anteil-Puffer, nach den Wärmestrom-Anteilen
+    if (marker) {
+      const mp = encoder.beginComputePass({ label: "sensor-marker" });
+      mp.setPipeline(this.markerPipeline);
+      mp.setBindGroup(0, this.markerBindGroup(marker));
+      mp.dispatchWorkgroups(prog.count);
+      mp.end();
+    }
+    // Feuchte-Mittel der Hygrometer (Task_61): (Σ w·w_q, Σ w) in den Anteil-Puffer
+    if (hum) {
+      const hp = encoder.beginComputePass({ label: "sensor-humidity" });
+      hp.setPipeline(this.humidityPipeline);
+      hp.setBindGroup(0, this.markerBindGroup(hum.buffer, true));
+      hp.dispatchWorkgroups(prog.count);
+      hp.end();
+    }
+    if (flags !== 0)
+      encoder.copyBufferToBuffer(this.parts as GPUBuffer, 0, s.buf, prog.count * 8, prog.count * 8);
+    return {
+      slot,
+      gen: this.gen,
+      count: prog.count,
+      kinds: prog.kinds,
+      tRef: src.tRef,
+      flags,
+      params: prog.params,
+      humidity: hum ? { qb: hum.qb, pressure: hum.pressure } : null,
+    };
   }
 
   /**
@@ -368,6 +447,33 @@ export class GpuSensorProbe {
       if (t.kinds[k] === SENSOR_KIND.anemometer) {
         out[k] = v;
         aux[k] = w - DIR_SHIFT;
+        continue;
+      }
+      if (t.kinds[k] === SENSOR_KIND.volumeFlow) {
+        // Q und Q⁺ in m²/s; Linien ganz außerhalb liefern 0 (die f64-Auswertung NaN)
+        out[k] = v;
+        aux[k] = w;
+        continue;
+      }
+      if (t.kinds[k] === SENSOR_KIND.hygrometer) {
+        const sc = raw[2 * t.count + 2 * k] as number;
+        const sw = raw[2 * t.count + 2 * k + 1] as number;
+        const h = t.humidity;
+        out[k] =
+          t.flags & 8 && h && sw > 0 && w > 0
+            ? hygrometerValue(
+                t.params[k * SENSOR_PARAMS + 4] as number,
+                v + t.tRef,
+                h.qb + sc / sw,
+                h.pressure,
+              )
+            : Number.NaN;
+        continue;
+      }
+      if (t.kinds[k] === SENSOR_KIND.markerMean) {
+        const sc = raw[2 * t.count + 2 * k] as number;
+        const sw = raw[2 * t.count + 2 * k + 1] as number;
+        out[k] = t.flags & 4 && sw > 0 ? sc / sw : Number.NaN;
         continue;
       }
       if (t.kinds[k] === SENSOR_KIND.heatFlux && w > 0) {

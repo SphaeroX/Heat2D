@@ -1,7 +1,6 @@
 // Anzeige von Sensorwerten und Bilanzgrößen in den Anzeigeeinheiten (Task_09). Kein DOM.
 
-import { sensorQuantity } from "../scene/sensors";
-import type { SensorKind } from "../scene/types";
+import { type SensorLike, sensorQuantity } from "../scene/sensors";
 import { formatNumberLocale, type NumberLocale, type TempUnit, toUnit } from "../units/units";
 
 export interface MeasureUnits {
@@ -21,7 +20,7 @@ export function powerDigits(v: number): number {
 
 /** Wert eines Sensors (SI: K, W/m bzw. m/s) als Text mit Einheit; „–“ ohne Wert. Anemometer mit Richtung. */
 export function formatSensorValue(
-  kind: SensorKind,
+  kind: SensorLike,
   si: number,
   u: MeasureUnits,
   locale: NumberLocale,
@@ -36,10 +35,21 @@ export function formatSensorValue(
     const deg = Math.round(((direction * 180) / Math.PI + 360) % 360);
     return `${v} · ${formatNumberLocale(deg, locale, 0)}°`;
   }
+  if (q === "volumeFlow") return formatVolumeFlow(si, locale);
+  if (q === "fraction") return `${formatNumberLocale(toUnit(si, "fraction", "%"), locale, 1)}${NBSP}%`;
+  if (q === "moisture") return `${formatNumberLocale(toUnit(si, "moisture", "g/kg"), locale, 2)}${NBSP}g/kg`;
   if (q === "temperature") {
     return `${formatNumberLocale(toUnit(si, "temperature", u.temperature), locale, 1)}${NBSP}${u.temperature}`;
   }
   return formatPower(si, u, locale);
+}
+
+/** Volumenstrom je Meter Tiefe (m²/s), drei signifikante Stellen (Task_59). */
+export function formatVolumeFlow(si: number, locale: NumberLocale): string {
+  if (!Number.isFinite(si)) return "–";
+  const a = Math.abs(si);
+  const digits = a > 0 ? Math.max(0, Math.min(5, 2 - Math.floor(Math.log10(a)))) : 1;
+  return `${formatNumberLocale(si, locale, digits)}${NBSP}m²/s`;
 }
 
 /** Leistung je Meter Tiefe (W/m) in der Anzeigeeinheit (W/m oder W über die Tiefe). */

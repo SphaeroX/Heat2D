@@ -102,16 +102,36 @@ export function buildGraph(inp: GraphInput): GraphModel {
   type Raw = { id: string; color: number; axis: "left" | "right"; pts: [number, number][] };
   const raw: Raw[] = [];
   const range = { left: [Infinity, -Infinity], right: [Infinity, -Infinity] };
-  // rechte Achse: Leistung, sonst Geschwindigkeit (Task_15); Geschwindigkeit neben Leistung wird nicht gezeichnet
-  const hasPower = sensors.some((s) => sensorQuantity(s.kind) === "power");
-  const rightUnit = hasPower ? units.power : "m/s";
+  // rechte Achse: Leistung, sonst Geschwindigkeit (Task_15), sonst Volumenstrom (Task_59), sonst Markierungsanteil
+  // in % (Task_60), sonst Wasserbeladung in g/kg (Task_61); es wird nur die erste
+  // vorhandene Größe dieser Reihenfolge gezeichnet (eine rechte Achse)
+  const quantities = new Set(sensors.map((s) => sensorQuantity(s)));
+  const rightQ = quantities.has("power")
+    ? "power"
+    : quantities.has("velocity")
+      ? "velocity"
+      : quantities.has("volumeFlow")
+        ? "volumeFlow"
+        : quantities.has("fraction")
+          ? "fraction"
+          : "moisture";
+  const rightUnit =
+    rightQ === "power"
+      ? units.power
+      : rightQ === "velocity"
+        ? "m/s"
+        : rightQ === "volumeFlow"
+          ? "m²/s"
+          : rightQ === "fraction"
+            ? "%"
+            : "g/kg";
   sensors.forEach((s, i) => {
     const col = log.column(s.id);
     if (!col) return;
-    const q = sensorQuantity(s.kind);
-    if (q === "velocity" && hasPower) return;
+    const q = sensorQuantity(s);
+    if (q !== "temperature" && q !== rightQ) return;
     const axis = q === "temperature" ? "left" : "right";
-    const unit = q === "power" ? units.power : q === "velocity" ? "m/s" : units.temperature;
+    const unit = q === "temperature" ? units.temperature : rightUnit;
     const pts = downsampleMinMax(t, col, t0, t1, buckets).map(([tt, v]): [number, number] => [
       tt,
       toUnit(v, q, unit, { depth: units.depth }),

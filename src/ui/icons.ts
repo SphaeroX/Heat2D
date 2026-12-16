@@ -7,6 +7,8 @@ export const ICONS = {
   spline:
     '<path d="M2.5 12.5C4 5 7 3 13.5 3.5"/><path d="M2.5 12.5h4M10 3.5h3.5" stroke-width="1"/><rect x="1.5" y="11.5" width="2" height="2" fill="currentColor"/><rect x="12.5" y="2.5" width="2" height="2" fill="currentColor"/>',
   freehand: '<path d="M2.5 11c1.5-4 3-6 4.5-4.5S6 12 8.5 11.5 11 5 13.5 4"/>',
+  airmass:
+    '<rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="1.5 2"/><path d="M5 7c1-1 2 1 3 0s2-1 3 0M5 10c1-1 2 1 3 0s2-1 3 0"/>',
   knife: '<path d="M13 2.5 4.5 11 3 13l2-1.5L13.5 3z"/><path d="M8 13.5h5.5" stroke-dasharray="1.6 1.4"/>',
   nodes:
     '<path d="M3.5 12.5 6 4l7 3.5"/><rect x="2.5" y="11.5" width="2" height="2"/><rect x="5" y="3" width="2" height="2" fill="currentColor"/><rect x="12" y="6.5" width="2" height="2"/>',
@@ -20,6 +22,11 @@ export const ICONS = {
   thermo: '<path d="M6.5 9.3V3.5a1.5 1.5 0 0 1 3 0v5.8a2.8 2.8 0 1 1-3 0z"/><path d="M8 7v4"/>',
   flux: '<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5 8h6M9 6l2 2-2 2"/>',
   anemo: '<path d="M2 6h7.5a2 2 0 1 0-2-2M2 10h9.5a2 2 0 1 1-2 2"/>',
+  marker:
+    '<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M5 10.5 11 5.5M5 7.5 8 5M8 10.5l3-2.5"/>',
+  hygro:
+    '<path d="M8 2.2C6 5 4.3 7.2 4.3 9.6a3.7 3.7 0 0 0 7.4 0C11.7 7.2 10 5 8 2.2z"/><path d="M6.4 10.2a1.7 1.7 0 0 0 1.6 1.4"/>',
+  vflow: '<path d="M8 2v12M3 5h4M5 3l2 2-2 2M13 11H9M11 9l-2 2 2 2"/>',
   hand: '<path d="M5.5 8.5V4.2a1 1 0 0 1 2 0V7.5M7.5 7V3.2a1 1 0 0 1 2 0V7.5M9.5 7.5V4.5a1 1 0 0 1 2 0v4.8c0 2.6-1.7 4.2-4 4.2-1.5 0-2.5-.7-3.3-2L2.6 9.1a1 1 0 0 1 1.6-1.2l1.3 1.4"/>',
   zoom: '<circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 13.5 13.5"/>',
   play: '<path d="M5 3.3v9.4L12.6 8z" fill="currentColor"/>',

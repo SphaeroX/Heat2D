@@ -16,6 +16,7 @@ import type {
   FlowSettings,
   Geometry,
   Gravity,
+  HygrometerMeasure,
   Material,
   Particle,
   ParticleFeeder,
@@ -47,6 +48,10 @@ export interface ShapeChanges {
   heliostat?: { x: number; y: number } | null;
   /** Photovoltaik (Task_40); `null` entfernt */
   photovoltaic?: { efficiency: number } | null;
+  /** Markierung einer Luftmasse (Task_60); `false` entfernt */
+  marked?: boolean;
+  /** relative Anfangsfeuchte 0…1 (Task_61); `null` entfernt (es gilt die Umgebung) */
+  initialHumidity?: number | null;
 }
 
 export interface SceneChanges {
@@ -85,6 +90,8 @@ export interface SensorChanges {
   height?: number;
   /** Partikel, an dem der Sensor hängt (Task_38; Thermometer, Anemometer); `null` löst ihn */
   particle?: string | null;
+  /** Messgröße des Hygrometers (Task_61); `null` = Standard (rel. Feuchte) */
+  measure?: HygrometerMeasure | null;
 }
 
 /** Änderbare Felder eines Partikels (Task_38); `undefined` entfernt ein optionales Feld. */
@@ -300,6 +307,16 @@ function applyRaw(doc: SceneDocument, cmd: Command): CommandResult {
         back.photovoltaic = old.photovoltaic ? { ...old.photovoltaic } : null;
         if (c.photovoltaic === null) delete next.photovoltaic;
         else next.photovoltaic = { ...c.photovoltaic };
+      }
+      if (c.initialHumidity !== undefined) {
+        back.initialHumidity = old.initialHumidity ?? null;
+        if (c.initialHumidity === null) delete next.initialHumidity;
+        else next.initialHumidity = c.initialHumidity;
+      }
+      if (c.marked !== undefined) {
+        back.marked = old.marked === true;
+        if (c.marked) next.marked = true;
+        else delete next.marked;
       }
       if (c.locked !== undefined) {
         back.locked = old.locked ? { ...old.locked } : null;

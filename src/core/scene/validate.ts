@@ -336,7 +336,7 @@ function flowBoundary(v: unknown, path: string): FlowBoundary {
 }
 
 function flowSettings(v: unknown, path: string, materials: Record<string, Material>): FlowSettings {
-  const o = obj(v, path, ["boundary"], ["fluid"]);
+  const o = obj(v, path, ["boundary"], ["fluid", "tracer", "humidity"]);
   const bp = join(path, "boundary");
   const bo = obj(field(o, "boundary", path), bp, SIDES);
   const boundary = {} as Record<Side, FlowBoundary>;
@@ -346,6 +346,23 @@ function flowSettings(v: unknown, path: string, materials: Record<string, Materi
     const m = str(o, "fluid", path, true);
     if (materials[m]?.phase !== "fluid") fail(join(path, "fluid"), `„${m}“ ist kein Fluid der Szene`);
     f.fluid = m;
+  }
+  if (o.tracer !== undefined) {
+    const tp = join(path, "tracer");
+    const t = obj(o.tracer, tp, [], ["diffusivity"]);
+    f.tracer = t.diffusivity === undefined ? {} : { diffusivity: num(t, "diffusivity", tp, "nonneg") };
+  }
+  if (o.humidity !== undefined) {
+    const hp = join(path, "humidity");
+    const h = obj(o.humidity, hp, ["ambient"], ["pressure", "diffusivity", "buoyancy"]);
+    const hu: NonNullable<FlowSettings["humidity"]> = { ambient: unit01(h, "ambient", hp) };
+    if (h.pressure !== undefined) hu.pressure = num(h, "pressure", hp, "positive");
+    if (h.diffusivity !== undefined) hu.diffusivity = num(h, "diffusivity", hp, "nonneg");
+    if (h.buoyancy !== undefined) {
+      if (typeof h.buoyancy !== "boolean") fail(join(hp, "buoyancy"), "muss true oder false sein");
+      hu.buoyancy = h.buoyancy as boolean;
+    }
+    f.humidity = hu;
   }
   return f;
 }
@@ -499,7 +516,7 @@ function shape(v: unknown, path: string, materials: Record<string, Material>, id
     v,
     path,
     ["id", "name", "geometry", "transform", "material", "role"],
-    ["initialTemperature", "locked", "container", "heliostat", "photovoltaic"],
+    ["initialTemperature", "locked", "container", "heliostat", "photovoltaic", "marked", "initialHumidity"],
   );
   const id = str(o, "id", path, true);
   if (ids.has(id)) fail(join(path, "id"), `ID „${id}“ ist doppelt vergeben`);
@@ -542,6 +559,11 @@ function shape(v: unknown, path: string, materials: Record<string, Material>, id
       if (l[k]) out[k] = true;
     }
     if (Object.keys(out).length > 0) s.locked = out;
+  }
+  if (o.initialHumidity !== undefined) s.initialHumidity = unit01(o, "initialHumidity", path);
+  if (o.marked !== undefined) {
+    if (typeof o.marked !== "boolean") fail(join(path, "marked"), "muss true oder false sein");
+    if (o.marked) s.marked = true;
   }
   if (o.heliostat !== undefined) {
     const hp = join(path, "heliostat");
@@ -629,9 +651,14 @@ function sensor(v: unknown, path: string, ids: Set<string>): Sensor {
   const base = ["id", "name", "kind", "x", "y"];
   let o: Obj;
   if (kind === "thermometer" || kind === "anemometer") o = obj(v, path, base, ["particle"]);
-  else if (kind === "heatFlux") o = obj(v, path, [...base, "length", "angle"]);
-  else if (kind === "areaMean") o = obj(v, path, [...base, "width", "height"]);
-  else return fail(join(path, "kind"), 'muss "thermometer", "heatFlux", "areaMean" oder "anemometer" sein');
+  else if (kind === "heatFlux" || kind === "volumeFlow") o = obj(v, path, [...base, "length", "angle"]);
+  else if (kind === "areaMean" || kind === "markerMean") o = obj(v, path, [...base, "width", "height"]);
+  else if (kind === "hygrometer") o = obj(v, path, [...base, "width", "height"], ["measure"]);
+  else
+    return fail(
+      join(path, "kind"),
+      'muss "thermometer", "heatFlux", "areaMean", "anemometer", "volumeFlow", "markerMean" oder "hygrometer" sein',
+    );
   const id = str(o, "id", path, true);
   if (ids.has(id)) fail(join(path, "id"), `ID „${id}“ ist doppelt vergeben`);
   ids.add(id);
@@ -640,8 +667,22 @@ function sensor(v: unknown, path: string, ids: Set<string>): Sensor {
     if (o.particle === undefined) return { ...common, kind };
     return { ...common, kind, particle: str(o, "particle", path, true) };
   }
-  if (kind === "heatFlux") {
+  if (kind === "heatFlux" || kind === "volumeFlow") {
     return { ...common, kind, length: num(o, "length", path, "positive"), angle: num(o, "angle", path) };
+  }
+  if (kind === "hygrometer") {
+    const h: Sensor = {
+      ...common,
+      kind,
+      width: num(o, "width", path, "positive"),
+      height: num(o, "height", path, "positive"),
+    };
+    if (o.measure !== undefined) {
+      if (o.measure !== "relative" && o.measure !== "mixingRatio" && o.measure !== "dewPoint")
+        fail(join(path, "measure"), 'muss "relative", "mixingRatio" oder "dewPoint" sein');
+      if (o.measure !== "relative") h.measure = o.measure as "mixingRatio" | "dewPoint";
+    }
+    return h;
   }
   return {
     ...common,

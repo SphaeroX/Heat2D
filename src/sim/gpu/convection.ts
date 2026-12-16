@@ -10,6 +10,7 @@ import { uIndex, vIndex } from "../ref/flow";
 import shaderCode from "./convection.wgsl?raw";
 import type { GpuFlowSolver } from "./flow";
 import type { GpuHeatSolver } from "./heat-solver";
+import { type GpuScalarSpec, GpuScalars } from "./scalar";
 
 const WG2 = 16;
 
@@ -26,7 +27,7 @@ export interface ConvectionGpuParams {
 
 type Pipe = "force_buoy" | "force" | "faceflux" | "advect";
 const USES: Record<Pipe, number[]> = {
-  force_buoy: [2, 3, 5],
+  force_buoy: [2, 3, 5, 14],
   force: [0, 1, 2, 3, 4, 6],
   faceflux: [0, 1, 2, 3, 7],
   advect: [7, 8, 9, 10, 11, 12, 13],
@@ -55,6 +56,13 @@ export class GpuConvection {
   private params: ConvectionGpuParams;
   private hasFans = false;
   private destroyed = false;
+  /** passive Skalare (Task_60), angelegt beim ersten `setScalars` */
+  private scalarSet: GpuScalars | null = null;
+  /** Platzhalter für Bindung 14 ohne Skalar mit Auftriebsanteil */
+  private readonly qDummy: GPUBuffer;
+  /** Auftriebsanteil des gebundenen Skalars (Task_61), 0 = keiner */
+  private qr = 0;
+  private readonly resources: (c: 0 | 1) => Record<number, GPUBuffer>;
 
   private constructor(
     device: GPUDevice,
@@ -74,6 +82,7 @@ export class GpuConvection {
     this.fl = device.createBuffer({ label: "conv-flux", size: (nU + nV) * 4, usage: st });
     this.fan = device.createBuffer({ label: "conv-fan", size: (nU + nV) * 16, usage: st });
     this.fanData = new Float32Array(4 * (nU + nV));
+    this.qDummy = device.createBuffer({ label: "conv-q-dummy", size: 16, usage: st });
     const ub = (label: string) =>
       device.createBuffer({ label, size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.prm = [ub("conv-prm-1"), ub("conv-prm-2")];
@@ -96,7 +105,9 @@ export class GpuConvection {
       11: hb.adv,
       12: hb.bnd,
       13: hb.m0,
+      14: this.qDummy,
     });
+    this.resources = res;
     this.pipes = {} as Record<Pipe, GPUComputePipeline>;
     this.groups = {} as Record<Pipe, [GPUBindGroup, GPUBindGroup]>;
     for (const name of Object.keys(USES) as Pipe[]) {
@@ -143,6 +154,51 @@ export class GpuConvection {
     return new GpuConvection(device, heat, flow, params);
   }
 
+  /**
+   * Passive Skalare (Task_60) mit denselben Flächenflüssen und demselben Δt wie T; leere Liste schaltet ab.
+   * Geometrie aus der aktuellen Strömung; nach `flow.setProblem` `refreshScalarGeometry` aufrufen.
+   */
+  setScalars(specs: readonly GpuScalarSpec[]): void {
+    if (specs.length === 0 && !this.scalarSet) return;
+    if (!this.scalarSet) {
+      const { nx, ny } = this.flow;
+      const { dx, dy } = this.flow.problem.grid;
+      this.scalarSet = new GpuScalars(this.device, { nx, ny, dx, dy }, this.fl, this.flow.buffers.clock);
+    }
+    this.scalarSet.setGeometry(this.flow.problem, this.flow.geometry);
+    this.scalarSet.setFields(specs);
+    // Auftriebsanteil (Task_61): erster Skalar mit r ≠ 0 an Bindung 14 des Auftriebspasses
+    const k = specs.findIndex((s) => s.buoyancy !== undefined && s.buoyancy !== 0);
+    const wq = k >= 0 ? this.scalarSet.buffer(k) : null;
+    this.qr = wq ? (specs[k]?.buoyancy as number) : 0;
+    this.bindBuoyancy(wq ?? this.qDummy);
+    this.writeParams();
+  }
+
+  private bindBuoyancy(wq: GPUBuffer): void {
+    const pipe = this.pipes.force_buoy;
+    this.groups.force_buoy = ([0, 1] as const).map((c) =>
+      this.device.createBindGroup({
+        layout: pipe.getBindGroupLayout(0),
+        entries: USES.force_buoy.map((binding) => ({
+          binding,
+          resource: { buffer: binding === 14 ? wq : (this.resources(c)[binding] as GPUBuffer) },
+        })),
+      }),
+    ) as [GPUBindGroup, GPUBindGroup];
+  }
+
+  /** ε_eff und θ der Skalare nach einem Neuaufbau der Strömung nachführen. */
+  refreshScalarGeometry(): void {
+    if (this.scalarSet && this.scalarSet.count > 0)
+      this.scalarSet.setGeometry(this.flow.problem, this.flow.geometry);
+  }
+
+  /** Skalare (null, solange keine angelegt sind). */
+  get scalars(): GpuScalars | null {
+    return this.scalarSet && this.scalarSet.count > 0 ? this.scalarSet : null;
+  }
+
   /** Volumenströme je MAC-Fläche aus dem letzten Teilschritt (erst u-, dann v-Flächen; Task_37) */
   get faceFluxes(): GPUBuffer {
     return this.fl;
@@ -180,6 +236,7 @@ export class GpuConvection {
         f[10] = g.kind === "uniform" ? -this.params.gBeta * g.x : g.x;
         f[11] = g.kind === "uniform" ? -this.params.gBeta * g.y : g.y;
       }
+      f[13] = this.qr;
       this.device.queue.writeBuffer(this.prm[stage - 1] as GPUBuffer, 0, buf);
     }
   }
@@ -287,6 +344,7 @@ export class GpuConvection {
         p2.dispatchWorkgroups(cx, cy);
         this.heat.encodeCoupledStage(p2, stage);
       }
+      this.scalarSet?.encode(p2);
       p2.end();
       this.heat.finishCoupledStep();
     }
@@ -302,7 +360,8 @@ export class GpuConvection {
     if (this.destroyed) return;
     this.destroyed = true;
     this.heat.setExternalClock(null);
-    for (const b of [this.fl, this.fan, ...this.prm]) b.destroy();
+    this.scalarSet?.destroy();
+    for (const b of [this.fl, this.fan, this.qDummy, ...this.prm]) b.destroy();
   }
 }
 

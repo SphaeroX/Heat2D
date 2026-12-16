@@ -39,7 +39,8 @@ struct Prm {
   gx: f32,
   gy: f32,
   mode: u32,
-  _p0: u32,
+  /// Auftriebsanteil des Skalars WQ (Task_61): Auftrieb mit θ + qr·w, K je Einheit von w; 0 = keiner
+  qr: f32,
   _p1: u32,
   _p2: u32,
 }
@@ -69,6 +70,8 @@ struct TauScale {
 @group(0) @binding(11) var<storage, read_write> ADV: array<f32>;
 @group(0) @binding(12) var<storage, read_write> BND: array<vec4f>;
 @group(0) @binding(13) var<storage, read_write> M0: array<f32>;
+/// Skalar mit Auftriebsanteil (Task_61, Feuchte w = q − q_b); ohne: Platzhalter, prm.qr = 0
+@group(0) @binding(14) var<storage, read> WQ: array<f32>;
 
 @group(1) @binding(0) var<uniform> prm: Prm;
 @group(1) @binding(1) var<uniform> ts: TauScale;
@@ -92,6 +95,15 @@ fn rad(i: u32, j: u32) -> f32 {
   return length(vec2f((f32(i) + 0.5) * prm.dx - prm.gx, (f32(j) + 0.5) * prm.dy - prm.gy));
 }
 
+/// θ der Zelle k für den Auftrieb: + qr·w (Task_61); Zellen ohne Fluid (Platzhalter < −10²⁹) tragen kein w
+fn thb_cell(k: u32) -> f32 {
+  if (prm.qr == 0.0) {
+    return TH[k];
+  }
+  let w = WQ[k];
+  return TH[k] + select(prm.qr * w, 0.0, w < -1e29);
+}
+
 @compute @workgroup_size(WG2, WG2)
 fn force_buoy(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -100,7 +112,7 @@ fn force_buoy(@builtin(global_invocation_id) gid: vec3u) {
     let k = ui(i, j);
     var f = 0.0;
     if (prm.mode != 0u && GU[k].kind == KIND_FREE && i > 0u && i < prm.nx) {
-      let tu = 0.5 * (TH[j * prm.nx + i - 1u] + TH[j * prm.nx + i]);
+      let tu = 0.5 * (thb_cell(j * prm.nx + i - 1u) + thb_cell(j * prm.nx + i));
       var b = prm.gx;
       if (prm.mode == 2u) {
         b = prm.gbeta * (rad(i, j) - rad(i - 1u, j)) / prm.dx;
@@ -113,7 +125,7 @@ fn force_buoy(@builtin(global_invocation_id) gid: vec3u) {
     let k = vi(i, j);
     var f = 0.0;
     if (GV[k].kind == KIND_FREE && j > 0u && j < prm.ny) {
-      let tv = 0.5 * (TH[(j - 1u) * prm.nx + i] + TH[j * prm.nx + i]);
+      let tv = 0.5 * (thb_cell((j - 1u) * prm.nx + i) + thb_cell(j * prm.nx + i));
       if (prm.mode == 0u) {
         f = prm.gbeta * (tv - prm.thb);
       } else if (prm.mode == 1u) {

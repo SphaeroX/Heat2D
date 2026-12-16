@@ -98,3 +98,16 @@ describe("FieldRenderer: Wärmeenergie (Task_33)", () => {
     f.destroy();
   });
 });
+
+describe("FieldRenderer: Platzhalter der Markierung und Feuchte (Task_60/61)", () => {
+  it("kein Fluid grau, Übersättigung weiß, Tauwasser-Risiko magenta, normale Werte aus der LUT", async () => {
+    const lut = buildLut(COLORMAPS.inferno, 256);
+    const f = staticField(device, 4, 1, Float32Array.from([-1e30, 2e29, 1e30, 1]));
+    const px = await renderToPixels(f, 4, 1, [0, 1]);
+    expect(px(0, 0)).toEqual([140, 140, 140, 255]);
+    expect(px(1, 0)).toEqual([255, 255, 255, 255]);
+    expect(px(2, 0)).toEqual([227, 25, 140, 255]);
+    expect(px(3, 0)).toEqual([...lut.slice(255 * 4, 256 * 4)]);
+    f.destroy();
+  });
+});

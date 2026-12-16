@@ -49,7 +49,7 @@ describe("Sensoren im Dokument", () => {
     expect(bad([{ ...flux, length: 0 }])).toThrow(/scene\.sensors\[0\]\.length: muss eine Zahl > 0/);
     expect(bad([{ ...area, height: -1 }])).toThrow(/scene\.sensors\[0\]\.height/);
     expect(bad([{ ...thermo, x: Number.NaN }])).toThrow(/scene\.sensors\[0\]\.x: muss eine endliche Zahl/);
-    expect(bad([{ ...thermo, kind: "hygrometer" }])).toThrow(/scene\.sensors\[0\]\.kind/);
+    expect(bad([{ ...thermo, kind: "barometer" }])).toThrow(/scene\.sensors\[0\]\.kind/);
     expect(bad([thermo, { ...area, id: "T1" }])).toThrow(/scene\.sensors\[1\]\.id: ID „T1“ ist doppelt/);
     // gemeinsamer ID-Raum mit Formen (Kommando-API, Task_18)
     expect(bad([{ ...thermo, id: "s1" }])).toThrow(/doppelt/);
@@ -126,6 +126,18 @@ describe("Sensoren im Dokument", () => {
     expect(nextSensorId(doc, "thermometer")).toBe("T2");
     expect(nextSensorId(doc, "heatFlux")).toBe("Q2");
     expect(nextSensorId(doc, "areaMean")).toBe("M1");
+  });
+
+  it("Sensor-ID eindeutig gegen alle IDs der Szene (Partikelquellen F…, Sonnenblenden V…; Task_61)", () => {
+    const doc = {
+      ...sampleScene(),
+      particleFeeders: [{ id: "F1" }, { id: "H1" }],
+      sunShades: [{ id: "V1" }],
+    } as unknown as Parameters<typeof nextSensorId>[0];
+    const ids = [nextSensorId(doc, "hygrometer"), nextSensorId(doc, "volumeFlow")];
+    expect(ids).not.toContain("F1");
+    expect(ids).not.toContain("H1");
+    expect(ids).not.toContain("V1");
   });
 
   it("physicsUnchanged: nur Sensoren oder Name geändert → Rechnung unberührt (keine Neu-Rasterung)", () => {

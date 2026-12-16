@@ -10,6 +10,7 @@ import {
   autoIsoStep,
   autoRange,
   type ColorRange,
+  niceStep,
   niceUp,
   type TempUnit,
   tempScale,
@@ -19,7 +20,22 @@ import {
  * Dargestelltes Feld: Temperatur, Geschwindigkeitsbetrag (Task_13) oder Wirbelstärke (Task_15) – die beiden nur
  * in Strömungsszenen – oder „Material“ (Task_25: Flächen deckend in Materialfarbe, darunter Temperatur).
  */
-export type ViewField = "temperature" | "speed" | "vorticity" | "material" | "energy";
+export type ViewField =
+  | "temperature"
+  | "speed"
+  | "vorticity"
+  | "material"
+  | "energy"
+  | "marker"
+  | "humidity"
+  | "mixingRatio"
+  | "dewPoint";
+
+/** Feuchte-Ansichten (Task_61) */
+export const HUMIDITY_FIELDS = ["humidity", "mixingRatio", "dewPoint"] as const;
+export type HumidityField = (typeof HUMIDITY_FIELDS)[number];
+export const isHumidityField = (f: unknown): f is HumidityField =>
+  typeof f === "string" && (HUMIDITY_FIELDS as readonly string[]).includes(f);
 
 /** Zusatzansichten (Task_33), je Schalter; Standard aus. */
 export const EXTRA_VIEWS = [
@@ -97,7 +113,9 @@ export function parseViewSettings(text: string | null | undefined): ViewSettings
     o.field === "speed" ||
     o.field === "vorticity" ||
     o.field === "material" ||
-    o.field === "energy"
+    o.field === "energy" ||
+    o.field === "marker" ||
+    isHumidityField(o.field)
   )
     d.field = o.field;
   if (isColormapName(o.colormap)) d.colormap = o.colormap;
@@ -141,7 +159,28 @@ export interface FieldStats {
 export interface FlowFieldStats {
   maxSpeed: number;
   maxVorticity?: number;
+  /** Markierung vorhanden (Task_60): markierte Luftmasse und gekoppelte Strömung */
+  marker?: boolean;
+  /**
+   * Feuchte vorhanden (Task_61): Bereich der Anfangswerte – Wasserbeladung in g/kg, Taupunkt in K (das Schema
+   * erzeugt keine neuen Extrema, die Bereiche gelten für den ganzen Lauf)
+   */
+  humidity?: { xMin: number; xMax: number; tdMin: number; tdMax: number };
 }
+
+/** Farbskala der Feuchte-Ansichten (Task_61): viridis, wahrnehmungslinear; Markierungen weiß/magenta liegen außerhalb. */
+export const HUMIDITY_COLORMAP: ColormapName = "viridis";
+
+/** Bereich auf Vielfache eines runden Schritts um [lo, hi] (Feuchte-Ansichten), offset verschiebt das Raster. */
+function niceBand(lo: number, hi: number, offset = 0): ColorRange {
+  const a = lo - offset;
+  const b = hi - offset;
+  const step = niceStep(Math.max(b - a, 1e-9), 5);
+  return { min: Math.floor(a / step) * step + offset, max: Math.ceil(b / step) * step + offset };
+}
+
+/** Farbskala der Markierung (Task_60, Anteil 0…1): viridis wie die Geschwindigkeit, wahrnehmungslinear. */
+export const MARKER_COLORMAP: ColormapName = "viridis";
 
 /** Farbskala der Wirbelstärke (vorzeichenbehaftet, symmetrischer Bereich): cividis, wahrnehmungslinear und farbfehlsichtigenfreundlich. */
 export const VORTICITY_COLORMAP: ColormapName = "cividis";
@@ -200,7 +239,13 @@ export function resolveVisual(
   const flowOverlay = { tracers: !!flow && s.tracers, streamlines: !!flow && s.streamlines };
   const materialLayer: Visual["materialLayer"] =
     s.field === "material" ? "full" : s.materials ? "blend" : "off";
-  const heatField = s.field === "temperature" || s.field === "material" || s.field === "energy" || !flow;
+  const heatField =
+    s.field === "temperature" ||
+    s.field === "material" ||
+    s.field === "energy" ||
+    (s.field === "marker" && !flow?.marker) ||
+    (isHumidityField(s.field) && !flow?.humidity) ||
+    !flow;
   const extras: Visual["extras"] = {
     energy: s.field === "energy",
     fluxLines: s.fluxLines && heatField,
@@ -222,6 +267,41 @@ export function resolveVisual(
       flowOverlay,
       materialLayer,
       extras,
+    };
+  }
+  if (s.field === "marker" && flow?.marker) {
+    return {
+      field: "marker",
+      speedRange: { min: 0, max: 1 },
+      colormap: MARKER_COLORMAP,
+      range,
+      isotherms: null,
+      arrows: null,
+      stats: false,
+      flowOverlay,
+      materialLayer,
+      extras: { ...extras, fluxLines: false },
+    };
+  }
+  if (isHumidityField(s.field) && flow?.humidity) {
+    const h = flow.humidity;
+    const speedRange =
+      s.field === "humidity"
+        ? { min: 0, max: 1 }
+        : s.field === "mixingRatio"
+          ? niceBand(h.xMin, h.xMax)
+          : niceBand(h.tdMin, h.tdMax, 273.15);
+    return {
+      field: s.field,
+      speedRange,
+      colormap: HUMIDITY_COLORMAP,
+      range,
+      isotherms: null,
+      arrows: null,
+      stats: false,
+      flowOverlay,
+      materialLayer,
+      extras: { ...extras, fluxLines: false },
     };
   }
   if (s.field === "vorticity" && flow) {

@@ -13,6 +13,7 @@ import {
   fall2Text,
   solveIsoScene,
 } from "./iso10211";
+import { runLockExchangeGpu } from "./lock-exchange";
 import { parallelPlatesF } from "./radiation";
 import {
   BOTELLA_PSI,
@@ -22,6 +23,7 @@ import {
   CASE2_Q,
   DFG_CD_MAX,
   DFG_ST,
+  HARTEL_FR,
   HORTMANN,
   HOTTEL_PARALLEL,
   ISO_TOL_Q,
@@ -311,6 +313,32 @@ export const VALIDATION_CASES: readonly ValidationCase[] = [
         measured: r.st,
         detail: `C_D,max ${r.cdMax.toFixed(4)} (Soll ${DFG_CD_MAX}), C_L,max ${r.clMax.toFixed(4)}`,
         extraOk: cdOk,
+      };
+    },
+  },
+  {
+    id: "lock-exchange",
+    group: "convection",
+    title: {
+      de: "Lock-Exchange: zwei Luftmassen (Gr = 1,25·10⁶)",
+      en: "Lock exchange: two air masses (Gr = 1.25·10⁶)",
+    },
+    quantity: {
+      de: "Froude-Zahl der warmen Front (960 × 64)",
+      en: "Froude number of the warm front (960 × 64)",
+    },
+    unit: "",
+    target: HARTEL_FR,
+    tol: { rel: 0.03 },
+    source: "hartel",
+    gpu: true,
+    estimate: "≈ 1 min",
+    uses: runLockExchangeGpu,
+    async run(ctx) {
+      const r = await runLockExchangeGpu(need(ctx), 960, 64, ctx);
+      return {
+        measured: r.fr,
+        detail: `${r.steps} Teilschritte, T ${(r.tMin - 273.15).toFixed(3)} … ${(r.tMax - 273.15).toFixed(3)} °C`,
       };
     },
   },

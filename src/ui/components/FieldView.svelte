@@ -4,6 +4,7 @@
 // mit Wert-Chip). Zeiger-Ereignisse gehen an den EditorController; Overlays sind
 // achromatisch (docs/design.md), Kennfarbe nur als Quadrat im Sensor-Chip.
 
+import { isAirMass } from "../../core/scene/air-mass";
 import { annotationAnchor, annotationBox, sceneAnnotations } from "../../core/scene/annotations";
 import { CLIPART, type ClipartName, isClipartName } from "../../core/scene/clipart";
 import { expandShape } from "../../core/scene/container";
@@ -266,7 +267,7 @@ $effect(() => {
 const sensors = $derived(sceneSensors(doc));
 /** Linie, Pfeil (Richtung der Normalen) bzw. Rechteck eines Sensors in Bildschirmkoordinaten. */
 function sensorShape(s: Sensor): { line?: string; arrow?: string; area?: string } {
-  if (s.kind === "heatFlux") {
+  if (s.kind === "heatFlux" || s.kind === "volumeFlow") {
     const tx = -Math.sin(s.angle);
     const ty = Math.cos(s.angle);
     const h = s.length / 2;
@@ -285,7 +286,7 @@ function sensorShape(s: Sensor): { line?: string; arrow?: string; area?: string 
       .join(" ");
     return { line: `${a[0]},${a[1]} ${b[0]},${b[1]}`, arrow };
   }
-  if (s.kind === "areaMean") {
+  if (s.kind === "areaMean" || s.kind === "markerMean" || s.kind === "hygrometer") {
     const a = worldToScreen(view, [s.x - s.width / 2, s.y - s.height / 2]);
     const b = worldToScreen(view, [s.x + s.width / 2, s.y + s.height / 2]);
     return { area: `${a[0]},${a[1]} ${b[0]},${a[1]} ${b[0]},${b[1]} ${a[0]},${b[1]}` };
@@ -559,6 +560,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       <path
         class="ol-ink"
         class:ol-fixed={s.role.kind === "fixed"}
+        class:ol-airmass={isAirMass(doc, s)}
         class:ol-multi={selection.length > 1 && selection.includes(s.id)}
         fill-rule="evenodd"
         {d}
@@ -757,8 +759,8 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       {@const c = worldToScreen(view, [s.x, s.y])}
       <div
         class="sensor"
-        class:sensor--flux={s.kind === "heatFlux"}
-        class:sensor--area={s.kind === "areaMean"}
+        class:sensor--flux={s.kind === "heatFlux" || s.kind === "volumeFlow"}
+        class:sensor--area={s.kind === "areaMean" || s.kind === "markerMean" || s.kind === "hygrometer"}
         class:sensor--flip={c[0] > hostW - 140}
         class:is-selected={s.id === selectedSensor}
         style:left="{c[0]}px"

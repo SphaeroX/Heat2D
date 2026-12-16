@@ -38,7 +38,7 @@ export interface ResultBody extends ResultStats {
   cells: number;
 }
 
-export type SensorUnit = "K" | "W/m" | "m/s";
+export type SensorUnit = "K" | "W/m" | "m/s" | "m²/s" | "1" | "kg/kg";
 
 /** Sensor im Ergebnis: Endwert, Mittel/Min/Max über den Lauf (zeitgewichtet) und heruntergetastete Zeitreihe. */
 export interface ResultSensor {
@@ -292,7 +292,15 @@ function list<T>(v: unknown, path: string, f: (x: unknown, p: string) => T): T[]
 }
 
 const LEVELS: readonly ResultLevel[] = ["ok", "warn", "error", "none"];
-const SENSOR_KINDS: readonly SensorKind[] = ["thermometer", "heatFlux", "areaMean", "anemometer"];
+const SENSOR_KINDS: readonly SensorKind[] = [
+  "thermometer",
+  "heatFlux",
+  "areaMean",
+  "anemometer",
+  "volumeFlow",
+  "markerMean",
+  "hygrometer",
+];
 
 /**
  * Prüft Lauf-Einstellungen (strikt, Pfad im Fehler) und liefert eine Kopie.
@@ -361,7 +369,7 @@ export function decodeCaseResult(v: unknown, path = "result"): CaseResult {
     str(x.id, `${p}.id`);
     str(x.name, `${p}.name`);
     oneOf(x.kind, `${p}.kind`, SENSOR_KINDS);
-    oneOf(x.unit, `${p}.unit`, ["K", "W/m", "m/s"] as const);
+    oneOf(x.unit, `${p}.unit`, ["K", "W/m", "m/s", "m²/s", "1", "kg/kg"] as const);
     for (const k of ["value", "mean", "min", "max"]) numOrNull(x[k], `${p}.${k}`);
     const se = obj(x.series, `${p}.series`, ["t", "v"]);
     const t = list(se.t, `${p}.series.t`, num);

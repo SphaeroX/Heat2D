@@ -64,7 +64,14 @@ function downsample(
   return { t: idx.map((i) => t[i] as number), v: idx.map((i) => fin(v[i] as number)) };
 }
 
-const UNIT = { temperature: "K", power: "W/m", velocity: "m/s" } as const;
+const UNIT = {
+  temperature: "K",
+  power: "W/m",
+  velocity: "m/s",
+  volumeFlow: "m²/s",
+  fraction: "1",
+  moisture: "kg/kg",
+} as const;
 
 function bodyStats(doc: SceneDocument, T: Float64Array, nx: number, ny: number): ResultBody[] {
   const dx = doc.domain.width / nx;
@@ -154,7 +161,7 @@ export async function collectCaseResult(o: CollectInput): Promise<CaseResult> {
       id: s.id,
       name: s.name,
       kind: s.kind,
-      unit: UNIT[sensorQuantity(s.kind)],
+      unit: UNIT[sensorQuantity(s)],
       value,
       mean: st ? st.mean : value,
       min: st ? st.min : value,

@@ -81,4 +81,14 @@ export const SOURCES: Readonly<Record<string, SourceRef>> = {
   botella: { short: "Botella & Peyret 1998", doc: "docs/research/Task_13-stroemung-projektion.md" },
   dfg: { short: "Schäfer & Turek 1996 (DFG 2D-2)", doc: "docs/research/Task_13-stroemung-projektion.md" },
   hottel: { short: "Hottel (Crossed-String-Regel)", doc: "docs/research/Task_16-flaechenstrahlung.md" },
+  hartel: {
+    short: "Härtel, Meiburg & Necker 2000 (Lock-Exchange, Gr = 1,25·10⁶)",
+    doc: "docs/research/Task_59-luftaustausch-feuchte.md",
+  },
 };
+
+/**
+ * Lock-Exchange (Schwerestrom), 2D-DNS Härtel, Meiburg & Necker (2000), J. Fluid Mech. 418: Frontgeschwindigkeit
+ * Fr = u_f/√(g′h) mit h = halbe Kanalhöhe, Gr = 1,25·10⁶, Haftwände, Sc = 1 (Task_59, Aufarbeitung 7.6).
+ */
+export const HARTEL_FR = 0.574;

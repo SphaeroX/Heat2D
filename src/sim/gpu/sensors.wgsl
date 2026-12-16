@@ -10,6 +10,9 @@ const KIND_THERMO: u32 = 0u;
 const KIND_FLUX: u32 = 1u;
 const KIND_AREA: u32 = 2u;
 const KIND_ANEMO: u32 = 3u;
+const KIND_VFLOW: u32 = 4u;
+/// Hygrometer (Task_61): hier das Temperaturmittel wie KIND_AREA, die Feuchte im Pass sensor-marker.wgsl
+const KIND_HYGRO: u32 = 6u;
 /// Anemometer: Richtung wird um diesen Wert verschoben im Gewicht abgelegt (Gewicht bleibt > 0)
 const DIR_SHIFT: f32 = 4.0;
 
@@ -138,7 +141,19 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid:
         part = part + vec2f(qx_at(fx, fy) * s.p1.x + qy_at(fx, fy) * s.p1.y, 1.0);
       }
     }
-  } else if (s.kind == KIND_AREA) {
+  } else if (s.kind == KIND_VFLOW) {
+    // Volumenstrom (Task_59): (Σ u·n, Σ max(u·n, 0)) über die Stützstellen, mal ds unten
+    let m = s.samples;
+    for (var q = lid; q < m; q = q + WG) {
+      let t = (f32(q) + 0.5) / f32(m);
+      let fx = s.p0.x + t * (s.p0.z - s.p0.x);
+      let fy = s.p0.y + t * (s.p0.w - s.p0.y);
+      if (prm.flow != 0u && fx >= 0.0 && fx <= nxf && fy >= 0.0 && fy <= nyf) {
+        let un = dot(velocity_at(fx, fy), s.p1.xy);
+        part = part + vec2f(un, max(un, 0.0));
+      }
+    }
+  } else if (s.kind == KIND_AREA || s.kind == KIND_HYGRO) {
     let x0 = max(0.0, s.p0.x);
     let y0 = max(0.0, s.p0.y);
     let x1 = min(nxf, s.p0.z);
@@ -172,6 +187,8 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) lid:
     let r = acc[0];
     if (s.kind == KIND_FLUX) {
       outv[k] = vec2f(r.x * s.p1.z, r.y);
+    } else if (s.kind == KIND_VFLOW) {
+      outv[k] = r * s.p1.z;
     } else if (s.kind == KIND_ANEMO) {
       outv[k] = r;
     } else if (r.y > 0.0) {

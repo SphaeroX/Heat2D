@@ -229,3 +229,31 @@ export function minCellsAcrossBodies(doc: SceneDocument): number | null {
   }
   return Number.isFinite(min) ? min / h : null;
 }
+
+/** Wasserbilanz (Task_61), je Meter Tiefe */
+export interface WaterSummary {
+  /** gespeicherte Dampfmasse zu Beginn bzw. jetzt, kg/m */
+  mass0: number;
+  mass: number;
+  /** Austausch über offene Ränder seit Beginn (positiv = Zufluss), kg/m; ohne Quellen = mass − mass0 */
+  exchanged: number;
+  /** mittlerer Austausch, kg/(m·s); NaN ohne verstrichene Zeit */
+  rate: number;
+}
+
+/**
+ * Dampfmasse aus der Menge Σ ε_eff·V·q (m²·kg/kg je Meter Tiefe) mit der Bezugsdichte ρ₀ (Boussinesq: kalte
+ * Außenluft ist real dichter). Das Schema hat keine Quellen und rechnet in Flussform: die Änderung ist genau der
+ * Austausch über offene Ränder.
+ */
+export function summarizeWater(o: {
+  rho: number;
+  stored0: number;
+  stored: number;
+  time: number;
+}): WaterSummary {
+  const mass0 = o.rho * o.stored0;
+  const mass = o.rho * o.stored;
+  const exchanged = mass - mass0;
+  return { mass0, mass, exchanged, rate: o.time > 0 ? exchanged / o.time : Number.NaN };
+}

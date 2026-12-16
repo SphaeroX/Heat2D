@@ -3,6 +3,7 @@
 // thermische Rolle) und Tab Szene (Feldgröße, Auflösung, Schritte je Bild). Jede Änderung ist ein
 // Kommando (onCommand); Scrubben/Slider zeigen Zwischenstände (onPreview) ohne Historie.
 import { materialEmissivity, materialSolar } from "../../core/materials/library";
+import { flowingFluid, isAirMass, restingFluidShapes } from "../../core/scene/air-mass";
 import type { Command } from "../../core/scene/commands";
 import { dissolveContainer, expandScene, fillLevel } from "../../core/scene/container";
 import { shapeArea } from "../../core/scene/geometry";
@@ -27,6 +28,7 @@ import {
   type Thermostat,
 } from "../../core/scene/types";
 import { toUnit } from "../../core/units/units";
+import { dewPoint, mixingRatio, P_STD, relativeHumidity, specificHumidity } from "../../sim/humidity";
 import type { DisplayUnits } from "../display-units";
 import { labelAnnotation } from "../editor/annotations";
 import { ambientChanges, BOUNDARY_TYPES, type BoundaryType, boundaryWithType } from "../editor/boundary";
@@ -69,6 +71,7 @@ import ParticlePanel from "./ParticlePanel.svelte";
 import Select from "./Select.svelte";
 import ShadePanel from "./ShadePanel.svelte";
 import SourceProfile from "./SourceProfile.svelte";
+import Switch from "./Switch.svelte";
 import UnitInput from "./UnitInput.svelte";
 
 let {
@@ -158,8 +161,12 @@ const SENSOR_KIND: Record<Sensor["kind"], { icon: IconName; key: MessageKey; hin
   heatFlux: { icon: "flux", key: "sensor.heatFlux", hint: "inspector.normalHint" },
   areaMean: { icon: "area", key: "sensor.areaMean", hint: "inspector.areaHint" },
   anemometer: { icon: "anemo", key: "sensor.anemometer", hint: "inspector.anemoHint" },
+  volumeFlow: { icon: "vflow", key: "sensor.volumeFlow", hint: "inspector.vflowHint" },
+  markerMean: { icon: "marker", key: "sensor.markerMean", hint: "inspector.markerHint" },
+  hygrometer: { icon: "hygro", key: "sensor.hygrometer", hint: "inspector.hygroHint" },
 };
-function sensorChange(changes: Record<string, number | string>, preview = false) {
+const HYGRO_MEASURES = ["relative", "mixingRatio", "dewPoint"] as const;
+function sensorChange(changes: Record<string, number | string | null>, preview = false) {
   if (!selectedSensor) return;
   const cmd: Command = { type: "updateSensor", id: selectedSensor.id, changes };
   preview ? onPreview(cmd) : onCommand(cmd);
@@ -216,6 +223,47 @@ const fluidKeys = $derived(
 );
 const sceneFluidKey = $derived(fluidKeys[0]);
 const flowFluidOptions = $derived(fluidKeys.map((k) => ({ value: k, label: doc.materials[k]?.name ?? k })));
+// Luftfeuchte (Task_61): Umgebung (Außenluft, Einströmzustand) und je Luftmasse, gespeichert als rel. Feuchte
+const DEFAULT_AMBIENT_HUMIDITY = 0.5;
+function setHumidity(on: boolean) {
+  if (!doc.flow) return;
+  const { humidity: _old, ...rest } = doc.flow;
+  onCommand({
+    type: "updateScene",
+    changes: { flow: on ? { ...rest, humidity: { ambient: DEFAULT_AMBIENT_HUMIDITY } } : rest },
+  });
+}
+function setAmbientHumidity(phi: number) {
+  if (!doc.flow?.humidity) return;
+  onCommand({
+    type: "updateScene",
+    changes: {
+      flow: { ...doc.flow, humidity: { ...doc.flow.humidity, ambient: Math.min(1, Math.max(0, phi)) } },
+    },
+  });
+}
+/** Wasserbeladung (g/kg) und Taupunkt (K) zu rel. Feuchte φ bei T */
+function humidityState(T: number, phi: number): string {
+  const p = doc.flow?.humidity?.pressure ?? P_STD;
+  const q = specificHumidity(T, phi, p);
+  return t("inspector.humidityState", {
+    x: formatQuantity(mixingRatio(q) * 1000, "g/kg", locale, 2),
+    td: formatTemp(dewPoint(q, p)),
+  });
+}
+/** rel. Feuchte einer Luftmasse: eigene Angabe, sonst die Umgebungsfeuchte (gleiches q) bei ihrer Temperatur */
+function airHumidity(s: Shape): number {
+  const h = doc.flow?.humidity;
+  if (!h) return 0;
+  if (s.initialHumidity !== undefined) return s.initialHumidity;
+  const p = h.pressure ?? P_STD;
+  return relativeHumidity(
+    s.initialTemperature ?? doc.initialTemperature,
+    specificHumidity(doc.initialTemperature, h.ambient, p),
+    p,
+  );
+}
+
 function setFlowFluid(key: string) {
   if (!doc.flow) return;
   const { fluid: _old, ...rest } = doc.flow;
@@ -669,6 +717,14 @@ function domain(axis: "width" | "height", v: number) {
               </div>
             {/if}
             <p class="help">{t("gravity.hint")}</p>
+            <Switch checked={!!doc.flow.humidity} title={t("inspector.humidityHint")} testid="humidity-on" onchange={setHumidity}>{t("inspector.humidity")}</Switch>
+            {#if doc.flow.humidity}
+              {@const hu = doc.flow.humidity}
+              <div class="field-row"><span class="label">{t("inspector.ambientHumidity")}</span>
+                <UnitInput value={hu.ambient} kind="fraction" unit="%" {locale} digits={1} min={0} label={t("inspector.ambientHumidity")} testid="humidity-ambient" onCommit={setAmbientHumidity} />
+              </div>
+              <p class="help" data-testid="humidity-ambient-state">{humidityState(doc.initialTemperature, hu.ambient)}</p>
+            {/if}
             {#each SIDE_ORDER as side (side)}
               {@const b = fb[side]}
               {@const sideName = t(SIDE_KEY[side])}
@@ -882,7 +938,7 @@ function domain(axis: "width" | "height", v: number) {
               <UnitInput value={ss.y} kind="length" {locale} prefix="Y" label="Y" testid="sensor-y" onCommit={(v) => sensorChange({ y: v })} onScrub={(v) => sensorChange({ y: v }, true)} />
             </div>
           </div>
-          {#if ss.kind === "heatFlux"}
+          {#if ss.kind === "heatFlux" || ss.kind === "volumeFlow"}
             <div class="field-row">
               <span class="label">{t("inspector.length")}</span>
               <UnitInput value={ss.length} kind="length" {locale} label={t("inspector.length")} min={1e-6} testid="sensor-length" onCommit={(v) => sensorChange({ length: v })} onScrub={(v) => sensorChange({ length: v }, true)} />
@@ -891,7 +947,19 @@ function domain(axis: "width" | "height", v: number) {
               <span class="label">{t("inspector.normal")}</span>
               <UnitInput value={ss.angle} kind="angle" {locale} label={t("inspector.normal")} testid="sensor-angle" onCommit={(v) => sensorChange({ angle: Math.atan2(Math.sin(v), Math.cos(v)) })} />
             </div>
-          {:else if ss.kind === "areaMean"}
+          {:else if ss.kind === "areaMean" || ss.kind === "markerMean" || ss.kind === "hygrometer"}
+            {#if ss.kind === "hygrometer"}
+              <div class="field-row">
+                <span class="label">{t("inspector.hygroMeasure")}</span>
+                <Select
+                  value={ss.measure ?? "relative"}
+                  options={HYGRO_MEASURES.map((m) => ({ value: m, label: t(`hygro.${m}`) }))}
+                  label={t("inspector.hygroMeasure")}
+                  testid="sensor-measure"
+                  onchange={(m) => sensorChange({ measure: m === "relative" ? null : m })}
+                />
+              </div>
+            {/if}
             <div class="field-row">
               <span class="label">{t("inspector.size")}</span>
               <div class="ed-pair">
@@ -985,6 +1053,25 @@ function domain(axis: "width" | "height", v: number) {
             testid="material"
             onchange={(m) => selected && onCommand({ type: "updateShape", id: selected.id, changes: { material: m } })}
           />
+          {#if restingFluidShapes(doc).includes(selected.id)}
+            {@const flowing = flowingFluid(doc)}
+            <p class="help" data-testid="resting-fluid">{t("inspector.restingFluid")}</p>
+            {#if flowing}
+              <button class="btn btn--ghost btn--sm" type="button" data-testid="make-flowing" onclick={() => selected && onCommand({ type: "updateShape", id: selected.id, changes: { material: flowing } })}>
+                {t("inspector.makeFlowing", { name: doc.materials[flowing]?.name ?? flowing })}
+              </button>
+            {/if}
+          {/if}
+          {#if doc.flow && isAirMass(doc, selected)}
+            <Switch checked={selected.marked === true} title={t("inspector.markAirHint")} testid="mark-air" onchange={(v) => selected && onCommand({ type: "updateShape", id: selected.id, changes: { marked: v } })}>{t("inspector.markAir")}</Switch>
+            {#if doc.flow.humidity}
+              {@const phi = airHumidity(selected)}
+              <div class="field-row"><span class="label">{t("inspector.airHumidity")}</span>
+                <UnitInput value={phi} kind="fraction" unit="%" {locale} digits={1} min={0} label={t("inspector.airHumidity")} testid="air-humidity" onCommit={(v) => selected && onCommand({ type: "updateShape", id: selected.id, changes: { initialHumidity: Math.min(1, Math.max(0, v)) } })} />
+              </div>
+              <p class="help" data-testid="air-humidity-state">{humidityState(selected.initialTemperature ?? doc.initialTemperature, phi)}</p>
+            {/if}
+          {/if}
           {#if material}
             <MaterialAppearance
               {t}

@@ -86,8 +86,8 @@ export function transformAllCommand(doc: SceneDocument, o: TransformAllOptions):
 
   for (const se of doc.sensors ?? []) {
     const c: Record<string, number> = { x: X(se.x), y: Y(se.y) };
-    if (se.kind === "heatFlux") c.length = L(se.length);
-    if (se.kind === "areaMean") {
+    if (se.kind === "heatFlux" || se.kind === "volumeFlow") c.length = L(se.length);
+    if (se.kind === "areaMean" || se.kind === "markerMean" || se.kind === "hygrometer") {
       c.width = L(se.width);
       c.height = L(se.height);
     }

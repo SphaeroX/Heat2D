@@ -172,6 +172,17 @@ export interface FlowSettings {
    * erste Fluid der Formliste. Andere Fluide ruhen (nur Leitung).
    */
   fluid?: string;
+  /**
+   * Markierung (Task_60, optional): passiver Skalar, der die markierten Formen (`Shape.marked`) mit dem Fluid
+   * verfolgt; Diffusivität in m²/s (Standard 2·10⁻⁵, Selbstdiffusion von Luft).
+   */
+  tracer?: { diffusivity?: number };
+  /**
+   * Luftfeuchte (Task_61, optional; schaltet den Feuchtetransport ein): relative Feuchte der Umgebung 0…1 bei
+   * `initialTemperature` (Außenluft, Einströmzustand), Gesamtdruck in Pa (Standard 101 325), Diffusivität des
+   * Wasserdampfs in m²/s (Standard 2,4·10⁻⁵), Feuchteanteil im Auftrieb (Standard an)
+   */
+  humidity?: { ambient: number; pressure?: number; diffusivity?: number; buoyancy?: boolean };
 }
 
 /** Geometrie in lokalen Koordinaten (Ursprung = Position der Form, vor der Drehung), m. */
@@ -234,6 +245,13 @@ export interface Shape {
   role: Role;
   /** Anfangstemperatur der Form, K; fehlt sie, gilt die der Szene */
   initialTemperature?: number;
+  /** markiert (Task_60, optional): das Fluid der Form startet mit Markierung 1 (Luftaustausch verfolgen) */
+  marked?: boolean;
+  /**
+   * relative Feuchte 0…1 bei der Anfangstemperatur der Form (Task_61, optional, nur mit `flow.humidity`); fehlt sie,
+   * gilt die spezifische Feuchte der Umgebung
+   */
+  initialHumidity?: number;
   /** Sperre (optional, seit Task_27): gesperrte Eigenschaften ändern Editor und API nicht versehentlich */
   locked?: ShapeLock;
   /**
@@ -304,7 +322,17 @@ export type BoundarySpec =
   | { type: "robin"; h: number; Tinf: number };
 
 /** Sensortypen (Task_09); Anemometer folgt mit der Strömung (Task_15). */
-export type SensorKind = "thermometer" | "heatFlux" | "areaMean" | "anemometer";
+export type SensorKind =
+  | "thermometer"
+  | "heatFlux"
+  | "areaMean"
+  | "anemometer"
+  | "volumeFlow"
+  | "markerMean"
+  | "hygrometer";
+
+/** Messgröße des Hygrometers (Task_61): relative Feuchte (Standard), Wasserbeladung oder Taupunkt */
+export type HygrometerMeasure = "relative" | "mixingRatio" | "dewPoint";
 
 /**
  * Messfühler in der Szene. Sensoren beeinflussen die Rechnung nicht. Lage in m (Gebietskoordinaten).
@@ -320,7 +348,31 @@ export type Sensor =
   | { id: string; name: string; kind: "heatFlux"; x: number; y: number; length: number; angle: number }
   | { id: string; name: string; kind: "areaMean"; x: number; y: number; width: number; height: number }
   /** Anemometer (Task_15): Geschwindigkeitsbetrag (m/s) und Richtung am Punkt (x, y), bilinear aus dem MAC-Feld */
-  | { id: string; name: string; kind: "anemometer"; x: number; y: number; particle?: string };
+  | { id: string; name: string; kind: "anemometer"; x: number; y: number; particle?: string }
+  /**
+   * Volumenstrom (Task_59): Q = ∫ u·n ds durch die Linie (Lage wie Wärmestrom) in m²/s je Meter Tiefe, positiv in
+   * Richtung der Normalen; Zusatzwert Q⁺ = ∫ max(u·n, 0) ds (Austauschstrom an einer Öffnung)
+   */
+  | { id: string; name: string; kind: "volumeFlow"; x: number; y: number; length: number; angle: number }
+  /**
+   * Markierungs-Mittel (Task_60): flächengewichteter Mittelwert des Markierungsanteils c ∈ [0, 1] über das
+   * Rechteck (Lage wie Bereichsmittel), nur über Zellen mit Fluid; ohne markierte Luftmasse kein Wert
+   */
+  | { id: string; name: string; kind: "markerMean"; x: number; y: number; width: number; height: number }
+  /**
+   * Hygrometer (Task_61): über das Rechteck gemittelte Temperatur (alle Zellen) und Feuchte (nur Zellen mit Fluid),
+   * daraus rel. Feuchte (0…1), Wasserbeladung (kg/kg trockene Luft) oder Taupunkt (K); ohne Feuchte kein Wert
+   */
+  | {
+      id: string;
+      name: string;
+      kind: "hygrometer";
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      measure?: HygrometerMeasure;
+    };
 
 /** Vorgegebene Bewegung eines Partikels (Task_38): gleichförmig oder Kreis um (cx, cy) mit ω (rad/s). */
 export type ParticleMotion =

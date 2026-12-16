@@ -25,6 +25,7 @@ import { revertShapes } from "../core/project/revert";
 import { parseProjectOrScene, serializeProject } from "../core/project/serialize";
 import type { ProjectSession } from "../core/project/session";
 import type { Project } from "../core/project/types";
+import { addAirMass, airMassFluid } from "../core/scene/air-mass";
 import { nextAnnotationId, sceneAnnotations, validImageSource } from "../core/scene/annotations";
 import { BooleanError, type BooleanOp, booleanShapes, knifeShapes, splitShape } from "../core/scene/boolean";
 import {
@@ -178,6 +179,11 @@ const SIDES = ["west", "east", "south", "north"] as const;
 const SPEEDS = ["1", "10", "100", "1000", "max"] as const;
 
 const reject = (message: string) => new ApiError("rejected", message);
+/** relative Feuchte 0…1 (Task_61), sonst abgelehnt */
+function humidity01(v: number): number {
+  if (!(v >= 0 && v <= 1)) throw reject(`relative Feuchte muss zwischen 0 und 1 (0…100 %) liegen (ist ${v})`);
+  return v;
+}
 
 /** Standardmaterial einer neuen Form wie im Editor ohne Auswahl: das der zuletzt gezeichneten Form. */
 function defaultShapeMaterial(d: SceneDocument): string {
@@ -234,13 +240,22 @@ function readings(host: ApiHost) {
   const r = host.stats()?.sensors;
   return sceneSensors(d).map((s) => {
     const k = r ? r.ids.indexOf(s.id) : -1;
-    const q = sensorQuantity(s.kind);
+    const q = sensorQuantity(s);
     return {
       id: s.id,
       name: s.name,
       kind: s.kind,
       value: r && k >= 0 ? (r.values[k] as number) : null,
-      unit: q === "temperature" ? "K" : q === "power" ? "W/m" : "m/s",
+      unit:
+        q === "temperature"
+          ? "K"
+          : q === "power"
+            ? "W/m"
+            : q === "volumeFlow"
+              ? "m²/s"
+              : q === "fraction"
+                ? "1"
+                : "m/s",
       time: r?.time ?? null,
       ...(s.kind === "heatFlux" ? { parts: fluxParts(r?.parts, k) } : {}),
     };
@@ -1364,7 +1379,7 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "scene",
     edit: true,
     summary:
-      "Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow, radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.",
+      "Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow (mit flow.tracer.diffusivity für die Markierung und flow.humidity {ambient 0…1, pressure Pa, diffusivity m²/s, buoyancy} für die Luftfeuchte), radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.",
     params: { changes: { type: "json", description: "Änderungen (Felder wie im Szenenformat)" } },
     returns: "true",
     example: { changes: { grid: { nx: 128, ny: 64 } } },
@@ -1615,6 +1630,83 @@ export const COMMANDS: readonly CommandDef[] = [
     },
   },
   {
+    name: "shape.addAirMass",
+    group: "shape",
+    edit: true,
+    summary:
+      "Fügt eine Luftmasse hinzu (Task_59): Form aus dem strömenden Fluid der Szene mit eigener Anfangstemperatur, ganz unten in der Zeichenreihenfolge (Körper bleiben darüber). Sie strömt mit; ohne Fluid in der Szene abgelehnt. Geometrie wie shape.add.",
+    params: {
+      kind: { type: "string", enum: ["rect", "ellipse", "polygon", "path"], description: "Formtyp" },
+      x: L("Mittelpunkt x (Rechteck, Ellipse; Standard Gebietsmitte)", true),
+      y: L("Mittelpunkt y", true),
+      width: L("Breite (Rechteck, Ellipse)", true),
+      height: L("Höhe (Rechteck, Ellipse)", true),
+      points: {
+        type: "array",
+        optional: true,
+        items: { type: "array", items: L("Koordinate"), description: "Punkt [x, y]" },
+        description: "Eckpunkte des Polygons in Weltkoordinaten",
+      },
+      contours: {
+        type: "array",
+        optional: true,
+        items: {
+          type: "array",
+          items: {
+            type: "array",
+            items: L("Koordinate"),
+            description: "Knoten [x, y] oder [x, y, ix, iy, ox, oy]",
+          },
+          description: "Kontur (geschlossen)",
+        },
+        description: "Pfadform wie bei shape.add",
+      },
+      rotation: {
+        type: "number",
+        quantity: "angle",
+        optional: true,
+        description: "Drehung gegen den Uhrzeigersinn",
+      },
+      temperature: {
+        type: "number",
+        quantity: "temperature",
+        description: "Anfangstemperatur der Luftmasse",
+      },
+      humidity: {
+        type: "number",
+        quantity: "fraction",
+        optional: true,
+        description:
+          "relative Anfangsfeuchte bei der Anfangstemperatur (Task_61, 0…1 bzw. %; wirkt mit flow.humidity, Standard: spezifische Feuchte der Umgebung)",
+      },
+      marked: {
+        type: "boolean",
+        optional: true,
+        description: "Luftmasse markieren (Task_60; Feld „Markierung“, Sensor markerMean)",
+      },
+      name: { type: "string", optional: true, description: "Anzeigename (Standard: die ID)" },
+      id: { type: "string", optional: true, description: "eigene ID (Standard: L-N)" },
+    },
+    returns: "{ id }",
+    example: { kind: "rect", x: "50 mm", y: "25 mm", width: "40 mm", height: "20 mm", temperature: "21 °C" },
+    run: (ctx, p) => {
+      const d = ctx.host.doc();
+      if (airMassFluid(d) === undefined) throw reject("Die Szene hat kein Fluid (Hintergrund oder Strömung)");
+      const g = geometryOf(p, d);
+      const cmd = addAirMass(d, {
+        ...(p.id !== undefined ? { id: p.id as string } : {}),
+        ...(p.name !== undefined ? { name: p.name as string } : {}),
+        geometry: g.geometry,
+        transform: { x: g.x, y: g.y, rotation: (p.rotation as number | undefined) ?? 0 },
+        temperature: p.temperature as number,
+        ...(p.humidity !== undefined ? { humidity: humidity01(p.humidity as number) } : {}),
+        ...(p.marked === true ? { marked: true } : {}),
+      });
+      execChecked(ctx, cmd);
+      return { id: cmd.type === "addShape" ? cmd.shape.id : "" };
+    },
+  },
+  {
     name: "shape.importSvg",
     group: "shape",
     edit: true,
@@ -1718,6 +1810,24 @@ export const COMMANDS: readonly CommandDef[] = [
         optional: true,
         description: "true: eigene Anfangstemperatur entfernen (es gilt die der Szene)",
       },
+      marked: {
+        type: "boolean",
+        optional: true,
+        description:
+          "Luftmasse markieren (Anteil 1, Feld „Markierung“ und Sensor markerMean); false hebt die Markierung auf",
+      },
+      initialHumidity: {
+        type: "number",
+        quantity: "fraction",
+        optional: true,
+        description:
+          "relative Anfangsfeuchte einer Luftmasse (Task_61, 0…1 bzw. %, bei ihrer Anfangstemperatur)",
+      },
+      clearInitialHumidity: {
+        type: "boolean",
+        optional: true,
+        description: "true: eigene Anfangsfeuchte entfernen (es gilt die spezifische Feuchte der Umgebung)",
+      },
     },
     returns: "true",
     example: { id: "rect-1", role: { kind: "heater", power: 50 } },
@@ -1728,6 +1838,9 @@ export const COMMANDS: readonly CommandDef[] = [
       if (p.role !== undefined) changes.role = p.role as Role;
       if (p.initialTemperature !== undefined) changes.initialTemperature = p.initialTemperature as number;
       if (p.clearInitialTemperature) changes.initialTemperature = null;
+      if (p.marked !== undefined) changes.marked = p.marked as boolean;
+      if (p.initialHumidity !== undefined) changes.initialHumidity = humidity01(p.initialHumidity as number);
+      if (p.clearInitialHumidity) changes.initialHumidity = null;
       exec(ctx, { type: "updateShape", id: p.id as string, changes });
       return true;
     },
@@ -2343,26 +2456,32 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "sensor",
     edit: true,
     summary:
-      "Setzt einen Sensor: thermometer (Punkt), heatFlux (Linie der Länge length, Normale unter angle), areaMean (Rechteck width × height) oder anemometer (Punkt).",
+      "Setzt einen Sensor: thermometer (Punkt), heatFlux (Linie der Länge length, Normale unter angle), areaMean (Rechteck width × height), anemometer (Punkt), volumeFlow (Linie wie heatFlux; Volumenstrom in m²/s je Meter Tiefe, Zusatzwert Q⁺), markerMean (Rechteck wie areaMean; Anteil markierter Luft 0…1) oder hygrometer (Rechteck wie areaMean; Luftfeuchte als measure = relative 0…1, mixingRatio kg/kg oder dewPoint K; nur mit flow.humidity).",
     params: {
       kind: {
         type: "string",
-        enum: ["thermometer", "heatFlux", "areaMean", "anemometer"],
+        enum: ["thermometer", "heatFlux", "areaMean", "anemometer", "volumeFlow", "markerMean", "hygrometer"],
         description: "Typ",
+      },
+      measure: {
+        type: "string",
+        enum: ["relative", "mixingRatio", "dewPoint"],
+        optional: true,
+        description: "Messgröße des Hygrometers (Standard relative)",
       },
       x: L("Mittelpunkt x"),
       y: L("Mittelpunkt y"),
-      length: L("Länge der Linie (heatFlux; Standard ⅕ der kürzeren Gebietsseite)", true),
+      length: L("Länge der Linie (heatFlux, volumeFlow; Standard ⅕ der kürzeren Gebietsseite)", true),
       angle: {
         type: "number",
         quantity: "angle",
         optional: true,
-        description: "Richtung der Normalen (heatFlux; 0 = Fluss nach +x)",
+        description: "Richtung der Normalen (heatFlux, volumeFlow; 0 = Fluss nach +x)",
       },
-      width: L("Breite (areaMean)", true),
-      height: L("Höhe (areaMean)", true),
+      width: L("Breite (areaMean, markerMean, hygrometer)", true),
+      height: L("Höhe (areaMean, markerMean, hygrometer)", true),
       name: { type: "string", optional: true, description: "Anzeigename (Standard: die ID)" },
-      id: { type: "string", optional: true, description: "eigene ID (Standard: T1, Q1, A1, U1 …)" },
+      id: { type: "string", optional: true, description: "eigene ID (Standard: T1, Q1, A1, U1, F1 …)" },
     },
     returns: "{ id }",
     example: { kind: "thermometer", x: "150 mm", y: "50 mm", name: "Rechts" },
@@ -2375,9 +2494,9 @@ export const COMMANDS: readonly CommandDef[] = [
       const x = p.x as number;
       const y = p.y as number;
       const sensor: Sensor =
-        kind === "heatFlux"
+        kind === "heatFlux" || kind === "volumeFlow"
           ? { id, name, kind, x, y, length: (p.length as number) ?? size, angle: (p.angle as number) ?? 0 }
-          : kind === "areaMean"
+          : kind === "areaMean" || kind === "markerMean" || kind === "hygrometer"
             ? {
                 id,
                 name,
@@ -2386,8 +2505,11 @@ export const COMMANDS: readonly CommandDef[] = [
                 y,
                 width: (p.width as number) ?? size,
                 height: (p.height as number) ?? size,
+                ...(kind === "hygrometer" && p.measure !== undefined && p.measure !== "relative"
+                  ? { measure: p.measure as "mixingRatio" | "dewPoint" }
+                  : {}),
               }
-            : { id, name, kind, x, y };
+            : { id, name, kind: kind as "thermometer" | "anemometer", x, y };
       exec(ctx, { type: "addSensor", sensor });
       return { id };
     },
@@ -2404,8 +2526,14 @@ export const COMMANDS: readonly CommandDef[] = [
       y: L("Mittelpunkt y", true),
       length: L("Länge (heatFlux)", true),
       angle: { type: "number", quantity: "angle", optional: true, description: "Normale (heatFlux)" },
-      width: L("Breite (areaMean)", true),
-      height: L("Höhe (areaMean)", true),
+      width: L("Breite (areaMean, markerMean, hygrometer)", true),
+      height: L("Höhe (areaMean, markerMean, hygrometer)", true),
+      measure: {
+        type: "string",
+        enum: ["relative", "mixingRatio", "dewPoint"],
+        optional: true,
+        description: "Messgröße des Hygrometers",
+      },
     },
     returns: "true",
     example: { id: "T1", x: "80 mm" },
@@ -2414,6 +2542,8 @@ export const COMMANDS: readonly CommandDef[] = [
       for (const k of ["name", "x", "y", "length", "angle", "width", "height"] as const) {
         if (p[k] !== undefined) (changes as Record<string, unknown>)[k] = p[k];
       }
+      if (p.measure !== undefined)
+        changes.measure = p.measure === "relative" ? null : (p.measure as "mixingRatio" | "dewPoint");
       exec(ctx, { type: "updateSensor", id: p.id as string, changes });
       return true;
     },

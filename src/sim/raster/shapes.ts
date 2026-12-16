@@ -1,6 +1,7 @@
 // Aufbereitung des Dokuments für die Rasterung: flache Formdatensätze in Gebietskoordinaten mit
 // aufgelösten Stoffwerten (gleiches Layout für CPU und GPU). Kein DOM.
 
+import { flowingFluid } from "../../core/scene/air-mass";
 import { expandScene } from "../../core/scene/container";
 import { shapeBounds } from "../../core/scene/geometry";
 import { flattenPath } from "../../core/scene/path";
@@ -59,16 +60,7 @@ export interface RasterScene {
   heaters: RasterHeater[];
 }
 
-/**
- * Strömendes Fluid (Task_31): `flow.fluid`, sonst der Hintergrund, falls Fluid, sonst das erste Fluid der
- * (zerlegten) Formliste; ohne Strömung `undefined` (dann zählen alle Fluide als Fluid, wie bisher).
- */
-export function flowingFluid(doc: SceneDocument): string | undefined {
-  if (!doc.flow) return undefined;
-  if (doc.flow.fluid !== undefined) return doc.flow.fluid;
-  const keys = [doc.background.material, ...expandScene(doc).shapes.map((s) => s.material)];
-  return keys.find((k) => doc.materials[k]?.phase === "fluid");
-}
+export { flowingFluid };
 
 /** Standard-Slots der Wärmequellen: Reihenfolge in der Formliste. */
 export function defaultHeaterSlots(doc: SceneDocument): Map<string, number> {

@@ -2,7 +2,7 @@
 // Unteres Panel (docs/design.md, „Sensoren, Graph, Energiebilanz“; Task_09): Sensorliste mit Kennfarbe
 // und Wert, Live-Graph mit Zeitraum/Pause/CSV, Energiebilanz mit Genauigkeitskriterien.
 import type { Sensor } from "../../core/scene/types";
-import type { AccuracyLevel, AccuracyVerdict, BalanceSummary } from "../../sim/balance";
+import type { AccuracyLevel, AccuracyVerdict, BalanceSummary, WaterSummary } from "../../sim/balance";
 import type { RegimeKind, RegimeResult } from "../../sim/regime";
 import type { SensorLog } from "../../sim/sensors/log";
 import { formatInteger, formatNumber } from "../i18n/format";
@@ -23,6 +23,7 @@ let {
   historyCursor = null,
   units,
   balance,
+  water = null,
   verdict,
   selectedSensor = null,
   onSelectSensor = () => {},
@@ -46,6 +47,8 @@ let {
   historyCursor?: number | null;
   units: MeasureUnits;
   balance: BalanceSummary | null;
+  /** Wasserbilanz (Task_61), null ohne Luftfeuchte */
+  water?: WaterSummary | null;
   verdict: AccuracyVerdict;
   selectedSensor?: string | null;
   onSelectSensor?: (id: string) => void;
@@ -100,7 +103,7 @@ const rangeOptions = $derived(
   })),
 );
 const value = (s: Sensor) =>
-  formatSensorValue(s.kind, values.get(s.id) ?? Number.NaN, units, locale, directions?.get(s.id));
+  formatSensorValue(s, values.get(s.id) ?? Number.NaN, units, locale, directions?.get(s.id));
 /** Anteilszeile (Task_37), nur wenn Strömung oder Strahlung beitragen */
 const partsText = (s: Sensor) => {
   const p = s.kind === "heatFlux" ? parts?.get(s.id) : undefined;
@@ -279,6 +282,14 @@ const bar = $derived.by(() => {
               <span class="badge {LEVEL_CLASS[rs.level]}"><span class="dot"></span><span class="num">{t("balance.resolutionValue", { v: formatInteger(rs.value, locale) })}</span></span>
             {:else}<span class="num">{t("balance.noBodies")}</span>{/if}
           </div>
+        </div>
+      {/if}
+      {#if water}
+        {@const g = (kg: number) => `${formatNumber(kg * 1000, locale, Math.abs(kg) < 0.01 ? 3 : 1)} g/m`}
+        <div class="ed-balance" data-testid="water-balance" title={t("water.hint")}>
+          <div class="row"><span class="label">{t("water.title")}</span></div>
+          <div class="row row--sub"><span class="label">{t("water.stored")}</span><span class="num" data-testid="water-stored">{g(water.mass)}</span></div>
+          <div class="row row--sub"><span class="label">{t("water.exchanged")}</span><span class="num" data-testid="water-exchanged">{g(water.exchanged)}</span></div>
         </div>
       {/if}
       {#if thermostats.length > 0}

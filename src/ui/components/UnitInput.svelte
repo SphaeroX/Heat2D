@@ -79,6 +79,9 @@ const SCRUB_STEP: Record<QuantityKind, number> = {
   heatTransferCoefficient: 0.1,
   heatFlux: 1,
   velocity: 0.01,
+  volumeFlow: 0.001,
+  fraction: 1,
+  moisture: 0.01,
   time: 1,
 };
 

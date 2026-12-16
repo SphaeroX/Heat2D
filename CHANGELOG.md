@@ -4,6 +4,23 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.5.0] – 2026-12-16
+
+### Neu
+
+- **Luftmassen:** eigene Bereiche aus dem strömenden Fluid mit eigener Anfangstemperatur (Werkzeug „Luftmasse“, `shape.addAirMass`), z. B. warme Raumluft neben kalter Außenluft; neuer Sensor **Volumenstrom** durch eine Linie. Geprüft am Lock-Exchange-Benchmark (Frontgeschwindigkeit auf 2 %, auch in der Validierungsgalerie).
+- **Markierung (Tracer):** Eine Luftmasse kann markiert werden; die Ansicht „Markierung“ und der Sensor „Markierungsmittel“ zeigen, wie viel der ursprünglichen Luft noch da ist – das robuste Maß für den Luftaustausch.
+- **Luftfeuchte:** Umgebungsfeuchte im Szenen-Tab und eigene Anfangsfeuchte je Luftmasse; die Feuchte strömt mit, diffundiert und trägt zum Auftrieb bei (feuchte Luft ist leichter). Ansichten relative Feuchte, Wasserbeladung (g/kg) und Taupunkt, weiß markiert übersättigte Luft, magenta Tauwasser-Risiko an kalten Oberflächen. Neuer Sensor **Hygrometer** (rel. Feuchte, Wasserbeladung oder Taupunkt), **Wasserbilanz** im Messbereich, Feuchte im Bericht und in der API. Kondensation wird nicht gerechnet.
+- **Galerie-Beispiel „Stoßlüften im Winter“:** Raum 21 °C/50 %, außen 2 °C/80 %, Fenster offen – Kaltluft fällt von der Brüstung, der Anteil Außenluft steigt in 20 s auf etwa 45 %, die Mischluft bleibt unter 80 % rel. Feuchte.
+
+### Geändert
+
+- **Sensor-IDs** sind jetzt eindeutig gegen alle Objekte der Szene (auch Partikelquellen und Verschatter).
+
+### Bekannte Grenzen
+
+- Feuchte und Markierung nur mit WebGPU; einströmende Luft trägt die Umgebungswerte (Einlasswerte je Seite folgen).
+
 ## [1.4.1] – 2026-12-11
 
 ### Behoben

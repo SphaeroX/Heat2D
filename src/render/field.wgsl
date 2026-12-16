@@ -42,6 +42,17 @@ fn fs(in: VsOut) -> @location(0) vec4f {
   let row = min(u32(max(in.uv.y, 0.0) * f32(params.ny)), params.ny - 1u);
   let j = params.ny - 1u - row;
   var v = field[j * params.nx + i];
+  // Platzhalter „kein Fluid“ (Markierung, Task_60; scalar.wgsl SENT): neutrales Grau
+  if (v < -1e29) {
+    return vec4f(0.55, 0.55, 0.55, 1.0);
+  }
+  // Feuchte-Ansichten (Task_61, humidity-view.wgsl): Tauwasser-Risiko magenta, Übersättigung weiß
+  if (v > 5e29) {
+    return vec4f(0.89, 0.1, 0.55, 1.0);
+  }
+  if (v > 1e29) {
+    return vec4f(1.0, 1.0, 1.0, 1.0);
+  }
   if (params.energy == 1u) {
     v = (v - params.shift) * scale[j * params.nx + i];
   }

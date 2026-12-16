@@ -1,0 +1,251 @@
+{
+  "format": "heat2d-scene",
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "temperature": "K",
+    "power": "W/m",
+    "conductivity": "W/(m·K)",
+    "density": "kg/m³",
+    "specificHeat": "J/(kg·K)",
+    "heatTransferCoefficient": "W/(m²·K)",
+    "heatFlux": "W/m²",
+    "viscosity": "Pa·s",
+    "velocity": "m/s"
+  },
+  "scene": {
+    "name": "Stoßlüften im Winter",
+    "domain": {
+      "width": 6.4,
+      "height": 3.2
+    },
+    "grid": {
+      "nx": 384,
+      "ny": 192
+    },
+    "initialTemperature": 275.15,
+    "background": {
+      "material": "air-dry"
+    },
+    "boundary": {
+      "west": {
+        "type": "adiabatic"
+      },
+      "east": {
+        "type": "adiabatic"
+      },
+      "south": {
+        "type": "adiabatic"
+      },
+      "north": {
+        "type": "adiabatic"
+      }
+    },
+    "materials": {
+      "air-dry": {
+        "name": "Luft (trocken)",
+        "k": 0.02587,
+        "rho": 1.204,
+        "cp": 1006,
+        "phase": "fluid",
+        "mu": 1.813e-5,
+        "beta": 0.00341122
+      },
+      "concrete": {
+        "name": "Normalbeton",
+        "k": 2.15,
+        "rho": 2400,
+        "cp": 900,
+        "phase": "solid"
+      },
+      "clay-brick": {
+        "name": "Vollziegel (gebrannter Ton)",
+        "k": 0.895,
+        "rho": 1920,
+        "cp": 790,
+        "phase": "solid"
+      }
+    },
+    "shapes": [
+      {
+        "id": "raumluft",
+        "name": "Raumluft 21 °C / 50 %",
+        "geometry": {
+          "kind": "rect",
+          "width": 4.0,
+          "height": 2.5
+        },
+        "transform": {
+          "x": 4.4,
+          "y": 1.45,
+          "rotation": 0
+        },
+        "material": "air-dry",
+        "role": {
+          "kind": "none"
+        },
+        "initialTemperature": 294.15,
+        "initialHumidity": 0.5,
+        "marked": true
+      },
+      {
+        "id": "boden",
+        "name": "Boden (Beton)",
+        "geometry": {
+          "kind": "rect",
+          "width": 4.3,
+          "height": 0.2
+        },
+        "transform": {
+          "x": 4.25,
+          "y": 0.1,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "none"
+        },
+        "initialTemperature": 294.15
+      },
+      {
+        "id": "decke",
+        "name": "Decke (Beton)",
+        "geometry": {
+          "kind": "rect",
+          "width": 4.3,
+          "height": 0.5
+        },
+        "transform": {
+          "x": 4.25,
+          "y": 2.95,
+          "rotation": 0
+        },
+        "material": "concrete",
+        "role": {
+          "kind": "none"
+        },
+        "initialTemperature": 294.15
+      },
+      {
+        "id": "bruestung",
+        "name": "Brüstung (Ziegel)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.3,
+          "height": 0.9
+        },
+        "transform": {
+          "x": 2.25,
+          "y": 0.65,
+          "rotation": 0
+        },
+        "material": "clay-brick",
+        "role": {
+          "kind": "none"
+        },
+        "initialTemperature": 294.15
+      },
+      {
+        "id": "sturz",
+        "name": "Sturz (Ziegel)",
+        "geometry": {
+          "kind": "rect",
+          "width": 0.3,
+          "height": 0.4
+        },
+        "transform": {
+          "x": 2.25,
+          "y": 2.5,
+          "rotation": 0
+        },
+        "material": "clay-brick",
+        "role": {
+          "kind": "none"
+        },
+        "initialTemperature": 294.15
+      }
+    ],
+    "sensors": [
+      {
+        "id": "A1",
+        "name": "Raumluft im Raum",
+        "kind": "markerMean",
+        "x": 4.4,
+        "y": 1.45,
+        "width": 3.9,
+        "height": 2.4
+      },
+      {
+        "id": "H1",
+        "name": "Feuchte im Raum",
+        "kind": "hygrometer",
+        "x": 4.4,
+        "y": 1.45,
+        "width": 3.9,
+        "height": 2.4
+      },
+      {
+        "id": "V1",
+        "name": "Fensteröffnung",
+        "kind": "volumeFlow",
+        "x": 2.25,
+        "y": 1.7,
+        "length": 1.2,
+        "angle": 0
+      },
+      {
+        "id": "T1",
+        "name": "Raummitte",
+        "kind": "thermometer",
+        "x": 4.4,
+        "y": 1.45
+      },
+      {
+        "id": "H2",
+        "name": "Taupunkt Raummitte",
+        "kind": "hygrometer",
+        "x": 4.4,
+        "y": 1.45,
+        "width": 0.2,
+        "height": 0.2,
+        "measure": "dewPoint"
+      },
+      {
+        "id": "T2",
+        "name": "Bodennah",
+        "kind": "thermometer",
+        "x": 4.4,
+        "y": 0.3
+      },
+      {
+        "id": "H3",
+        "name": "Feuchte bodennah",
+        "kind": "hygrometer",
+        "x": 4.4,
+        "y": 0.35,
+        "width": 0.2,
+        "height": 0.2
+      }
+    ],
+    "flow": {
+      "boundary": {
+        "west": {
+          "type": "outlet"
+        },
+        "north": {
+          "type": "outlet"
+        },
+        "south": {
+          "type": "wall"
+        },
+        "east": {
+          "type": "wall"
+        }
+      },
+      "humidity": {
+        "ambient": 0.8
+      }
+    }
+  }
+}

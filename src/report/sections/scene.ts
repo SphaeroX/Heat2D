@@ -3,6 +3,7 @@ import { formatInteger, formatScientific, formatSimTime } from "../../core/forma
 import { localBox } from "../../core/scene/geometry";
 import type { BoundarySpec, FlowBoundary, Role, SceneDocument, Side } from "../../core/scene/types";
 import { minCellsAcrossBodies } from "../../sim/balance";
+import { P_STD } from "../../sim/humidity";
 import type { Block, ReportSection } from "../model";
 import { cell, mm, NBSP, num, powerCell, type SectionContext, tempCell, tempText } from "./common";
 
@@ -125,11 +126,21 @@ export function sceneSection(ctx: SectionContext): ReportSection {
   ];
   const phys = [t("scene.physConduction")];
   if (d.flow) phys.push(t("scene.physFlow"));
+  const hum = d.flow?.humidity;
+  if (hum) phys.push(t("scene.physHumidity"));
   if (d.radiation) phys.push(t("scene.physRadiation"));
   if (d.sun) phys.push(t("scene.physSun"));
   const thermostats = d.shapes.filter((s) => s.role.kind === "heater" && s.role.thermostat).length;
   if (thermostats) phys.push(t("scene.physThermostats", { n: thermostats }));
   rows.push({ key: "physics", label: t("scene.physics"), value: cell(phys.join(", ")) });
+  if (hum) {
+    const parts = [
+      t("scene.humidityAmbient", { v: formatInteger(Math.round(hum.ambient * 100), lang) }),
+      `${formatInteger(Math.round((hum.pressure ?? P_STD) / 100), lang)}${NBSP}hPa`,
+    ];
+    if (hum.buoyancy !== false) parts.push(t("scene.humidityBuoyancy"));
+    rows.push({ key: "humidity", label: t("scene.humidity"), value: cell(parts.join(", "), hum.ambient) });
+  }
   rows.push({
     key: "timeMode",
     label: t("scene.timeMode"),

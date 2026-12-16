@@ -67,6 +67,8 @@ export const de = {
   "toolbar.freehand.tooltip": "Freihand (F)",
   "toolbar.knife.tooltip":
     "Messer (K): Linie über Körper ziehen schneidet sie durch, Umschalt rastet auf 15°",
+  "toolbar.airMass.tooltip":
+    "Luftmasse (A): Bereich mit eigener Anfangstemperatur aufziehen – strömt mit dem Raumfluid",
   "toolbar.sensor.tooltip": "Sensor (S)",
   "toolbar.hand.tooltip": "Hand (H)",
   "toolbar.zoom.tooltip": "Zoom (Z)",
@@ -121,6 +123,26 @@ export const de = {
   "view.speedOverlayOff": "Isothermen und Wärmestrom gehören zur Ansicht „Temperatur“",
   "legend.vorticity": "ω",
   "view.fieldVorticity": "Wirbelstärke",
+  "view.fieldMarker": "Markierung",
+  "view.markerHint":
+    "Anteil der markierten Luft (0–100 %): wohin die markierte Luftmasse strömt und wie sie sich mit der übrigen Luft mischt",
+  "legend.marker": "Anteil",
+  "view.fieldHumidity": "Rel. Feuchte",
+  "view.fieldMixingRatio": "Wasserbeladung",
+  "view.fieldDewPoint": "Taupunkt",
+  "view.humidityHint":
+    "Feuchte der Luft aus Temperatur und transportierter Feuchte (Magnus-Formel); weiß = übersättigt, magenta = Tauwasser-Risiko an einer Oberfläche unter dem Taupunkt",
+  "legend.humidity": "φ",
+  "legend.mixingRatio": "x",
+  "legend.dewPoint": "Taupunkt",
+  "legend.supersaturated": "übersättigt",
+  "legend.condensationRisk": "Tauwasser-Risiko",
+  "legend.noCondensation": "Kondensation wird nicht gerechnet",
+  "water.title": "Wasserbilanz",
+  "water.stored": "Wasserdampf im Gebiet",
+  "water.exchanged": "Austausch über offene Ränder",
+  "water.hint":
+    "Wasserdampfmasse je Meter Tiefe mit der Bezugsdichte der Luft; ohne Feuchtequellen ist die Änderung genau der Austausch über offene Ränder (positiv = Zufluss)",
   "view.vorticityHint": "Wirbelstärke ω = ∂v/∂x − ∂u/∂y (Drehsinn: positiv gegen den Uhrzeigersinn)",
   "legend.speed": "|u|",
   "view.fieldEnergy": "Energie",
@@ -357,6 +379,7 @@ export const de = {
   "menu.more": "Mehr",
   "time.simTime": "simulierte Zeit",
   "time.runningFactor": "läuft, × {f} erreicht",
+  "shape.airMass": "Luftmasse",
   "shape.rect": "Rechteck",
   "shape.ellipse": "Ellipse",
   "shape.polygon": "Polygon",
@@ -386,6 +409,7 @@ export const de = {
   "notice.freehand.tooSmall": "Strich zu kurz – bitte größer zeichnen.",
   "notice.freehand.selfIntersection": "Der Strich überschneidet sich selbst – Form nicht übernommen.",
   "notice.spline.invalid": "Die Kontur überschneidet sich selbst – bitte Knoten anpassen.",
+  "notice.airMass.noFluid": "Für eine Luftmasse braucht die Szene ein Fluid (Hintergrund oder Strömung).",
   "notice.spline.tooFew": "Für einen Körper mindestens drei Punkte setzen.",
   "notice.lock.locked": "Die Form ist gesperrt – im Inspector unter „Sperren“ oder mit Strg+L freigeben.",
   "notice.boolean.empty": "Das Ergebnis ist leer – nichts geändert.",
@@ -753,6 +777,34 @@ export const de = {
   "toolbar.sensor.heatFlux": "Wärmestromsensor",
   "toolbar.sensor.anemometer": "Anemometer",
   "sensor.anemometer": "Anemometer",
+  "toolbar.sensor.volumeFlow": "Volumenstrom",
+  "sensor.volumeFlow": "Volumenstrom",
+  "toolbar.sensor.markerMean": "Markierungsanteil",
+  "sensor.markerMean": "Markierungsanteil",
+  "inspector.markerHint":
+    "Mittlerer Anteil der markierten Luft im Rechteck (0–100 %), nur über Zellen mit Fluid. Braucht eine markierte Luftmasse und Strömung.",
+  "toolbar.sensor.hygrometer": "Hygrometer",
+  "sensor.hygrometer": "Hygrometer",
+  "inspector.hygroHint":
+    "Luftfeuchte über die Fläche: mittlere Temperatur und Feuchte der Luft, daraus rel. Feuchte, Wasserbeladung oder Taupunkt (nur mit Luftfeuchte)",
+  "inspector.hygroMeasure": "Messgröße",
+  "hygro.relative": "Rel. Feuchte",
+  "hygro.mixingRatio": "Wasserbeladung",
+  "hygro.dewPoint": "Taupunkt",
+  "inspector.restingFluid":
+    "Dieses Fluid strömt nicht: Es ist ein anderer Stoff als das strömende Fluid und ruht wie ein Festkörper.",
+  "inspector.makeFlowing": "Als {name} mitströmen lassen",
+  "inspector.markAir": "Luft markieren",
+  "inspector.humidity": "Luftfeuchte",
+  "inspector.humidityHint":
+    "Feuchte der Luft mitrechnen: transportiert mit der Strömung, feuchte Luft ist leichter; Kondensation wird nur angezeigt",
+  "inspector.ambientHumidity": "Umgebungsfeuchte",
+  "inspector.airHumidity": "Rel. Feuchte",
+  "inspector.humidityState": "Wasserbeladung {x}, Taupunkt {td}",
+  "inspector.markAirHint":
+    "Färbt diese Luftmasse ein (Anteil 100 %): Die Ansicht „Markierung“ und der Sensor Markierungsanteil zeigen, wohin sie strömt und wie viel davon noch im Raum ist.",
+  "inspector.vflowHint":
+    "Luftmenge durch die Linie in m²/s je Meter Tiefe, positiv in Richtung der Normalen; Q⁺ = nur der Anteil in Normalenrichtung (Austauschstrom an einer Öffnung).",
   "inspector.anemoHint":
     "Geschwindigkeitsbetrag und Richtung der Strömung am Punkt (bilinear aus dem Strömungsfeld).",
   "graph.axisVelocity": "Geschwindigkeit",

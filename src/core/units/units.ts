@@ -15,6 +15,12 @@ export type QuantityKind =
   | "heatTransferCoefficient"
   | "heatFlux"
   | "velocity"
+  /** Volumenstrom je Meter Tiefe (Task_59), m²/s */
+  | "volumeFlow"
+  /** Anteil 0…1 (Markierung, Task_60) */
+  | "fraction"
+  /** Wasserbeladung (Task_61), kg Wasser je kg trockene Luft */
+  | "moisture"
   /** Dauer (Task_18, Kommando-API) */
   | "time";
 
@@ -61,6 +67,13 @@ export const UNITS: Record<QuantityKind, Record<string, UnitDef>> = {
   heatTransferCoefficient: { "W/(m²·K)": scale(1) },
   heatFlux: { "W/m²": scale(1) },
   velocity: { "m/s": scale(1), "cm/s": div(100), "km/h": div(3.6) },
+  // m³/h über die Tiefe der Szene: V̇ = q·Tiefe·3600
+  volumeFlow: {
+    "m²/s": scale(1),
+    "m³/h": { toSI: (v, ctx) => v / (3600 * depthOf(ctx)), fromSI: (si, ctx) => si * 3600 * depthOf(ctx) },
+  },
+  fraction: { "%": div(100), "1": scale(1) },
+  moisture: { "g/kg": div(1000), "kg/kg": scale(1) },
   time: { s: scale(1), min: scale(60), h: scale(3600), d: scale(86400) },
 };
 

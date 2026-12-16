@@ -2,19 +2,22 @@
 // Maximum über den aufgezeichneten Verlauf (`sensorStatistics`); im vollständigen Bericht zusätzlich der Graph.
 import { formatSensorValue } from "../../core/format/measure";
 import { formatSimTime } from "../../core/format/number";
-import { sceneSensors } from "../../core/scene/sensors";
+import { sceneSensors, sensorQuantity } from "../../core/scene/sensors";
 import type { Sensor } from "../../core/scene/types";
 import { sensorStatistics } from "../../sim/sensors/stats";
 import { sensorGraphSvg } from "../graph-svg";
 import type { Block, Cell, ReportSection } from "../model";
 import { cell, mm, NBSP, type SectionContext } from "./common";
 
-const SI_UNIT: Record<Sensor["kind"], string> = {
-  thermometer: "K",
-  areaMean: "K",
-  heatFlux: "W/m",
-  anemometer: "m/s",
-};
+/** SI-Einheit je gemessener Größe (Anteile in %, wie bisher die Markierung) */
+const SI_UNIT = {
+  temperature: "K",
+  power: "W/m",
+  velocity: "m/s",
+  volumeFlow: "m²/s",
+  fraction: "%",
+  moisture: "kg/kg",
+} as const;
 
 /** aktueller Sensorwert (SI) aus dem Laufzeitzustand */
 export function currentValue(ctx: SectionContext, id: string): number | undefined {
@@ -35,7 +38,7 @@ export function sensorsSection(ctx: SectionContext): ReportSection {
   const value = (s: Sensor, si: number | undefined): Cell =>
     si === undefined || !Number.isFinite(si)
       ? cell(t("common.none"))
-      : cell(formatSensorValue(s.kind, si, ctx.units, lang), si, SI_UNIT[s.kind]);
+      : cell(formatSensorValue(s, si, ctx.units, lang), si, SI_UNIT[sensorQuantity(s)]);
   let window: { t0: number; t1: number; n: number } | null = null;
   const rows = sensors.map((s) => {
     const st = log ? sensorStatistics(log, s.id) : null;

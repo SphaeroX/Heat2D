@@ -31,6 +31,9 @@ export const SI_UNIT: Record<QuantityKind, string> = {
   heatTransferCoefficient: "W/(m²·K)",
   heatFlux: "W/m²",
   velocity: "m/s",
+  volumeFlow: "m²/s",
+  fraction: "1",
+  moisture: "kg/kg",
   time: "s",
 };
 

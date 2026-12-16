@@ -22,6 +22,7 @@ import loeffel from "../core/scene/examples/loeffel-tee.json?raw";
 import messingtopf from "../core/scene/examples/messingtopf-wasser.json?raw";
 import optimierer from "../core/scene/examples/optimierer-daemmkern.json?raw";
 import sonne from "../core/scene/examples/sonne-mauer.json?raw";
+import stosslueften from "../core/scene/examples/stosslueften-winter.json?raw";
 import schild from "../core/scene/examples/strahlungsschild.json?raw";
 import topf from "../core/scene/examples/topf-wasser.json?raw";
 import balkon from "../core/scene/examples/waermebruecke-balkon.json?raw";
@@ -167,6 +168,17 @@ export const GALLERY: readonly GalleryExample[] = [
     text: {
       de: "Ein 60 °C warmer Kupferzylinder erzeugt eine Auftriebsfahne. Das Anemometer misst die Geschwindigkeit in der Fahne.",
       en: "A copper cylinder at 60 °C creates a buoyant plume. The anemometer measures the velocity inside the plume.",
+    },
+    gpu: true,
+  },
+  {
+    id: "stosslueften",
+    category: "convection",
+    file: stosslueften,
+    title: { de: "Stoßlüften im Winter", en: "Airing a room in winter" },
+    text: {
+      de: "Fenster auf: draußen 2 °C und 80 %, drinnen 21 °C und 50 %. Kaltluft fällt von der Brüstung und läuft am Boden in den Raum, warme Luft strömt oben hinaus. Die Raumluft ist markiert: Der Sensor „Raumluft im Raum“ zeigt, wie viel davon noch da ist, das Hygrometer die Feuchte der Mischluft. Erwärmt auf 21 °C hat die Außenluft nur noch etwa 23 % – kalte Luft ist trocken. Die Wände bleiben warm. Grenzen: 2D (Fenster über die ganze Raumtiefe, Zeiten etwa mal Raumtiefe/Fensterbreite), laminar ohne Turbulenzmodell – die Regime-Anzeige „turbulent – 2D nicht repräsentativ“ ist hier zu erwarten. Belastbar sind der Austausch der ersten 20 s und die Bilanzen, nicht die späte Durchmischung. Keine Kondensation.",
+      en: "Window open: 2 °C and 80 % outside, 21 °C and 50 % inside. Cold air falls from the sill and runs along the floor into the room while warm air leaves at the top. The room air is marked: the sensor “Room air in room” shows how much of it is left, the hygrometer the humidity of the mixed air. Warmed to 21 °C the outdoor air holds only about 23 % – cold air is dry. The walls stay warm. Limits: 2D (window across the full room depth, times scale roughly with room depth/window width), laminar without a turbulence model – the regime display “turbulent – 2D not representative” is expected here. The exchange in the first 20 s and the balances are reliable, the late mixing is not. No condensation.",
     },
     gpu: true,
   },

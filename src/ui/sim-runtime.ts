@@ -4,7 +4,7 @@ import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
 import { FlowOverlay } from "../render/flow-overlay";
 import { FieldOverlay, type OverlayTicket } from "../render/overlay";
-import { summarizeBalance } from "../sim/balance";
+import { summarizeBalance, summarizeWater, type WaterSummary } from "../sim/balance";
 import type { HistoryOp, HistoryResult } from "../sim/cpu/protocol";
 import type { HeatBrush, ThermostatBankState } from "../sim/dynamics";
 import {
@@ -28,12 +28,16 @@ import { type FlowClock, GpuFlowSolver } from "../sim/gpu/flow";
 import type { GpuContext } from "../sim/gpu/gpu-context";
 import { type GpuBalanceState, type GpuHeatCpuState, GpuHeatSolver } from "../sim/gpu/heat-solver";
 import { GpuHistory, regionBytes, replayHeatFrames, type StateRegion } from "../sim/gpu/history";
+import { GpuHumidityView } from "../sim/gpu/humidity-view";
 import type { MgStats } from "../sim/gpu/multigrid";
 import { GpuRadiation } from "../sim/gpu/radiation";
+import type { GpuScalarSpec } from "../sim/gpu/scalar";
 import { GpuSensorProbe, type SensorSource, type SensorTicket } from "../sim/gpu/sensor-probe";
 import { buoyancyOf } from "../sim/gravity";
 import { blockMean, FrameJournal, type HistoryThumb } from "../sim/history/journal";
 import { emptyHistoryInfo, type HistoryEntryInfo, type HistoryInfo, HistoryRing } from "../sim/history/ring";
+import { dewPoint, mixingRatio } from "../sim/humidity";
+import { HUMIDITY_VIEW_MODE } from "../sim/humidity-view";
 import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
 import { ParticleRunner, type ParticleView } from "../sim/particles/runner";
 import { RadiationClient, radiationKey, sunExtrasKey } from "../sim/radiation/client";
@@ -46,6 +50,13 @@ import {
 import type { RadiationResponse } from "../sim/radiation/protocol";
 import type { HeaterReport } from "../sim/raster/assemble";
 import { SceneCompiler } from "../sim/raster/compiler";
+import {
+  type HumiditySettings,
+  humidityBuoyancyRatio,
+  humidityField,
+  humiditySettings,
+} from "../sim/raster/humidity";
+import { markerField, markerSettings } from "../sim/raster/marker";
 import { GpuRasterizer } from "../sim/raster/raster-gpu";
 import { buildCoefficients, type Coefficients } from "../sim/ref/coefficients";
 import { COUPLED_DT_FACTOR } from "../sim/ref/convection";
@@ -59,7 +70,13 @@ import { adaptStepsPerFrame } from "./frame-budget";
 import { HistoryController, type HistoryTarget } from "./history-control";
 import type { Backend, FieldSnapshot, RadiationGeometry, Runtime, ViewData } from "./runtime";
 import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
-import { DEFAULT_VIEW_SETTINGS, type FieldStats, resolveVisual, type Visual } from "./view-settings";
+import {
+  DEFAULT_VIEW_SETTINGS,
+  type FieldStats,
+  isHumidityField,
+  resolveVisual,
+  type Visual,
+} from "./view-settings";
 
 /** Mindestabstand der Rücklesungen des Geschwindigkeitsfelds für Partikel (Task_38), ms */
 const PARTICLE_FLOW_MS = 100;
@@ -166,6 +183,12 @@ export interface FlowRuntimeStats {
   unsupported: boolean;
   /** Leitungs-Zeitraffer (Task_15): Strömung angehalten, Feld eingefroren, transportiert keine Wärme */
   frozen: boolean;
+  /** Markierung wird transportiert (Task_60): markierte Luftmasse, gekoppelte Strömung */
+  marker?: boolean;
+  /** Feuchte wird transportiert (Task_61): Bereich der Anfangswerte (x in g/kg, Taupunkt in K) */
+  humidity?: { xMin: number; xMax: number; tdMin: number; tdMax: number };
+  /** Wasserbilanz (Task_61), etwa jede Sekunde aus dem Feuchtefeld gelesen */
+  water?: WaterSummary;
 }
 
 /** Lage des Overlay-Canvas und des Felds darin, CSS-Pixel (y nach unten). */
@@ -313,7 +336,26 @@ export class SimRuntime implements Runtime {
   /** Zeitgrenze des Planers (Task_18), simulierte Zeit */
   private timeLimit = Number.POSITIVE_INFINITY;
   /** Feld, das der Renderer gerade zeichnet, und der Renderer, an dem es gesetzt ist */
-  private rendered: "temperature" | "speed" | "vorticity" = "temperature";
+  private rendered: "temperature" | "speed" | "vorticity" | "marker" | "humidity" = "temperature";
+  /** Skalare (Task_60/61): Schlüssel der Anfangsfelder, mit dem sie angelegt wurden */
+  private markerKey = "";
+  /** Platz der Markierung bzw. der Feuchte in der Skalarliste der Kopplung (−1 = keiner) */
+  private scalarSlot = { marker: -1, humidity: -1 };
+  /** Feuchte-Einstellungen und Bereich der Anfangswerte (Task_61), solange die Feuchte transportiert wird */
+  private humidity: (HumiditySettings & { range: NonNullable<FlowRuntimeStats["humidity"]> }) | null = null;
+  /** Ansichtspass der Feuchte (Task_61), je Gittergröße */
+  private humView: GpuHumidityView | null = null;
+  /** Wasserbilanz (Task_61): Menge Σ ε_eff·V·q zu Beginn, Strömungszeit des Beginns, letzte Lesung */
+  private water: {
+    stored0: number;
+    t0: number;
+    rho: number;
+    summary: WaterSummary | null;
+    at: number;
+    busy: boolean;
+  } | null = null;
+  /** Puffer der dargestellten Markierung (Wechsel → Renderer neu binden) */
+  private renderedMarker: GPUBuffer | null = null;
   private renderedBy: FieldRenderer | null = null;
   /** Tracer/Stromlinien (Task_15) */
   private flowOverlay: FlowOverlay | null = null;
@@ -912,6 +954,93 @@ export class SimRuntime implements Runtime {
       this.conv.setParams(params);
     }
     this.conv.setFans(fanNodes(f.problem.grid, sceneFans(doc)));
+    this.syncMarker(doc);
+  }
+
+  /**
+   * Skalare der Kopplung (Task_60 Markierung, Task_61 Feuchte) anlegen, wenn sich ihre Anfangsfelder (Formen,
+   * Gitter, Einstellungen) geändert haben, sonst nur ε_eff/θ an die neue Strömungsgeometrie anpassen (neu geöffnete
+   * Zellen erhalten den Einströmwert 0, geschlossene den Platzhalter).
+   */
+  private syncMarker(doc: SceneDocument, force = false): void {
+    const conv = this.conv;
+    const ms = markerSettings(doc);
+    const hs = humiditySettings(doc);
+    const fields = this.compiler?.fields;
+    if (!conv || (!ms && !hs) || !fields) {
+      if (conv?.scalars) conv.setScalars([]);
+      this.markerKey = "";
+      this.scalarSlot = { marker: -1, humidity: -1 };
+      this.humidity = null;
+      this.water = null;
+      this.syncRenderedField();
+      return;
+    }
+    const beta = sceneFluid(doc).beta;
+    const r = humidityBuoyancyRatio(hs, beta);
+    const shapes = doc.shapes
+      .filter((s) => s.marked || s.initialHumidity !== undefined)
+      .map((s) =>
+        JSON.stringify([
+          s.id,
+          s.geometry,
+          s.transform,
+          s.material,
+          s.marked,
+          s.initialHumidity,
+          s.initialTemperature,
+        ]),
+      )
+      .join("|");
+    const key = JSON.stringify([conv.flow.nx, conv.flow.ny, ms, hs, r, doc.initialTemperature, shapes]);
+    if (force || key !== this.markerKey || !conv.scalars) {
+      const specs: GpuScalarSpec[] = [];
+      const slot = { marker: -1, humidity: -1 };
+      const mw = ms ? markerField(doc, fields) : null;
+      if (ms && mw) {
+        slot.marker = specs.length;
+        specs.push({ w: mw, D: ms.diffusivity, win: 0 });
+      }
+      const hw = hs ? humidityField(doc, fields) : null;
+      this.humidity = null;
+      if (hs && hw) {
+        slot.humidity = specs.length;
+        specs.push({ w: hw, D: hs.diffusivity, win: 0, ...(r !== 0 ? { buoyancy: r } : {}) });
+        let lo = 0;
+        let hi = 0;
+        for (const v of hw) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        this.humidity = {
+          ...hs,
+          range: {
+            xMin: mixingRatio(hs.qb + lo) * 1000,
+            xMax: mixingRatio(hs.qb + hi) * 1000,
+            tdMin: dewPoint(hs.qb + lo, hs.pressure),
+            tdMax: dewPoint(hs.qb + hi, hs.pressure),
+          },
+        };
+      }
+      conv.setScalars(specs);
+      this.scalarSlot = slot;
+      this.water = null;
+      if (hs && hw && conv.scalars) {
+        const stored0 = conv.scalars.mass(Float64Array.from(hw, (v) => v + hs.qb));
+        const t0 = this.flowClock?.time ?? 0;
+        this.water = { stored0, t0, rho: sceneFluid(doc).rho, summary: null, at: 0, busy: false };
+      }
+      this.markerKey = specs.length > 0 ? key : "";
+    } else {
+      conv.refreshScalarGeometry();
+    }
+    this.syncRenderedField();
+  }
+
+  /** Puffer eines Skalars der Kopplung (Task_60/61), null ohne. */
+  private scalarBuffer(which: "marker" | "humidity"): GPUBuffer | null {
+    const k = this.scalarSlot[which];
+    return k >= 0 ? (this.conv?.scalars?.buffer(k) ?? null) : null;
   }
 
   /** Kopplung beenden; `keepTime`: bisher gekoppelt verstrichene Zeit in die Zeitbasis übernehmen. */
@@ -920,6 +1049,11 @@ export class SimRuntime implements Runtime {
     if (keepTime) this.timeBase += Math.max(0, (this.flowClock?.time ?? this.convFlowT0) - this.convFlowT0);
     this.conv.destroy();
     this.conv = null;
+    this.markerKey = "";
+    this.scalarSlot = { marker: -1, humidity: -1 };
+    this.humidity = null;
+    this.water = null;
+    this.syncRenderedField();
   }
 
   private applyFlowMode(): void {
@@ -940,19 +1074,86 @@ export class SimRuntime implements Runtime {
     this.syncRenderedField();
   }
 
+  /** Wasserbilanz (Task_61): Feuchtefeld höchstens einmal je Sekunde lesen (Bilanz der Menge, ohne Quellen). */
+  private readWater(): void {
+    const wb = this.water;
+    const sc = this.conv?.scalars;
+    const k = this.scalarSlot.humidity;
+    const h = this.humidity;
+    if (!wb || !sc || k < 0 || !h || wb.busy) return;
+    const now = performance.now();
+    if (now - wb.at < 1000) return;
+    wb.busy = true;
+    wb.at = now;
+    const time = Math.max(0, (this.flowClock?.time ?? wb.t0) - wb.t0);
+    sc.read(k)
+      .then((w) => {
+        if (this.water !== wb || this.conv?.scalars !== sc) return;
+        const stored = sc.mass(Float64Array.from(w, (v) => v + h.qb));
+        wb.summary = summarizeWater({ rho: wb.rho, stored0: wb.stored0, stored, time });
+        this.emit();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        wb.busy = false;
+      });
+  }
+
+  /** Feuchte-Ansicht (Task_61) aus dem aktuellen Temperatur- und Feuchtefeld berechnen, wenn sie gezeigt wird. */
+  private encodeHumidityView(enc: GPUCommandEncoder): void {
+    const s = this.solver;
+    const h = this.humidity;
+    const w = this.scalarBuffer("humidity");
+    const view = this.humView;
+    if (this.rendered !== "humidity" || !s || !h || !w || !view || !isHumidityField(this.vis.field)) return;
+    const mode =
+      this.vis.field === "humidity"
+        ? HUMIDITY_VIEW_MODE.relative
+        : this.vis.field === "mixingRatio"
+          ? HUMIDITY_VIEW_MODE.mixingRatio
+          : HUMIDITY_VIEW_MODE.dewPoint;
+    view.setParams({ mode, tRef: s.tRef, qb: h.qb, pressure: h.pressure });
+    view.encode(enc, s.buffers[s.currentIndex] as GPUBuffer, w);
+  }
+
   /** Renderer auf Temperatur oder Geschwindigkeitsbetrag umstellen (nur bei Wechsel). */
   private syncRenderedField(): void {
     const r = this.renderer;
     if (!r) return;
+    const hum = isHumidityField(this.vis.field) && this.humidity ? this.scalarBuffer("humidity") : null;
+    if (hum && this.solver && (this.humView?.nx !== this.solver.nx || this.humView?.ny !== this.solver.ny)) {
+      this.humView?.destroy();
+      this.humView = new GpuHumidityView(this.ctx.device, this.solver.nx, this.solver.ny);
+    }
+    const mk =
+      this.vis.field === "marker"
+        ? this.scalarBuffer("marker")
+        : hum && this.humView
+          ? this.humView.output
+          : null;
     const want =
       (this.vis.field === "speed" || this.vis.field === "vorticity") && this.flow
         ? this.vis.field
-        : "temperature";
-    if (want !== "temperature" && this.flow) {
-      if (this.rendered === "temperature" || r !== this.renderedBy) r.setField(this.flow.speedSource);
+        : mk
+          ? this.vis.field === "marker"
+            ? "marker"
+            : "humidity"
+          : "temperature";
+    if ((want === "marker" || want === "humidity") && mk && this.solver) {
+      if (this.rendered !== want || r !== this.renderedBy || mk !== this.renderedMarker)
+        r.setField({ nx: this.solver.nx, ny: this.solver.ny, buffers: [mk, mk], currentIndex: 0 });
+    } else if (want !== "temperature" && this.flow) {
+      if (
+        this.rendered === "temperature" ||
+        this.rendered === "marker" ||
+        this.rendered === "humidity" ||
+        r !== this.renderedBy
+      )
+        r.setField(this.flow.speedSource);
     } else if (this.solver && (this.rendered !== "temperature" || r !== this.renderedBy)) {
       r.setField(this.solver);
     }
+    this.renderedMarker = want === "marker" || want === "humidity" ? mk : null;
     this.rendered = want;
     this.renderedBy = r;
     this.syncEnergy();
@@ -1075,7 +1276,18 @@ export class SimRuntime implements Runtime {
       c && c.heat === solver && c.flow === f
         ? { advection: { fl: c.faceFluxes, cf: c.parameters.cf, tin: c.parameters.tb } }
         : {};
-    return { ...src, u: b.u, v: b.v, ...advection };
+    const own = !!c && c.heat === solver && c.flow === f;
+    const mk = own ? this.scalarBuffer("marker") : null;
+    const hw = own ? this.scalarBuffer("humidity") : null;
+    const h = this.humidity;
+    return {
+      ...src,
+      u: b.u,
+      v: b.v,
+      ...advection,
+      ...(mk ? { marker: mk } : {}),
+      ...(hw && h ? { humidity: { buffer: hw, qb: h.qb, pressure: h.pressure } } : {}),
+    };
   }
 
   private collect(ticket: SensorTicket, time: number, frame: number, doc: SceneDocument): void {
@@ -1207,6 +1419,13 @@ export class SimRuntime implements Runtime {
     this.conv = null;
     this.renderedBy = null;
     this.rendered = "temperature";
+    this.renderedMarker = null;
+    this.markerKey = "";
+    this.scalarSlot = { marker: -1, humidity: -1 };
+    this.humidity = null;
+    this.water = null;
+    this.humView?.destroy();
+    this.humView = null;
   }
 
   private resetWindow(): void {
@@ -1380,6 +1599,9 @@ export class SimRuntime implements Runtime {
       error: this.flowError,
       unsupported: false,
       frozen: this.timeMode === "conduction" && this.flow !== null,
+      marker: this.scalarSlot.marker >= 0 && !!this.conv?.scalars,
+      ...(this.humidity && this.conv?.scalars ? { humidity: this.humidity.range } : {}),
+      ...(this.water?.summary ? { water: this.water.summary } : {}),
     };
   }
 
@@ -1462,7 +1684,10 @@ export class SimRuntime implements Runtime {
       solver.encodeSteps(enc, steps);
       flow?.encodeSteps(enc, fsteps);
     }
-    if (flow && this.rendered !== "temperature") flow.encodeField(enc, this.rendered);
+    if (flow && (this.rendered === "speed" || this.rendered === "vorticity"))
+      flow.encodeField(enc, this.rendered);
+    this.encodeHumidityView(enc);
+    this.readWater();
     const startClockRead = this.readFlowClock(enc);
     renderer.encode(enc, cc.getCurrentTexture().createView());
     // Isothermen/Pfeile und Feldstatistik (Zustand nach den Schritten), darüber Tracer/Stromlinien
@@ -1687,6 +1912,7 @@ export class SimRuntime implements Runtime {
     if (!this.solver || !this.T0) return;
     this.solver.setTemperature(this.T0);
     this.flow?.reset();
+    if (this.applied && this.conv) this.syncMarker(this.applied, true);
     this.flowOverlay?.resetParticles();
     this.flowClock = null;
     this.convFlowT0 = 0;
@@ -1724,6 +1950,7 @@ export class SimRuntime implements Runtime {
       ...s.stateRegions(),
       ...(this.flow?.stateRegions() ?? []),
       ...(this.radiation?.stateRegions() ?? []),
+      ...(this.conv?.scalars?.stateRegions() ?? []),
     ];
   }
 

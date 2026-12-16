@@ -34,6 +34,7 @@ import { resultStatus, runSettingsOf } from "../core/project/results";
 import { revertShapes } from "../core/project/revert";
 import { ProjectSession } from "../core/project/session";
 import type { Project } from "../core/project/types";
+import { isAirMass, restingFluidShapes } from "../core/scene/air-mass";
 import { sceneAnnotations, shareableScene } from "../core/scene/annotations";
 import { BooleanError, booleanShapes, splitShape } from "../core/scene/boolean";
 import { applyCommand, type Command } from "../core/scene/commands";
@@ -214,6 +215,7 @@ import { recordCanvas, recordFrames, videoExtension, videoMimeType } from "./vid
 import { buildOverlayModel, energyLegendUnit, energyOf, pointerReadout } from "./view-overlay";
 import {
   type ExtraView,
+  isHumidityField,
   parseViewSettings,
   resolveVisual,
   serializeViewSettings,
@@ -601,9 +603,23 @@ let lastAuto: ColorRange | null = null;
 /** Strömung darstellbar (Task_13): Szene mit Strömung, GPU rechnet sie, kein Fehler */
 const flowView = $derived(
   shown.flow && stats.flow && !stats.flow.unsupported && !stats.flow.error
-    ? { maxSpeed: stats.flow.maxSpeed, maxVorticity: stats.flow.maxVorticity }
+    ? {
+        maxSpeed: stats.flow.maxSpeed,
+        maxVorticity: stats.flow.maxVorticity,
+        marker: !!stats.flow.marker,
+        ...(stats.flow.humidity ? { humidity: stats.flow.humidity } : {}),
+      }
     : null,
 );
+/** Szene mit Luftfeuchte (Task_61): Felder rel. Feuchte, Wasserbeladung und Taupunkt anbieten */
+const humidityScene = $derived(!!shown.flow?.humidity);
+const HUMIDITY_BUTTONS = [
+  { field: "humidity", key: "view.fieldHumidity" },
+  { field: "mixingRatio", key: "view.fieldMixingRatio" },
+  { field: "dewPoint", key: "view.fieldDewPoint" },
+] as const;
+/** Szene mit markierter Luftmasse (Task_60): Feld „Markierung“ anbieten */
+const markerScene = $derived(!!shown.flow && shown.shapes.some((s) => s.marked));
 const timing = $derived<Timing>({
   speed,
   timeMode,
@@ -894,6 +910,8 @@ const host: EditorHost = {
     ),
   brushRadius: () => brushRadius(),
   newSensorName: (kind, id) => `${t(SENSOR_NAME[kind])} ${id.slice(1)}`,
+  airMassName: () =>
+    `${t("shape.airMass")} ${history.doc.shapes.filter((s) => isAirMass(history.doc, s)).length + 1}`,
   newShapeDefaults: (kind) => {
     const n = history.doc.shapes.filter((s) => s.geometry.kind === kind).length + 1;
     return { name: `${t(KIND_NAME[kind])} ${n}`, material: defaultMaterial(history.doc) };
@@ -901,12 +919,21 @@ const host: EditorHost = {
 };
 const SENSOR_NAME: Record<
   SensorKind,
-  "sensor.thermometer" | "sensor.heatFlux" | "sensor.areaMean" | "sensor.anemometer"
+  | "sensor.thermometer"
+  | "sensor.heatFlux"
+  | "sensor.areaMean"
+  | "sensor.anemometer"
+  | "sensor.volumeFlow"
+  | "sensor.markerMean"
+  | "sensor.hygrometer"
 > = {
   thermometer: "sensor.thermometer",
   heatFlux: "sensor.heatFlux",
   areaMean: "sensor.areaMean",
   anemometer: "sensor.anemometer",
+  volumeFlow: "sensor.volumeFlow",
+  markerMean: "sensor.markerMean",
+  hygrometer: "sensor.hygrometer",
 };
 // Kommando-API (Task_18): Oberfläche, Skriptkonsole und (Task_19) MCP nutzen dieselben Kommandos
 /** Zeitgrenze des Planers (simulierte Zeit), an jede neue Laufzeit weitergegeben */
@@ -2270,7 +2297,7 @@ const sensorText = $derived(
     sensors.map((s) => [
       s.id,
       formatSensorValue(
-        s.kind,
+        s,
         sensorValues.get(s.id) ?? Number.NaN,
         measureUnits,
         locale,
@@ -2805,6 +2832,28 @@ function openProps(id: string | null) {
         title={flowView ? t("view.vorticityHint") : flowUnavailable}
         onclick={() => updateView({ field: "vorticity" })}
       >{t("view.fieldVorticity")}</button>
+      {#if markerScene}
+        <button
+          type="button"
+          aria-pressed={visual.field === "marker"}
+          data-testid="field-marker"
+          disabled={!flowView?.marker}
+          title={flowView?.marker ? t("view.markerHint") : flowUnavailable}
+          onclick={() => updateView({ field: "marker" })}
+        >{t("view.fieldMarker")}</button>
+      {/if}
+      {#if humidityScene}
+        {#each HUMIDITY_BUTTONS as b}
+          <button
+            type="button"
+            aria-pressed={visual.field === b.field}
+            data-testid="field-{b.field}"
+            disabled={!flowView?.humidity}
+            title={flowView?.humidity ? t("view.humidityHint") : flowUnavailable}
+            onclick={() => updateView({ field: b.field })}
+          >{t(b.key)}</button>
+        {/each}
+      {/if}
     {/if}
     <button
       type="button"
@@ -3224,16 +3273,18 @@ function openProps(id: string | null) {
         <Legend
           {t}
           {locale}
-          colormap={viewSettings.colormap}
-          range={visual.range}
+          colormap={visual.field === "marker" || isHumidityField(visual.field) ? visual.colormap : viewSettings.colormap}
+          range={visual.field === "dewPoint" ? visual.speedRange : visual.range}
           unit={units.temperature}
           fixed={viewSettings.rangeMode === "fixed"}
-          isoStep={visual.isotherms?.stepK ?? null}
+          isoStep={isHumidityField(visual.field) ? null : (visual.isotherms?.stepK ?? null)}
           arrows={visual.arrows}
           orientation={layout === "tablet-p" ? "h" : "v"}
           height={layout === "tablet-p" ? undefined : legendH}
-          speed={visual.field !== "temperature" ? visual.speedRange : null}
-          flowKind={visual.field === "vorticity" ? "vorticity" : visual.field === "energy" ? "energy" : "speed"}
+          speed={visual.field === "marker" || visual.field === "humidity" ? { min: 0, max: 100 } : visual.field !== "temperature" && visual.field !== "dewPoint" ? visual.speedRange : null}
+          flowKind={visual.field === "vorticity" ? "vorticity" : visual.field === "energy" ? "energy" : visual.field === "marker" ? "marker" : visual.field === "humidity" ? "humidity" : visual.field === "mixingRatio" ? "mixingRatio" : "speed"}
+          tempTitle={visual.field === "dewPoint" ? t("legend.dewPoint") : "T"}
+          humidityMarks={isHumidityField(visual.field)}
           onToggleFixed={toggleRangeFixed}
         />
         {#if visual.materialLayer === "full" && shown.shapes.length > 0}
@@ -3278,6 +3329,7 @@ function openProps(id: string | null) {
         historyCursor={historyCursorTime}
         units={measureUnits}
         {balance}
+        water={stats.flow?.water ?? null}
         {verdict}
         numbers={flowNumbers}
         directions={sensorDirections}
@@ -3333,6 +3385,7 @@ function openProps(id: string | null) {
       historyCursor={historyCursorTime}
       units={measureUnits}
       {balance}
+      water={stats.flow?.water ?? null}
       {verdict}
       numbers={flowNumbers}
       directions={sensorDirections}
@@ -3514,6 +3567,7 @@ function openProps(id: string | null) {
               historyCursor={historyCursorTime}
               units={measureUnits}
               {balance}
+        water={stats.flow?.water ?? null}
               {verdict}
               numbers={flowNumbers}
               directions={sensorDirections}

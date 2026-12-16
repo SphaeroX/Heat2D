@@ -210,7 +210,7 @@ function checkRow(doc: SceneDocument, key: unknown, path: string): boolean {
   if (key.startsWith("sensor.")) {
     const s = sceneSensors(doc).find((x) => x.id === key.slice(7));
     if (!s) throw rejected(`Sensor „${key.slice(7)}“ gibt es nicht`);
-    return sensorQuantity(s.kind) === "temperature";
+    return sensorQuantity(s) === "temperature";
   }
   return key.startsWith("field.");
 }

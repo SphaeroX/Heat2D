@@ -30,8 +30,18 @@ interface CsvColumn {
 
 export function sensorCsv(log: SensorLog, sensors: readonly Sensor[], units: CsvUnits): string {
   const unitOf = (s: Sensor) => {
-    const q = sensorQuantity(s.kind);
-    return q === "power" ? units.power : q === "velocity" ? "m/s" : units.temperature;
+    const q = sensorQuantity(s);
+    return q === "power"
+      ? units.power
+      : q === "velocity"
+        ? "m/s"
+        : q === "volumeFlow"
+          ? "m²/s"
+          : q === "fraction"
+            ? "1"
+            : q === "moisture"
+              ? "kg/kg"
+              : units.temperature;
   };
   const cols: CsvColumn[] = [];
   for (const s of sensors) {
@@ -40,7 +50,7 @@ export function sensorCsv(log: SensorLog, sensors: readonly Sensor[], units: Csv
       cols.push({
         head: `${s.id} ${s.name} (${unitOf(s)})`,
         data: c,
-        q: sensorQuantity(s.kind),
+        q: sensorQuantity(s),
         unit: unitOf(s),
       });
   }
