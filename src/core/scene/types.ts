@@ -160,9 +160,19 @@ export type FlowBoundary =
   /** Gleitwand (keine Reibung) */
   | { type: "slip" }
   /** Geschwindigkeitseinlass: mittlere Geschwindigkeit in m/s (> 0), Profil gleichförmig (Standard) oder parabolisch */
-  | { type: "inlet"; velocity: number; profile?: "uniform" | "parabolic" }
+  | ({ type: "inlet"; velocity: number; profile?: "uniform" | "parabolic" } & InflowState)
   /** offener Auslass (Druck 0, Rückströmung zugelassen) */
-  | { type: "outlet" };
+  | ({ type: "outlet" } & InflowState);
+
+/**
+ * Zustand einströmender Luft an einem offenen Rand (Task_63), optional: Temperatur in K (fehlt: Anfangstemperatur
+ * der Szene T_b) und relative Feuchte 0…1 bei dieser Temperatur (fehlt: Umgebungsfeuchte q_b, also dieselbe
+ * absolute Feuchte). Markierung strömt immer mit 0 ein.
+ */
+export interface InflowState {
+  temperature?: number;
+  humidity?: number;
+}
 
 /** Strömung der Szene (Task_13): fehlt das Feld, ruht das Fluid (nur Wärmeleitung). */
 export interface FlowSettings {

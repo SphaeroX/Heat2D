@@ -19,8 +19,9 @@ struct PartsPrm {
   dy: f32,
   /// ρ c_p des Fluids, J/(m³·K)
   cf: f32,
-  /// T_ein − T_ref
-  thb: f32,
+  _p0: f32,
+  /// T_ein − T_ref je Seite (Task_63): (West, Ost, Süd, Nord)
+  thin: vec4f,
 }
 
 struct PartsDesc {
@@ -88,7 +89,7 @@ fn ahx(i: u32, j: u32) -> f32 {
   let row = j * nx;
   if (i == 0u) {
     if (F > 0.0) {
-      return pp.cf * F * pp.thb;
+      return pp.cf * F * pp.thin.x;
     }
     return pp.cf * F * pth(row);
   }
@@ -96,7 +97,7 @@ fn ahx(i: u32, j: u32) -> f32 {
     if (F > 0.0) {
       return pp.cf * F * pth(row + nx - 1u);
     }
-    return pp.cf * F * pp.thb;
+    return pp.cf * F * pp.thin.y;
   }
   let hl = i >= 2u;
   let hr = i + 1u < nx;
@@ -120,7 +121,7 @@ fn ahy(i: u32, j: u32) -> f32 {
   let ny = pp.ny;
   if (j == 0u) {
     if (F > 0.0) {
-      return pp.cf * F * pp.thb;
+      return pp.cf * F * pp.thin.z;
     }
     return pp.cf * F * pth(i);
   }
@@ -128,7 +129,7 @@ fn ahy(i: u32, j: u32) -> f32 {
     if (F > 0.0) {
       return pp.cf * F * pth((ny - 1u) * nx + i);
     }
-    return pp.cf * F * pp.thb;
+    return pp.cf * F * pp.thin.w;
   }
   let hl = j >= 2u;
   let hr = j + 1u < ny;

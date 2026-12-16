@@ -5,6 +5,7 @@
 //   Pass 2: Flächenflüsse aus uⁿ⁺¹ → A(Y₀) → Heun-Stufe 1 → A(Y₁) → Heun-Stufe 2
 // f64-Orakel: src/sim/ref/convection.ts.
 
+import { type SideValues, shiftInflow, sideArray } from "../inflow";
 import { type BuoyancyGravity, type FanNodes, isDefaultBuoyancy } from "../ref/convection";
 import { uIndex, vIndex } from "../ref/flow";
 import shaderCode from "./convection.wgsl?raw";
@@ -13,12 +14,16 @@ import type { GpuHeatSolver } from "./heat-solver";
 import { type GpuScalarSpec, GpuScalars } from "./scalar";
 
 const WG2 = 16;
+/** Größe des Uniform-Puffers `Prm` (convection.wgsl) */
+const PRM_BYTES = 80;
 
 export interface ConvectionGpuParams {
   /** g β, m/(s²·K) */
   gBeta: number;
   /** Bezugstemperatur und Temperatur einströmenden Fluids, K */
   tb: number;
+  /** Temperatur einströmenden Fluids je Seite (Task_63), K; fehlt: `tb` an allen Seiten */
+  tin?: SideValues;
   /** ρ c_p des Fluids, J/(m³·K) */
   cf: number;
   /** Richtung der Schwerkraft (Task_32), wie im f64-Löser; fehlt: −y */
@@ -84,7 +89,11 @@ export class GpuConvection {
     this.fanData = new Float32Array(4 * (nU + nV));
     this.qDummy = device.createBuffer({ label: "conv-q-dummy", size: 16, usage: st });
     const ub = (label: string) =>
-      device.createBuffer({ label, size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      device.createBuffer({
+        label,
+        size: PRM_BYTES,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
     this.prm = [ub("conv-prm-1"), ub("conv-prm-2")];
     const module = device.createShaderModule({ label: "convection.wgsl", code: shaderCode });
     const fb = flow.buffers;
@@ -217,7 +226,7 @@ export class GpuConvection {
     const { nx, ny } = this.flow;
     const { dx, dy } = this.flow.problem.grid;
     for (const stage of [1, 2] as const) {
-      const buf = new ArrayBuffer(64);
+      const buf = new ArrayBuffer(PRM_BYTES);
       const u = new Uint32Array(buf);
       const f = new Float32Array(buf);
       u[0] = nx;
@@ -237,6 +246,7 @@ export class GpuConvection {
         f[11] = g.kind === "uniform" ? -this.params.gBeta * g.y : g.y;
       }
       f[13] = this.qr;
+      f.set(sideArray(shiftInflow(this.params.tin ?? this.params.tb, this.heat.tRef)), 16);
       this.device.queue.writeBuffer(this.prm[stage - 1] as GPUBuffer, 0, buf);
     }
   }

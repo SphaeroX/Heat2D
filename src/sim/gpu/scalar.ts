@@ -2,6 +2,7 @@
 // Geometrie ε_eff und θ der Flächen aus der CPU-Geometrie der Strömung (`scalarGeometry`). Zwei Pässe je
 // Teilschritt (Heun-Stufen) nach den Flächenflüssen der Konvektion. f64-Orakel: src/sim/ref/scalar.ts.
 
+import { type Inflow, sideArray } from "../inflow";
 import type { FlowGeometry, FlowProblem } from "../ref/flow";
 import { scalarGeometry } from "../ref/scalar";
 import type { StateRegion } from "./history";
@@ -16,14 +17,17 @@ export interface GpuScalarSpec {
   w: ArrayLike<number>;
   /** Diffusivität, m²/s */
   D: number;
-  /** Wert einströmenden Fluids */
-  win: number;
+  /**
+   * Wert einströmenden Fluids: Zahl oder je Seite (Task_63). Neu geöffnete Zellen erhalten die Zahl, bei Werten je
+   * Seite 0 (Umgebungszustand).
+   */
+  win: Inflow;
   /** Auftriebsanteil r (Task_61): Auftrieb mit T + r·w (Feuchte: β_q/β); nur der erste Skalar mit r ≠ 0 wirkt */
   buoyancy?: number;
 }
 
 interface Field {
-  spec: { D: number; win: number };
+  spec: { D: number; win: Inflow };
   w: GPUBuffer;
   w1: GPUBuffer;
   r0: GPUBuffer;
@@ -111,7 +115,7 @@ export class GpuScalars {
       const ub = (label: string) =>
         this.device.createBuffer({
           label: `scalar-${k}-${label}`,
-          size: 32,
+          size: 48,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
       const w = mk("w");
@@ -160,7 +164,7 @@ export class GpuScalars {
 
   private writeParams(f: Field): void {
     for (const stage of [1, 2] as const) {
-      const buf = new ArrayBuffer(32);
+      const buf = new ArrayBuffer(48);
       const u = new Uint32Array(buf);
       const fl = new Float32Array(buf);
       u[0] = this.nx;
@@ -169,9 +173,18 @@ export class GpuScalars {
       fl[4] = this.dx;
       fl[5] = this.dy;
       fl[6] = f.spec.D;
-      fl[7] = f.spec.win;
+      fl[7] = typeof f.spec.win === "number" ? f.spec.win : 0;
+      fl.set(sideArray(f.spec.win), 8);
       this.device.queue.writeBuffer(f.prm[stage - 1] as GPUBuffer, 0, buf);
     }
+  }
+
+  /** Einströmwert des Skalars k ändern, ohne das Feld anzufassen (Task_63). */
+  setInflow(k: number, win: Inflow): void {
+    const f = this.fields[k];
+    if (!f) throw new Error(`kein Skalar ${k}`);
+    f.spec = { ...f.spec, win };
+    this.writeParams(f);
   }
 
   /** Feld k setzen (Differenzform). */

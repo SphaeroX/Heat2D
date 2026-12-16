@@ -262,6 +262,11 @@ export const de = {
   "flow.inlet": "Einlass",
   "flow.outlet": "Auslass",
   "flow.velocity": "Geschwindigkeit",
+  "flow.inflowOwn": "Eigene Zuluft",
+  "flow.inflowHint":
+    "Einströmende Luft an dieser Seite mit eigener Temperatur und Feuchte; aus: Umgebungsluft (Anfangstemperatur, Umgebungsfeuchte)",
+  "flow.inflowTemperature": "Zulufttemperatur",
+  "flow.inflowHumidity": "Zuluftfeuchte",
   "inspector.roleFan": "Ventilator",
   "inspector.fanSpeed": "Geschwindigkeit",
   "inspector.fanHint":

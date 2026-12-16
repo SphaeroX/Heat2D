@@ -929,7 +929,7 @@ CSS-Block „Ausströmrichtung“ in [`docs/design/haupt-editor.html`](design/ha
 
 Ergänzt als Ansicht „Konvektion“ in [`docs/design/haupt-editor.html`](design/haupt-editor.html) (Beschreibung). **Kein neues CSS, keine neue Komponente.** **Delegierte Design-Entscheidung, finale Sichtprüfung durch den Nutzer steht aus.**
 
-- **Szenen-Tab „Strömung“:** `.segmented` Aus | An (An deaktiviert ohne Fluid, mit Hilfetext); je Seite Design-Dropdown Haftwand / Gleitwand / Einlass / Auslass, Einlass mit `UnitInput` Geschwindigkeit (Einheiten m/s, cm/s, km/h).
+- **Szenen-Tab „Strömung“:** `.segmented` Aus | An (An deaktiviert ohne Fluid, mit Hilfetext); je Seite Design-Dropdown Haftwand / Gleitwand / Einlass / Auslass, Einlass mit `UnitInput` Geschwindigkeit (Einheiten m/s, cm/s, km/h). Seit Task_63 an Einlass und Auslass ein `Switch` „Eigene Zuluft“ (`flow-<Seite>-own`, Titel mit Erklärung), eingeschaltet in derselben `.bnd-params`-Einrückung `UnitInput` Zulufttemperatur (Temperatureinheit der Anzeige) und mit Luftfeuchte Zuluftfeuchte (%) mit Hilfezeile Wasserbeladung/Taupunkt wie bei der Umgebungsfeuchte. Entscheidung per Delegation.
 - **Rolle „Ventilator“:** vierter Knopf im Rollen-`.segmented`; `UnitInput` Geschwindigkeit, Hilfetext zur Blasrichtung (seit Task_30: Austritt wählbar, siehe „Ausströmrichtung“).
 - **Kennzahlen** im Messbereich unter der Energiebilanz (`.ed-balance`): Regime-Badge (ok/warn/error = laminar / unteraufgelöst / turbulent; immer Form + Text), Ra, Re, Pr, Nu je Wärmestromsensor, Boussinesq-Warnung als `badge--warn`.
 - **„Stationär lösen“** mit Strömung deaktiviert, Begründung als Tooltip.

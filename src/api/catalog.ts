@@ -1379,7 +1379,7 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "scene",
     edit: true,
     summary:
-      "Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow (mit flow.tracer.diffusivity für die Markierung und flow.humidity {ambient 0…1, pressure Pa, diffusivity m²/s, buoyancy} für die Luftfeuchte), radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.",
+      "Ändert Eigenschaften der Szene: name, domain, grid, initialTemperature, depth, background, boundary (je Seite), flow (mit flow.tracer.diffusivity für die Markierung, flow.humidity {ambient 0…1, pressure Pa, diffusivity m²/s, buoyancy} für die Luftfeuchte und flow.boundary.<Seite>.temperature (K)/humidity (0…1) für den Zustand einströmender Luft an inlet/outlet), radiation, sun, gravity (null schaltet aus bzw. setzt gravity auf den Standard zurück). Werte in SI wie im Szenenformat.",
     params: { changes: { type: "json", description: "Änderungen (Felder wie im Szenenformat)" } },
     returns: "true",
     example: { changes: { grid: { nx: 128, ny: 64 } } },

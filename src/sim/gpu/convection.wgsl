@@ -28,7 +28,7 @@ struct Prm {
   dy: f32,
   /// g β, m/(s²·K)
   gbeta: f32,
-  /// T_b − T_ref (Bezug des Auftriebs, Temperatur einströmenden Fluids)
+  /// T_b − T_ref (Bezug des Auftriebs)
   thb: f32,
   /// ρ c_p des Fluids, J/(m³·K)
   cf: f32,
@@ -43,6 +43,8 @@ struct Prm {
   qr: f32,
   _p1: u32,
   _p2: u32,
+  /// Temperatur einströmenden Fluids je Seite (Task_63) − T_ref: (West, Ost, Süd, Nord)
+  thin: vec4f,
 }
 
 struct TauScale {
@@ -232,7 +234,7 @@ fn hx(i: u32, j: u32) -> f32 {
   let row = j * nx;
   if (i == 0u) {
     if (F > 0.0) {
-      return prm.cf * F * prm.thb;
+      return prm.cf * F * prm.thin.x;
     }
     return prm.cf * F * th(row);
   }
@@ -240,7 +242,7 @@ fn hx(i: u32, j: u32) -> f32 {
     if (F > 0.0) {
       return prm.cf * F * th(row + nx - 1u);
     }
-    return prm.cf * F * prm.thb;
+    return prm.cf * F * prm.thin.y;
   }
   let hl = i >= 2u;
   let hr = i + 1u < nx;
@@ -264,7 +266,7 @@ fn hy(i: u32, j: u32) -> f32 {
   let ny = prm.ny;
   if (j == 0u) {
     if (F > 0.0) {
-      return prm.cf * F * prm.thb;
+      return prm.cf * F * prm.thin.z;
     }
     return prm.cf * F * th(i);
   }
@@ -272,7 +274,7 @@ fn hy(i: u32, j: u32) -> f32 {
     if (F > 0.0) {
       return prm.cf * F * th((ny - 1u) * nx + i);
     }
-    return prm.cf * F * prm.thb;
+    return prm.cf * F * prm.thin.w;
   }
   let hl = j >= 2u;
   let hr = j + 1u < ny;

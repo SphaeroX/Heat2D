@@ -18,8 +18,10 @@ struct Prm {
   dy: f32,
   /// Diffusivität D, m²/s
   diff: f32,
-  /// Wert einströmenden Fluids (Differenzform)
+  /// Füllwert neu geöffneter Zellen (Differenzform)
   win: f32,
+  /// Wert einströmenden Fluids je Seite (Task_63): (West, Ost, Süd, Nord)
+  wside: vec4f,
 }
 
 /// Volumenströme: erst die u-, dann die v-Flächen (Puffer der Konvektion)
@@ -90,7 +92,7 @@ fn fx(i: u32, j: u32) -> f32 {
   if (F != 0.0) {
     if (i == 0u) {
       if (F > 0.0) {
-        a = F * prm.win;
+        a = F * prm.wside.x;
       } else {
         a = F * ws(row);
       }
@@ -98,7 +100,7 @@ fn fx(i: u32, j: u32) -> f32 {
       if (F > 0.0) {
         a = F * ws(row + nx - 1u);
       } else {
-        a = F * prm.win;
+        a = F * prm.wside.y;
       }
     } else {
       let hl = i >= 2u;
@@ -128,7 +130,7 @@ fn fy(i: u32, j: u32) -> f32 {
   if (F != 0.0) {
     if (j == 0u) {
       if (F > 0.0) {
-        a = F * prm.win;
+        a = F * prm.wside.z;
       } else {
         a = F * ws(i);
       }
@@ -136,7 +138,7 @@ fn fy(i: u32, j: u32) -> f32 {
       if (F > 0.0) {
         a = F * ws((ny - 1u) * nx + i);
       } else {
-        a = F * prm.win;
+        a = F * prm.wside.w;
       }
     } else {
       let hl = j >= 2u;
@@ -185,7 +187,7 @@ fn stage(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 /// Nach Geometrie- oder Wertewechsel: Zellen ohne Fluid erhalten den Platzhalter, neu geöffnete Zellen
-/// (noch Platzhalter) den Einströmwert
+/// (noch Platzhalter) den Füllwert
 @compute @workgroup_size(WG2, WG2)
 fn sanitize(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;

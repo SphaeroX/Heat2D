@@ -259,6 +259,11 @@ export const en: Record<MessageKey, string> = {
   "flow.inlet": "Inlet",
   "flow.outlet": "Outlet",
   "flow.velocity": "Velocity",
+  "flow.inflowOwn": "Own supply air",
+  "flow.inflowHint":
+    "Air entering on this side has its own temperature and humidity; off: ambient air (initial temperature, ambient humidity)",
+  "flow.inflowTemperature": "Supply air temperature",
+  "flow.inflowHumidity": "Supply air humidity",
   "inspector.roleFan": "Fan",
   "inspector.fanSpeed": "Velocity",
   "inspector.fanHint":

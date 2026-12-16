@@ -2,6 +2,7 @@
 // einen kleinen Buffer; die Kopie geht in einen freien Staging-Buffer eines Rings und wird asynchron
 // gelesen (kein Stocken, kein Readback pro Teilschritt). Formeln: `src/sim/sensors/program.ts`. Kein DOM.
 
+import { type Inflow, shiftInflow, sideArray } from "../inflow";
 import {
   hygrometerValue,
   SENSOR_KIND,
@@ -33,9 +34,9 @@ export interface SensorSource {
   v?: GPUBuffer;
   /**
    * Enthalpiestrom der Wärmestromsensoren (Task_37): Volumenströme der Kopplung (erst u-, dann v-Flächen),
-   * ρc_p des Fluids und Temperatur einströmenden Fluids (K). Fehlt: kein Enthalpiestrom.
+   * ρc_p des Fluids und Temperatur einströmenden Fluids (K; Zahl oder je Seite, Task_63). Fehlt: kein Enthalpiestrom.
    */
-  advection?: { fl: GPUBuffer; cf: number; tin: number };
+  advection?: { fl: GPUBuffer; cf: number; tin: Inflow };
   /** Radiosität je Flächenstück (Reihenfolge des Modells, mit dem das Programm übersetzt wurde) */
   radiosity?: GPUBuffer;
   /** Markierungsanteil je Zelle (Task_60, `GpuScalars`); Zellen ohne Fluid tragen `SCALAR_NO_FLUID` */
@@ -168,7 +169,7 @@ export class GpuSensorProbe {
     });
     this.partsUniform = device.createBuffer({
       label: "sensor-parts-params",
-      size: 32,
+      size: 48,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
   }
@@ -370,14 +371,10 @@ export class GpuSensorProbe {
     const hum = src.humidity && prog.kinds.includes(SENSOR_KIND.hygrometer) ? src.humidity : null;
     const flags = partFlags | (marker ? 4 : 0) | (hum ? 8 : 0);
     if (partFlags !== 0) {
-      const pu = new ArrayBuffer(32);
+      const pu = new ArrayBuffer(48);
       new Uint32Array(pu, 0, 4).set([src.nx, src.ny, prog.count, flags]);
-      new Float32Array(pu, 16, 4).set([
-        src.dx,
-        src.dy,
-        src.advection?.cf ?? 0,
-        (src.advection?.tin ?? src.tRef) - src.tRef,
-      ]);
+      new Float32Array(pu, 16, 4).set([src.dx, src.dy, src.advection?.cf ?? 0, 0]);
+      new Float32Array(pu, 32, 4).set(sideArray(shiftInflow(src.advection?.tin ?? src.tRef, src.tRef)));
       this.device.queue.writeBuffer(this.partsUniform, 0, pu);
       const pp = encoder.beginComputePass({ label: "sensor-parts" });
       pp.setPipeline(this.partsPipeline);

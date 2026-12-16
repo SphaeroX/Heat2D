@@ -97,8 +97,10 @@ Materialien liegen **in der Datei** (selbstständig, unabhängig von einer Bibli
 |---|---|---|
 | `"wall"` | `velocity` (m/s, optional, endlich) | Haftwand; `velocity` = Tangentialgeschwindigkeit einer bewegten Wand (Süd/Nord in +x, West/Ost in +y) |
 | `"slip"` | – | Gleitwand (keine Reibung, kein Durchfluss) |
-| `"inlet"` | `velocity` (m/s, > 0), `profile` (optional `"uniform"` \| `"parabolic"`) | Geschwindigkeitseinlass: mittlere Geschwindigkeit in das Gebiet; parabolisch = Spitze 1,5 × Mittel |
-| `"outlet"` | – | offener Auslass: Druck 0, Rückströmung zugelassen (Gesamtdruck-Bedingung) |
+| `"inlet"` | `velocity` (m/s, > 0), `profile` (optional `"uniform"` \| `"parabolic"`), `temperature`, `humidity` (optional, s. u.) | Geschwindigkeitseinlass: mittlere Geschwindigkeit in das Gebiet; parabolisch = Spitze 1,5 × Mittel |
+| `"outlet"` | `temperature`, `humidity` (optional, s. u.) | offener Auslass: Druck 0, Rückströmung zugelassen (Gesamtdruck-Bedingung) |
+
+**Einströmzustand je Seite** (seit Task_63, optional, kein Versionssprung): `inlet` und `outlet` können den Zustand der Luft tragen, die an dieser Seite einströmt (am Auslass nur bei Rückströmung): `temperature` in K (> 0; fehlt: `initialTemperature` der Szene) und `humidity` als relative Feuchte 0…1 **bei dieser Temperatur** (fehlt: Umgebungsfeuchte, d. h. dieselbe absolute Feuchte q_b wie die Umgebung; wirkt nur mit `flow.humidity`). Ohne beide Felder strömt wie bisher der Umgebungszustand ein (bitgleich). Die Markierung strömt immer mit 0 ein. Der Auftriebsbezug bleibt `initialTemperature`. Beispiel Zuluft 18 °C/40 %: `{ "type": "inlet", "velocity": 0.2, "temperature": 291.15, "humidity": 0.4 }`.
 
 Schema und Randformeln: [`research/Task_13-stroemung-projektion.md`](research/Task_13-stroemung-projektion.md), Abschnitt 3.6. Die Einheiten `viscosity` („Pa·s“) und `velocity` („m/s“) stehen seit Task_13 im Kopf `units`, `expansion` („1/K“) seit Task_14; ältere Dateien ohne sie bleiben gültig.
 

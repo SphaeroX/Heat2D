@@ -25,6 +25,7 @@
 
 import type { SensorGeometry } from "../../core/scene/types";
 import { dewPoint, mixingRatio, relativeHumidity } from "../humidity";
+import type { Inflow } from "../inflow";
 import type { RadiationModel } from "../radiation/model";
 import type { Coefficients } from "../ref/coefficients";
 import { advectiveFaceFlux } from "../ref/convection";
@@ -323,7 +324,7 @@ export interface FluxExtras {
    * Enthalpiestrom: Volumenströme je MAC-Fläche (m²/s, `faceFluxes`), ρc_p des Fluids, Temperatur
    * einströmenden Fluids und Bezugstemperatur T_ref (K).
    */
-  advection?: { fu: ArrayLike<number>; fv: ArrayLike<number>; cf: number; tin: number; tRef: number };
+  advection?: { fu: ArrayLike<number>; fv: ArrayLike<number>; cf: number; tin: Inflow; tRef: number };
   /** Radiosität J je Flächenstück des Strahlungsmodells, mit dem das Programm übersetzt wurde (W/m²) */
   radiosity?: ArrayLike<number>;
   /** Markierungsanteil c je Zelle (Task_60); NaN in Zellen ohne Fluid */

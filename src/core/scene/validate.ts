@@ -18,6 +18,7 @@ import {
   type FlowSettings,
   type Geometry,
   type Gravity,
+  type InflowState,
   isTextureId,
   type Material,
   type Particle,
@@ -317,22 +318,37 @@ function flowBoundary(v: unknown, path: string): FlowBoundary {
       return o.velocity === undefined ? { type } : { type, velocity: num(o, "velocity", path) };
     }
     case "slip":
-    case "outlet":
       obj(v, path, ["type"]);
       return { type };
+    case "outlet": {
+      const o = obj(v, path, ["type"], ["temperature", "humidity"]);
+      return { type, ...inflowState(o, path) };
+    }
     case "inlet": {
-      const o = obj(v, path, ["type", "velocity"], ["profile"]);
+      const o = obj(v, path, ["type", "velocity"], ["profile", "temperature", "humidity"]);
       const b: FlowBoundary = { type, velocity: num(o, "velocity", path, "positive") };
       if (o.profile !== undefined) {
         if (o.profile !== "uniform" && o.profile !== "parabolic")
           fail(join(path, "profile"), 'muss "uniform" oder "parabolic" sein');
         b.profile = o.profile as "uniform" | "parabolic";
       }
-      return b;
+      return { ...b, ...inflowState(o, path) };
     }
     default:
       return fail(join(path, "type"), 'muss "wall", "slip", "inlet" oder "outlet" sein');
   }
+}
+
+/** Einströmzustand eines offenen Rands (Task_63): Temperatur > 0 K, relative Feuchte 0…1. */
+function inflowState(o: Obj, path: string): InflowState {
+  const s: InflowState = {};
+  if (o.temperature !== undefined) s.temperature = num(o, "temperature", path, "positive");
+  if (o.humidity !== undefined) {
+    const h = num(o, "humidity", path, "nonneg");
+    if (h > 1) fail(join(path, "humidity"), "muss zwischen 0 und 1 liegen");
+    s.humidity = h;
+  }
+  return s;
 }
 
 function flowSettings(v: unknown, path: string, materials: Record<string, Material>): FlowSettings {

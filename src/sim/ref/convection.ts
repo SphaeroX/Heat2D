@@ -3,6 +3,7 @@
 // Advektion + Leitung (3.2), Auftrieb in beiden Strömungsstufen (3.3), Bilanz (3.4).
 // Temperaturen in K (oder beliebig verschoben), Flüsse je Meter Tiefe.
 
+import { type Inflow, type SideValues, sideValue } from "../inflow";
 import type { Coefficients } from "./coefficients";
 import {
   type FlowGeometry,
@@ -31,6 +32,8 @@ export interface ConvectionParams {
   gBeta: number;
   /** Bezugstemperatur des Auftriebs und Temperatur einströmenden Fluids, K (bzw. gleich verschoben wie T) */
   tb: number;
+  /** Temperatur einströmenden Fluids je Seite (Task_63), K; fehlt: `tb` an allen Seiten */
+  tin?: SideValues;
   /**
    * Richtung der Schwerkraft (Task_32): gleichförmig als Einheitsvektor von g (fehlt: (0, −1), bisheriger
    * v-Pfad) oder radial zum Zentrum (x, y in m, Ursprung linke untere Gebietsecke). Betrag steckt in gBeta.
@@ -198,7 +201,7 @@ export function emptyAdvectionPower(): AdvectionPower {
 
 /**
  * Advektive Wärmeströme je MAC-Fläche (W/m, positiv in +x bzw. +y): ρc_p F T_Fläche mit MUSCL (van Leer),
- * am Gebietsrand einströmend `tin`, ausströmend T_p. Gemeinsam für `advectionRate` und die
+ * am Gebietsrand einströmend `tin` (Zahl oder Wert je Seite, Task_63), ausströmend T_p. Gemeinsam für `advectionRate` und die
  * Wärmestromsensoren (Task_37) – dieselbe Funktion von beiden Seiten.
  */
 export function advectiveFaceFlux(
@@ -208,23 +211,27 @@ export function advectiveFaceFlux(
   fu: ArrayLike<number>,
   fv: ArrayLike<number>,
   cf: number,
-  tin: number,
+  tin: Inflow,
 ): { hx: (i: number, j: number) => number; hy: (i: number, j: number) => number } {
+  const tw = sideValue(tin, "west");
+  const te = sideValue(tin, "east");
+  const ts = sideValue(tin, "south");
+  const tn = sideValue(tin, "north");
   const t = (i: number, j: number) => T[j * nx + i] as number;
   const tOr = (i: number, j: number) => (i >= 0 && i < nx && j >= 0 && j < ny ? t(i, j) : Number.NaN);
   // Wärmestrom durch die x-Fläche (i, j) zwischen Zelle (i−1, j) und (i, j), positiv in +x
   const hx = (i: number, j: number): number => {
     const F = fu[uIndex(nx, i, j)] as number;
     if (F === 0) return 0;
-    if (i === 0) return cf * F * (F > 0 ? tin : t(0, j));
-    if (i === nx) return cf * F * (F > 0 ? t(nx - 1, j) : tin);
+    if (i === 0) return cf * F * (F > 0 ? tw : t(0, j));
+    if (i === nx) return cf * F * (F > 0 ? t(nx - 1, j) : te);
     return cf * F * muscl(F, tOr(i - 2, j), t(i - 1, j), t(i, j), tOr(i + 1, j));
   };
   const hy = (i: number, j: number): number => {
     const F = fv[vIndex(nx, i, j)] as number;
     if (F === 0) return 0;
-    if (j === 0) return cf * F * (F > 0 ? tin : t(i, 0));
-    if (j === ny) return cf * F * (F > 0 ? t(i, ny - 1) : tin);
+    if (j === 0) return cf * F * (F > 0 ? ts : t(i, 0));
+    if (j === ny) return cf * F * (F > 0 ? t(i, ny - 1) : tn);
     return cf * F * muscl(F, tOr(i, j - 2), t(i, j - 1), t(i, j), tOr(i, j + 1));
   };
   return { hx, hy };
@@ -245,7 +252,7 @@ export function advectionRate(
   fu: Float64Array,
   fv: Float64Array,
   cf: number,
-  tin: number,
+  tin: Inflow,
   out: Float64Array = new Float64Array(T.length),
   power?: AdvectionPower,
 ): Float64Array {
@@ -285,7 +292,8 @@ export function advectionRate(
 export interface CoupledScalar {
   w: Float64Array;
   D: number;
-  win: number;
+  /** Wert einströmenden Fluids: Zahl oder je Seite (Task_63) */
+  win: Inflow;
   /**
    * Auftriebsanteil (Task_61) r in K je Einheit von w: der Auftrieb rechnet mit T + r·w (Feuchte: r = β_q/β,
    * virtuelle Temperatur); fehlt bzw. 0: passiv
@@ -387,7 +395,7 @@ export function stepCoupled(
   const rate = (T: Float64Array, w: number, acc: CoupledStepResult): Float64Array => {
     const r = netHeatInflow(coef, T);
     const pw = emptyAdvectionPower();
-    const a = advectionRate(nx, ny, fixed, T, fu, fv, params.cf, params.tb, undefined, pw);
+    const a = advectionRate(nx, ny, fixed, T, fu, fv, params.cf, params.tin ?? params.tb, undefined, pw);
     // Leitung über Ränder und aus festen Zellen (wie energy.ts powerTerms)
     for (const side of SIDES) {
       const { A, Tb, B } = coef.sides[side];

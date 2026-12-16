@@ -4,6 +4,16 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.5.1] – 2026-12-16
+
+### Neu
+
+- **Eigene Zuluft je Seite:** An Einlass und Auslass lassen sich Temperatur und relative Feuchte der einströmenden Luft einstellen (Szenen-Tab „Eigene Zuluft“, `flow.boundary.<Seite>.temperature`/`humidity`), z. B. Lüftung mit 18 °C/40 % oder zwei Fassaden mit verschiedenem Außenklima. Energie- und Wasserbilanz sowie Wärmestromsensoren rechnen mit dem Wert der jeweiligen Seite.
+
+### Behoben
+
+- Eine Änderung an einem Strömungsrand im Szenen-Tab schaltete die Luftfeuchte (und eine eigene Fluidwahl bzw. Markierungs-Diffusivität) ab.
+
 ## [1.5.0] – 2026-12-16
 
 ### Neu

@@ -38,6 +38,8 @@ import {
   FLOW_BOUNDARY_TYPES,
   type FlowBoundaryType,
   flowBoundaryWithType,
+  hasInflowState,
+  withInflowState,
 } from "../editor/flow";
 import {
   type GravityPresetId,
@@ -311,7 +313,11 @@ function dissolve() {
 }
 function setFlowBoundary(side: Side, b: FlowBoundary) {
   if (!doc.flow) return;
-  onCommand({ type: "updateScene", changes: { flow: { boundary: { ...doc.flow.boundary, [side]: b } } } });
+  // übrige Strömungseinstellungen (Fluid, Tracer, Feuchte) bleiben erhalten
+  onCommand({
+    type: "updateScene",
+    changes: { flow: { ...doc.flow, boundary: { ...doc.flow.boundary, [side]: b } } },
+  });
 }
 
 // Strahlung (Task_16): an/aus und Strahlungsrand je Seite
@@ -743,6 +749,24 @@ function domain(axis: "width" | "height", v: number) {
                   <div class="field-row"><span class="label">{t("flow.velocity")}</span>
                     <UnitInput value={b.velocity} kind="velocity" {locale} digits={2} min={1e-6} label={`${sideName} ${t("flow.velocity")}`} testid={`flow-${side}-velocity`} onCommit={(v) => setFlowBoundary(side, { ...b, velocity: v })} />
                   </div>
+                </div>
+              {/if}
+              {#if b.type === "inlet" || b.type === "outlet"}
+                {@const own = hasInflowState(b)}
+                <div class="bnd-params">
+                  <Switch checked={own} title={t("flow.inflowHint")} testid={`flow-${side}-own`} onchange={(on) => setFlowBoundary(side, withInflowState(b, on, doc.initialTemperature, doc.flow?.humidity?.ambient ?? null))}>{t("flow.inflowOwn")}</Switch>
+                  {#if own}
+                    <div class="field-row"><span class="label">{t("flow.inflowTemperature")}</span>
+                      <UnitInput value={b.temperature ?? doc.initialTemperature} kind="temperature" unit={units.temperature} {locale} label={`${sideName} ${t("flow.inflowTemperature")}`} testid={`flow-${side}-temperature`} onCommit={(v) => setFlowBoundary(side, { ...b, temperature: v })} />
+                    </div>
+                    {#if doc.flow.humidity}
+                      {@const phi = b.humidity ?? doc.flow.humidity.ambient}
+                      <div class="field-row"><span class="label">{t("flow.inflowHumidity")}</span>
+                        <UnitInput value={phi} kind="fraction" unit="%" {locale} digits={1} min={0} label={`${sideName} ${t("flow.inflowHumidity")}`} testid={`flow-${side}-humidity`} onCommit={(v) => setFlowBoundary(side, { ...b, humidity: Math.min(1, Math.max(0, v)) })} />
+                      </div>
+                      <p class="help" data-testid={`flow-${side}-humidity-state`}>{humidityState(b.temperature ?? doc.initialTemperature, phi)}</p>
+                    {/if}
+                  {/if}
                 </div>
               {/if}
             {/each}

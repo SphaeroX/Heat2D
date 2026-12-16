@@ -5,6 +5,7 @@
 // Kapazität ε_eff·V mit ε_eff = max(ε, θ_W, θ_E, θ_S, θ_N) (5.2): angeschnittene Zellen halten die CFL-Schranke.
 // Gebietsränder: einströmend w_in, ausströmend w_P, keine Diffusion über den Rand.
 
+import type { Inflow } from "../inflow";
 import { advectiveFaceFlux } from "./convection";
 import { type FlowGeometry, type FlowProblem, uIndex, vIndex } from "./flow";
 
@@ -58,7 +59,7 @@ export function scalarRate(
   fu: ArrayLike<number>,
   fv: ArrayLike<number>,
   D: number,
-  win: number,
+  win: Inflow,
   out: Float64Array = new Float64Array(w.length),
 ): Float64Array {
   const { nx, ny, dx, dy, tu, tv, eps } = sg;
@@ -97,7 +98,7 @@ export function stepScalar(
   fv: ArrayLike<number>,
   dt: number,
   D: number,
-  win: number,
+  win: Inflow,
 ): Float64Array {
   const n = w.length;
   const vol = sg.dx * sg.dy;

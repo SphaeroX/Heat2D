@@ -38,6 +38,7 @@ import { blockMean, FrameJournal, type HistoryThumb } from "../sim/history/journ
 import { emptyHistoryInfo, type HistoryEntryInfo, type HistoryInfo, HistoryRing } from "../sim/history/ring";
 import { dewPoint, mixingRatio } from "../sim/humidity";
 import { HUMIDITY_VIEW_MODE } from "../sim/humidity-view";
+import { inflowHumidity, inflowTemperature } from "../sim/inflow";
 import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
 import { ParticleRunner, type ParticleView } from "../sim/particles/runner";
 import { RadiationClient, radiationKey, sunExtrasKey } from "../sim/radiation/client";
@@ -940,11 +941,13 @@ export class SimRuntime implements Runtime {
     }
     const fl = sceneFluid(doc);
     const grav = buoyancyOf(doc);
+    const tin = inflowTemperature(doc);
     const params: ConvectionGpuParams = {
       cf: fl.rho * fl.cp,
       gBeta: grav.g * fl.beta,
       tb: doc.initialTemperature,
       gravity: grav.gravity,
+      ...(tin ? { tin } : {}),
     };
     if (!this.conv || this.conv.heat !== s || this.conv.flow !== f) {
       this.disposeConv(true);
@@ -978,6 +981,7 @@ export class SimRuntime implements Runtime {
     }
     const beta = sceneFluid(doc).beta;
     const r = humidityBuoyancyRatio(hs, beta);
+    const hwin = inflowHumidity(doc, hs) ?? 0;
     const shapes = doc.shapes
       .filter((s) => s.marked || s.initialHumidity !== undefined)
       .map((s) =>
@@ -1005,7 +1009,7 @@ export class SimRuntime implements Runtime {
       this.humidity = null;
       if (hs && hw) {
         slot.humidity = specs.length;
-        specs.push({ w: hw, D: hs.diffusivity, win: 0, ...(r !== 0 ? { buoyancy: r } : {}) });
+        specs.push({ w: hw, D: hs.diffusivity, win: hwin, ...(r !== 0 ? { buoyancy: r } : {}) });
         let lo = 0;
         let hi = 0;
         for (const v of hw) {
@@ -1033,6 +1037,8 @@ export class SimRuntime implements Runtime {
       this.markerKey = specs.length > 0 ? key : "";
     } else {
       conv.refreshScalarGeometry();
+      // Einströmwert der Feuchte (Task_63) ohne Neuanlage des Felds
+      if (this.scalarSlot.humidity >= 0) conv.scalars?.setInflow(this.scalarSlot.humidity, hwin);
     }
     this.syncRenderedField();
   }
@@ -1274,7 +1280,7 @@ export class SimRuntime implements Runtime {
     // Enthalpiestrom (Task_37) nur mit gekoppelter Temperatur
     const advection =
       c && c.heat === solver && c.flow === f
-        ? { advection: { fl: c.faceFluxes, cf: c.parameters.cf, tin: c.parameters.tb } }
+        ? { advection: { fl: c.faceFluxes, cf: c.parameters.cf, tin: c.parameters.tin ?? c.parameters.tb } }
         : {};
     const own = !!c && c.heat === solver && c.flow === f;
     const mk = own ? this.scalarBuffer("marker") : null;

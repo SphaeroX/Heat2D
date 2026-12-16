@@ -36,10 +36,17 @@ Erledigt: [`docs/research/Task_59-luftaustausch-feuchte.md`](../../docs/research
 
 ## Abschluss-Checkliste
 
-- [ ] "Research vorab" geprüft und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests permanent in `tests/` und grün
-- [ ] "Erkenntnisse für Folge-Agenten" ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] "Research vorab" geprüft und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests permanent in `tests/` und grün
+- [x] "Erkenntnisse für Folge-Agenten" ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
+
+- **Umgesetzt (2026-12-16):** `InflowState` (`temperature` K, `humidity` 0…1 bei dieser Temperatur) an `inlet`/`outlet`, geprüft in `validate.ts`; Modul `src/sim/inflow.ts` mit `Inflow` = Zahl oder `SideValues`. f64: `advectiveFaceFlux`/`advectionRate` (`ConvectionParams.tin`), `scalarRate`/`stepScalar` (`CoupledScalar.win`), Sensor-Enthalpie (`FluxExtras.advection.tin`). GPU: `convection.wgsl` `Prm.thin` (vec4 ab Byte 64, Puffer 80 Byte), `scalar.wgsl` `Prm.wside` (vec4 ab Byte 32, 48 Byte), `sensor-parts.wgsl` `PartsPrm.thin` (48 Byte). Der Auftriebsbezug bleibt `thb` = T_b; nur das Einströmen nutzt die Werte je Seite.
+- **Semantik (Entscheidung per Delegation):** fehlt `temperature`, gilt T_b; fehlt `humidity`, strömt q_b ein (dieselbe absolute Feuchte wie die Umgebung), auch bei eigener Temperatur. Markierung strömt immer mit 0 ein. Neu geöffnete Skalarzellen auf der GPU erhalten bei Werten je Seite 0 (Umgebungszustand). Ohne eigene Werte liefert `inflowTemperature` null → Löser mit der Zahl T_b, bitgleich.
+- **Ergebnisse:** f64-Kanal 40 × 10: Randposten West = Δt·ρc_p·T_ein·ΣF auf 10⁻¹², Zellbilanz 10⁻⁹, stationär T_aus = T_ein + P/(ρc_p ΣF) auf 10⁻⁹, Skalar-Zustrom 10⁻¹²; GPU ↔ f64 (64 × 16, 40 Teilschritte) T, u, w < 10⁻⁴ der Spannen; Sensor-Enthalpie West/Ost = ρc_p ΣF (T_Seite − T_ref).
+- **Laufzeit:** `SimRuntime.updateConvection` setzt `tin`, `syncMarker` den Feuchte-Einströmwert; bei unverändertem Skalar-Schlüssel ändert `GpuScalars.setInflow` nur die Parameter (das Feld bleibt).
+- **Nebenbefund behoben:** `setFlowBoundary` im Inspector ersetzte das ganze `flow`-Objekt – jede Randänderung im Szenen-Tab schaltete Feuchte, Markierungs-Diffusivität und Fluidwahl ab (seit Task_61 bzw. Task_31 unbemerkt). Jetzt `{ ...doc.flow, boundary }`, geprüft in `tests/browser/ui/inflow.test.ts`.
+- **Offen:** Zeitprofile für Einlasswerte, Wind/Winddruck (Nicht-Ziele dieses Tasks); Pfeile an Einlass/Auslass im Feld (design.md, weiterhin offen). Sichtprüfung des Schalters „Eigene Zuluft“ durch den Nutzer.
