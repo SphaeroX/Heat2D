@@ -65,9 +65,9 @@ export const en: Record<MessageKey, string> = {
   "toolbar.spline.tooltip":
     "Spline (B): click = fit point, Shift+click = corner, drag = tangent; L/S/A switch line/spline/arc",
   "spline.hint":
-    "Click: fit point · Shift+click: corner (at a line junction: smooth) · Drag: tangent · L/S/Tab: line/spline · A: arc · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+    "Click: fit point · Shift+click: corner (at a line junction: smooth) · Drag: tangent · L/S/Tab: line/spline · A: arc · Start point, Enter or double-click: close · Shift+Enter: open as wall · Backspace: undo last point · Esc: cancel",
   "path.hint":
-    "Click: point · Shift: 15° · L/S/Tab: line/spline (junction with kink, Shift+S: smooth) · A: arc (A again: tangent) · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+    "Click: point · Shift: 15° · L/S/Tab: line/spline (junction with kink, Shift+S: smooth) · A: arc (A again: tangent) · Start point, Enter or double-click: close · Shift+Enter: open as wall · Backspace: undo last point · Esc: cancel",
   "path.mode": "Next segment",
   "path.mode.line": "Line",
   "path.mode.spline": "Spline",
@@ -77,10 +77,26 @@ export const en: Record<MessageKey, string> = {
   "path.mode.arc.tooltip":
     "Next segment as circular arc (A): click a point on the arc, then the end point; A or click again = tangent arc (end point only, joins smoothly)",
   "arc.hint":
-    "Arc: click a point on the arc, then the end point · A again: tangent arc · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+    "Arc: click a point on the arc, then the end point · A again: tangent arc · Start point, Enter or double-click: close · Shift+Enter: open as wall · Backspace: undo last point · Esc: cancel",
   "arc.hintTangent":
-    "Tangent arc: click sets the end point, the arc joins smoothly · A again: three-point arc · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+    "Tangent arc: click sets the end point, the arc joins smoothly · A again: three-point arc · Start point, Enter or double-click: close · Shift+Enter: open as wall · Backspace: undo last point · Esc: cancel",
   "arc.radius": "R",
+  "wall.group": "Wall (open polyline with thickness)",
+  "wall.label": "Wall",
+  "wall.thickness": "Wall thickness",
+  "wall.align": "Wall position relative to the line",
+  "wall.align.left": "Left",
+  "wall.align.center": "Centre",
+  "wall.align.right": "Right",
+  "wall.align.left.tooltip": "Wall to the left of the line (in drawing direction)",
+  "wall.align.center.tooltip": "Wall centred on the line",
+  "wall.align.right.tooltip": "Wall to the right of the line (in drawing direction)",
+  "wall.cap": "Wall ends",
+  "wall.cap.butt": "Butt",
+  "wall.cap.round": "Round",
+  "wall.finish": "Finish as wall",
+  "wall.finish.tooltip":
+    "Take the open polyline without closing it as a wall of this thickness (Shift+Enter or Shift+double-click)",
   "path.mode.spline.tooltip": "Next segment as spline (S); kink at the junction, Shift = smooth (tangent)",
   "toolbar.freehand.tooltip": "Freehand (F)",
   "toolbar.knife.tooltip": "Knife (K): drag a line across bodies to cut them, Shift snaps to 15°",
@@ -443,6 +459,12 @@ export const en: Record<MessageKey, string> = {
   "notice.airMass.noFluid": "An air mass needs a fluid in the scene (background or flow).",
   "notice.spline.tooFew": "Place at least three points to close a body.",
   "notice.arc.straight": "The points lie on a straight line – added as a straight segment.",
+  "notice.wall.tooFew": "Set at least two points for a wall.",
+  "notice.wall.thin":
+    "The wall is thinner than one cell – the grid resolves it only coarsely (refine the grid or draw it thicker).",
+  "notice.wall.overlap":
+    "The wall overlaps itself (tight curve, crossing or gap smaller than the thickness) – overlap merged.",
+  "notice.wall.invalid": "This polyline does not give a valid wall.",
   "notice.arc.tooLarge":
     "The arc would be almost a full circle (over 359°) – place the end point further from the start.",
   "notice.fillet.limited": "Radius too large – limited to half the edge length at some corners.",

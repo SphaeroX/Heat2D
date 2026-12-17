@@ -6,6 +6,8 @@ export type Shortcut =
   | { kind: "tool"; tool: Tool }
   | { kind: "delete" | "backspace" | "undo" | "redo" | "copy" | "paste" | "cut" | "duplicate" }
   | { kind: "escape" | "enter" | "playPause" | "step" | "fit" | "save" | "open" }
+  /** Umschalt+Enter: offenen Umriss des Pfad-Werkzeugs als Wand beenden (Task_75) */
+  | { kind: "finishWall" }
   /** Strg+Enter: stationär lösen (Task_11) */
   | { kind: "steady" }
   /** S: Sensor-Werkzeug (erneut drücken wechselt Thermometer → Wärmestrom → Bereichsmittel) */
@@ -88,6 +90,7 @@ export function shortcutFor(e: KeyLike): Shortcut | null {
     if (key === "z") return { kind: e.shiftKey ? "redo" : "undo" };
     return MOD_KEYS[key] ?? null;
   }
+  if (key === "Enter" && e.shiftKey) return { kind: "finishWall" };
   const tool = TOOL_KEYS[key];
   if (tool && !e.shiftKey) return { kind: "tool", tool };
   if (key === "s" && !e.shiftKey) return { kind: "sensor" };

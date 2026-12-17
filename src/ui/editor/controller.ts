@@ -35,6 +35,14 @@ import type {
   ShapeLock,
 } from "../../core/scene/types";
 import {
+  defaultWallThickness,
+  type WallAlign,
+  type WallCap,
+  WallError,
+  wallFromOutline,
+  wallTolerance,
+} from "../../core/scene/wall";
+import {
   autoNodes,
   deleteFitNode,
   insertFitNode,
@@ -240,6 +248,15 @@ export interface EditorOverlay {
   snap: { lines: [[number, number], [number, number]][]; point: [number, number] | null } | null;
   /** Versatz beim Verschieben (m) am Zeiger (Task_49) */
   offset: { dx: number; dy: number; at: [number, number] } | null;
+  /** Vorschau „Als Wand beenden“ (Task_75): Umriss der Wand (SVG-Pfad, Bildschirm); null ohne Vorschau */
+  wall?: { d: string } | null;
+}
+
+/** Einstellungen der Wand des Pfad-Werkzeugs (Task_75): Dicke (m), Lage zur Linie, Enden. */
+export interface WallSettings {
+  thickness: number;
+  align: WallAlign;
+  cap: WallCap;
 }
 
 type Gesture =
@@ -350,6 +367,14 @@ export class EditorController {
   private arcTangent = false;
   /** gesetzter Durchgangspunkt des Bogens über drei Punkte (Welt), bis der Endpunkt folgt */
   private arcVia: Point | null = null;
+  /** Wand (Task_75): Dicke (null = Standard aus der Zellgröße), Lage, Enden; Vorschau an/aus */
+  private wall: { thickness: number | null; align: WallAlign; cap: WallCap } = {
+    thickness: null,
+    align: "center",
+    cap: "butt",
+  };
+  private wallShown = false;
+  private wallCache: { key: unknown[]; contours: PathNode[][] | null } | null = null;
   /** Zeiger als nächster Punkt (Welt; Linie: mit 15°-Rastung, Spline: Fang) */
   private pathPointer: Point | null = null;
   private polyPointer: [number, number] | null = null;
@@ -463,6 +488,116 @@ export class EditorController {
     this.changed();
   }
 
+  /** Kann der offene Umriss als Wand beendet werden (Pfad-Werkzeug, ≥ 2 Punkte)? */
+  get wallReady(): boolean {
+    return isPathTool(this._tool) && this.pts.length >= 2;
+  }
+
+  /** Einstellungen der Wand (Task_75); Dicke ohne eigene Wahl: zwei Zellen (`defaultWallThickness`). */
+  wallSettings(): WallSettings {
+    return {
+      thickness: this.wall.thickness ?? defaultWallThickness(this.host.doc()),
+      align: this.wall.align,
+      cap: this.wall.cap,
+    };
+  }
+
+  /** Ändert Dicke (m, > 0), Lage bzw. Enden der Wand; gilt für „Als Wand beenden“ und die Vorschau. */
+  setWall(p: Partial<WallSettings>): void {
+    const t = p.thickness;
+    this.wall = {
+      thickness: t !== undefined && t > 0 && Number.isFinite(t) ? t : this.wall.thickness,
+      align: p.align ?? this.wall.align,
+      cap: p.cap ?? this.wall.cap,
+    };
+    this.changed();
+  }
+
+  /** Vorschau der Wand ein/aus (Umschalt gehalten bzw. Zeiger/Fokus im Wand-Bereich der Werkzeugleiste). */
+  setWallPreview(on: boolean): void {
+    if (this.wallShown === on) return;
+    this.wallShown = on;
+    // geschlossene Polygon-Vorschau ausblenden, solange die Wand gezeigt wird (kehrt mit der nächsten Bewegung zurück)
+    if (on && this.pts.length > 0) this.host.preview(null);
+    this.changed();
+  }
+
+  /**
+   * Beendet den offenen Umriss als Wand (Umschalt+Enter, Umschalt-Doppelklick, Knopf „Als Wand beenden“): ohne
+   * Schließkante, mit Dicke, Lage und Enden aus `wallSettings()` → Pfadform, eine Undo-Stufe. Hinweise:
+   * `wall.tooFew` (< 2 Punkte), `wall.thin` (dünner als eine Zelle), `wall.overlap` (Selbstüberschneidung
+   * zusammengefasst), `wall.invalid`, `arc.tooLarge`. @returns true, wenn eine Form entstanden ist
+   */
+  finishWall(): boolean {
+    if (!isPathTool(this._tool) || this.pts.length === 0) return false;
+    if (this.pts.length < 2) {
+      this.host.notify?.("wall.tooFew");
+      this.changed();
+      return false;
+    }
+    const doc = this.host.doc();
+    const ws = this.wallSettings();
+    let res: ReturnType<typeof wallFromOutline>;
+    try {
+      res = wallFromOutline(junctions(this.pts, this.segs, false), this.segs, {
+        ...ws,
+        tolerance: wallTolerance(doc),
+      });
+    } catch (e) {
+      this.host.notify?.(e instanceof WallError && e.code === "tooLarge" ? "arc.tooLarge" : "wall.invalid");
+      this.changed();
+      return false;
+    }
+    const pl = pathFromWorldContours(res.contours);
+    if (validatePath(pl.geometry) !== null) {
+      this.host.notify?.("wall.invalid");
+      this.changed();
+      return false;
+    }
+    if (!this.commitNewShape("path", pl, () => this.clearOutline())) return false;
+    if (ws.thickness < Math.min(doc.domain.width / doc.grid.nx, doc.domain.height / doc.grid.ny))
+      this.host.notify?.("wall.thin");
+    if (res.overlap) this.host.notify?.("wall.overlap");
+    return true;
+  }
+
+  /** Umriss der Wand-Vorschau (Welt), zwischengespeichert je Punktfolge und Einstellung; null bei Fehler. */
+  private wallPreviewContours(): PathNode[][] | null {
+    const doc = this.host.doc();
+    const ws = this.wallSettings();
+    const tol = wallTolerance(doc);
+    const key: unknown[] = [this.pts, this.segs, ws.thickness, ws.align, ws.cap, tol];
+    const c = this.wallCache;
+    if (c && c.key.length === key.length && c.key.every((k, i) => k === key[i])) return c.contours;
+    let contours: PathNode[][] | null = null;
+    try {
+      contours = wallFromOutline(junctions(this.pts, this.segs, false), this.segs, {
+        ...ws,
+        tolerance: tol,
+      }).contours;
+    } catch {
+      contours = null;
+    }
+    this.wallCache = { key, contours };
+    return contours;
+  }
+
+  private wallOverlay(): EditorOverlay["wall"] {
+    if (!this.wallShown || !isPathTool(this._tool) || this.pts.length < 2) return null;
+    const cs = this.wallPreviewContours();
+    if (!cs) return null;
+    const v = this.host.view();
+    let d = "";
+    for (const c of cs) {
+      c.forEach((n, i) => {
+        const [x, y] = worldToScreen(v, [n[0], n[1]]);
+        d += `${i === 0 ? "M" : " L"}${x} ${y}`;
+      });
+      d += " Z";
+    }
+    return { d };
+  }
+
   /** Tab: Modus des nächsten Abschnitts umschalten (Linie ↔ Spline, Bogen → Linie). */
   toggleSegmentMode(): void {
     this.setSegmentMode(this.segMode === "line" ? "spline" : "line");
@@ -493,6 +628,7 @@ export class EditorController {
       dims: this.dims,
       polygon,
       spline: this.splineOverlay(),
+      wall: this.wallOverlay(),
       stroke: g?.kind === "freehand" ? g.pts.slice() : null,
       knife: g?.kind === "knife" ? { a: [g.a[0], g.a[1]], b: [g.b[0], g.b[1]] } : null,
       nodes: this.nodesOverlay(),
@@ -1500,7 +1636,9 @@ export class EditorController {
   /** Doppelklick/Doppeltipp: Polygon schließen bzw. Form auswählen. @returns ID der Form unter dem Zeiger */
   doubleClick(p: PointerInput): string | null {
     if (isPathTool(this._tool)) {
-      this.finishPolygon();
+      // Umschalt-Doppelklick: offen als Wand übernehmen (Task_75)
+      if (p.shift) this.finishWall();
+      else this.finishPolygon();
       return null;
     }
     if (this._tool === "select" && this.nodeId) {
@@ -1661,6 +1799,10 @@ export class EditorController {
     const l0 = this.pts[this.pts.length - 1];
     const first: Point | undefined = f0 ? [f0.x, f0.y] : undefined;
     const last: Point | undefined = l0 ? [l0.x, l0.y] : undefined;
+    // Umschalt-Klick auf den letzten Punkt (Umschalt-Doppelklick): offen als Wand übernehmen (Task_75)
+    if (p.shift && last && this.pts.length >= 2 && dist(worldToScreen(v, last), [p.x, p.y]) <= r) {
+      if (this.finishWall()) return;
+    }
     if (this.canClose("line")) {
       if (
         (first && dist(worldToScreen(v, first), [p.x, p.y]) <= r) ||
@@ -1752,6 +1894,11 @@ export class EditorController {
 
   private polygonPreview(cur: Point): void {
     if (this.pts.length < 2) return;
+    // Wand-Vorschau (Task_75) statt geschlossenem Polygon
+    if (this.wallShown) {
+      this.host.preview(null);
+      return;
+    }
     const pts: Point[] = [...this.pts.map((q): Point => [q.x, q.y]), cur];
     if (!isSimplePolygon(pts)) return;
     this.showPreview(this.addCommand("polygon", polygonFromPoints(pts), "preview"));

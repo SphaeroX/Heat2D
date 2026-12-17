@@ -273,9 +273,13 @@ export interface OutlineSegment {
 /**
  * Punktfolge und Abschnittstypen eines geschlossenen Umrisses aus einer Segmentliste. Endet der letzte Abschnitt
  * auf dem Start, schließt er den Umriss; sonst schließt eine Linie. Ein Bogen braucht einen Vorgänger (der
- * erste Abschnitt ist eine Linie oder ein Spline, notfalls mit nur dem Startpunkt).
+ * erste Abschnitt ist eine Linie oder ein Spline, notfalls mit nur dem Startpunkt). `closed: false` (Task_75,
+ * Wand): offener Linienzug ohne Schließkante (`segs` eine Kante weniger als Punkte), mindestens zwei Punkte.
  */
-export function outlineFromSegments(segments: readonly OutlineSegment[]): {
+export function outlineFromSegments(
+  segments: readonly OutlineSegment[],
+  closed = true,
+): {
   points: MixedPoint[];
   segs: SegmentKind[];
 } {
@@ -320,6 +324,10 @@ export function outlineFromSegments(segments: readonly OutlineSegment[]): {
       points.push(p);
     });
   });
+  if (!closed) {
+    if (points.length < 2) throw new Error("segments: mindestens zwei Punkte");
+    return { points, segs };
+  }
   const first = points[0];
   const lastP = points[points.length - 1];
   if (first && lastP && points.length > 1 && first.x === lastP.x && first.y === lastP.y) {

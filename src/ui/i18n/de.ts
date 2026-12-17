@@ -65,9 +65,9 @@ export const de = {
   "toolbar.spline.tooltip":
     "Spline (B): Klick = Passpunkt, Umschalt+Klick = Ecke, Ziehen = Tangente; L/S/A wechseln Linie/Spline/Bogen",
   "spline.hint":
-    "Klick: Passpunkt · Umschalt+Klick: Ecke (am Übergang zur Linie: glatt) · Ziehen: Tangente · L/S/Tab: Linie/Spline · A: Bogen · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Klick: Passpunkt · Umschalt+Klick: Ecke (am Übergang zur Linie: glatt) · Ziehen: Tangente · L/S/Tab: Linie/Spline · A: Bogen · Startpunkt, Enter oder Doppelklick: schließen · Umschalt+Enter: offen als Wand · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "path.hint":
-    "Klick: Punkt · Umschalt: 15° · L/S/Tab: Linie/Spline (Übergang mit Knick, Umschalt+S: glatt) · A: Bogen (erneut A: tangential) · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Klick: Punkt · Umschalt: 15° · L/S/Tab: Linie/Spline (Übergang mit Knick, Umschalt+S: glatt) · A: Bogen (erneut A: tangential) · Startpunkt, Enter oder Doppelklick: schließen · Umschalt+Enter: offen als Wand · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "path.mode": "Nächster Abschnitt",
   "path.mode.line": "Linie",
   "path.mode.spline": "Spline",
@@ -77,10 +77,26 @@ export const de = {
   "path.mode.arc.tooltip":
     "Nächster Abschnitt als Kreisbogen (A): Klick auf einen Punkt des Bogens, dann auf den Endpunkt; erneut A bzw. Klick = tangential (nur Endpunkt, schließt glatt an)",
   "arc.hint":
-    "Bogen: Klick auf einen Punkt des Bogens, dann auf den Endpunkt · erneut A: tangentialer Bogen · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Bogen: Klick auf einen Punkt des Bogens, dann auf den Endpunkt · erneut A: tangentialer Bogen · Startpunkt, Enter oder Doppelklick: schließen · Umschalt+Enter: offen als Wand · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "arc.hintTangent":
-    "Tangentialer Bogen: Klick setzt den Endpunkt, der Bogen schließt glatt an · erneut A: Bogen über drei Punkte · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Tangentialer Bogen: Klick setzt den Endpunkt, der Bogen schließt glatt an · erneut A: Bogen über drei Punkte · Startpunkt, Enter oder Doppelklick: schließen · Umschalt+Enter: offen als Wand · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "arc.radius": "R",
+  "wall.group": "Wand (offener Linienzug mit Dicke)",
+  "wall.label": "Wand",
+  "wall.thickness": "Wanddicke",
+  "wall.align": "Lage der Wand zur Linie",
+  "wall.align.left": "Links",
+  "wall.align.center": "Mitte",
+  "wall.align.right": "Rechts",
+  "wall.align.left.tooltip": "Wand links der Linie (in Zeichenrichtung)",
+  "wall.align.center.tooltip": "Wand mittig auf der Linie",
+  "wall.align.right.tooltip": "Wand rechts der Linie (in Zeichenrichtung)",
+  "wall.cap": "Enden der Wand",
+  "wall.cap.butt": "Stumpf",
+  "wall.cap.round": "Rund",
+  "wall.finish": "Als Wand beenden",
+  "wall.finish.tooltip":
+    "Offenen Linienzug ohne Schließen als Wand mit dieser Dicke übernehmen (Umschalt+Enter bzw. Umschalt-Doppelklick)",
   "path.mode.spline.tooltip":
     "Nächster Abschnitt als Spline (S); Übergang mit Knick, Umschalt = glatt (tangential)",
   "toolbar.freehand.tooltip": "Freihand (F)",
@@ -448,6 +464,12 @@ export const de = {
   "notice.airMass.noFluid": "Für eine Luftmasse braucht die Szene ein Fluid (Hintergrund oder Strömung).",
   "notice.spline.tooFew": "Für einen Körper mindestens drei Punkte setzen.",
   "notice.arc.straight": "Die Punkte liegen auf einer Geraden – als Strecke übernommen.",
+  "notice.wall.tooFew": "Für eine Wand mindestens zwei Punkte setzen.",
+  "notice.wall.thin":
+    "Die Wand ist dünner als eine Zelle – das Raster löst sie nur grob auf (Gitter verfeinern oder dicker zeichnen).",
+  "notice.wall.overlap":
+    "Die Wand überschneidet sich selbst (enge Kurve, Kreuzung oder Spalt kleiner als die Dicke) – Überlappung zusammengefasst.",
+  "notice.wall.invalid": "Aus diesem Linienzug entsteht keine gültige Wand.",
   "notice.arc.tooLarge": "Der Bogen wäre fast ein Vollkreis (über 359°) – Endpunkt weiter vom Start setzen.",
   "notice.fillet.limited": "Radius zu groß – an einigen Ecken auf die halbe Kantenlänge begrenzt.",
   "notice.fillet.skipped":

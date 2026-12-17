@@ -780,3 +780,26 @@ export function strokeOutline(
     p.flatMap((pt) => [pt.x * q, pt.y * q]),
   );
 }
+
+/**
+ * Vereinigung einfacher Polygone (x, y, x, y, …, Gebietskoordinaten), Füllregel nonzero – Stücke müssen gleich
+ * orientiert sein (gegen den Uhrzeigersinn). Ergebnis gerade-ungerade, Strecken (Task_75: Wand aus Rechtecken,
+ * Gehrungskeilen und Endkappen; `strokeOutline` verliert die Gegenseite, wenn der Krümmungsradius < halbe Dicke).
+ */
+export function unionContours(contours: readonly (readonly number[])[]): WorldContour[] {
+  let ext = 0;
+  for (const c of contours) for (const v of c) ext = Math.max(ext, Math.abs(v));
+  if (!(ext > 0)) return [];
+  const q = ext * 2 ** -30;
+  const paths: Paths64 = contours
+    .filter((c) => c.length >= 6)
+    .map((c) => {
+      const p: Path64 = [];
+      for (let i = 0; i + 1 < c.length; i += 2)
+        p.push({ x: Math.round((c[i] as number) / q), y: Math.round((c[i + 1] as number) / q) });
+      return p;
+    });
+  return treePaths(execute(ClipType.Union, paths, [], undefined, FillRule.NonZero)).map((p) =>
+    p.flatMap((pt) => [pt.x * q, pt.y * q]),
+  );
+}

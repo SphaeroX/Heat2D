@@ -85,6 +85,15 @@ import type {
 } from "../core/scene/types";
 import { COLOR_RE, TEXTURES } from "../core/scene/types";
 import { decodeScene } from "../core/scene/validate";
+import {
+  defaultWallThickness,
+  WALL_ALIGNS,
+  WALL_CAPS,
+  type WallAlign,
+  type WallCap,
+  wallFromSegments,
+  wallTolerance,
+} from "../core/scene/wall";
 import { type Frame, type TraceResult, type TraceSelection, traceImage, type UV } from "../core/trace/trace";
 import { TEMP_UNITS } from "../core/units/units";
 import { FIELD_COLORMAP_NAMES } from "../render/colormap";
@@ -298,8 +307,42 @@ function status(host: ApiHost) {
 const geometryOf = (
   p: Record<string, unknown>,
   d: SceneDocument,
-): { geometry: Geometry; x: number; y: number } => {
+): { geometry: Geometry; x: number; y: number; wall?: { overlap: boolean; thin: boolean } } => {
   const kind = p.kind as "rect" | "ellipse" | "polygon" | "path";
+  const open = p.closed === false;
+  // Wand (Task_75): offene Segmentliste mit Dicke; Wandparameter nur zusammen mit closed: false
+  if (!open)
+    for (const k of ["thickness", "align", "cap"])
+      if (p[k] !== undefined) throw new ApiError("invalid_params", `${k}: nur mit closed: false (Wand)`, k);
+  if (open) {
+    if (kind !== "path" || p.segments === undefined || p.contours !== undefined)
+      throw new ApiError("invalid_params", "closed: false nur mit kind path und segments (Wand)", "closed");
+    const t = (p.thickness as number | undefined) ?? defaultWallThickness(d);
+    if (!(t > 0) || !Number.isFinite(t))
+      throw new ApiError("invalid_params", "thickness: muss > 0 sein", "thickness");
+    let res: ReturnType<typeof wallFromSegments>;
+    try {
+      res = wallFromSegments(parseSegments(p.segments, d), {
+        thickness: t,
+        align: (p.align as WallAlign | undefined) ?? "center",
+        cap: (p.cap as WallCap | undefined) ?? "butt",
+        tolerance: wallTolerance(d),
+      });
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      throw new ApiError("invalid_params", `segments: ${(e as Error).message}`, "segments");
+    }
+    const pl = pathFromWorldContours(res.contours);
+    const err = validatePath(pl.geometry);
+    if (err) throw new ApiError("invalid_params", `segments: Wand ungültig (${err})`, "segments");
+    const cell = Math.min(d.domain.width / d.grid.nx, d.domain.height / d.grid.ny);
+    return {
+      geometry: pl.geometry,
+      x: pl.transform.x,
+      y: pl.transform.y,
+      wall: { overlap: res.overlap, thin: t < cell },
+    };
+  }
   if (kind === "path" && p.segments !== undefined) {
     if (p.contours !== undefined)
       throw new ApiError("invalid_params", "contours und segments nicht zugleich angeben", "segments");
@@ -360,6 +403,16 @@ const geometryOf = (
 
 /** Kontur aus einer Segmentliste (Task_72/73): Linien-, Spline- und Bogen-Abschnitte, Koordinaten auch mit Einheit. */
 function segmentsContour(raw: unknown, d: SceneDocument): PathNode[] {
+  const segs = parseSegments(raw, d);
+  try {
+    return pathFromSegments(segs);
+  } catch (e) {
+    throw new ApiError("invalid_params", (e as Error).message, "segments");
+  }
+}
+
+/** Segmentliste prüfen und in Meter umrechnen (geschlossener Umriss oder Wand). */
+function parseSegments(raw: unknown, d: SceneDocument): OutlineSegment[] {
   if (!Array.isArray(raw) || raw.length === 0)
     throw new ApiError("invalid_params", "segments: nicht leere Liste von Abschnitten erwartet", "segments");
   const depth = d.depth ?? 1;
@@ -406,11 +459,7 @@ function segmentsContour(raw: unknown, d: SceneDocument): PathNode[] {
       ...(o.corners ? { corners: o.corners as number[] } : {}),
     };
   });
-  try {
-    return pathFromSegments(segs);
-  } catch (e) {
-    throw new ApiError("invalid_params", (e as Error).message, "segments");
-  }
+  return segs;
 }
 
 const LOCK_TEXT = { size: "Größe", position: "Lage", rotation: "Drehung" } as const;
@@ -1654,6 +1703,30 @@ export const COMMANDS: readonly CommandDef[] = [
         description:
           "Pfadform aus Abschnitten (Task_72/73, statt contours): [{ type: line | spline, points: [[x, y], …], smooth?, corners? } | { type: arc, through?: [x, y], to: [x, y], smooth? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline liegt standardmäßig ein Knick; smooth: true macht den Anfangspunkt des Abschnitts zu einem glatten (tangentialen) Übergang (beim ersten Abschnitt: den Startpunkt); corners = Indizes in points für Eckpunkte innerhalb eines Splines. Bogen (arc): Kreisbogen vom Ende des vorigen Abschnitts über through nach to, ohne through tangential an den vorigen Abschnitt (Radius ergibt sich); kollineare Punkte ergeben eine Strecke, Öffnungswinkel über 359° wird abgewiesen, der erste Abschnitt ist kein Bogen. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit",
       },
+      closed: {
+        type: "boolean",
+        optional: true,
+        description:
+          "false: segments als offener Linienzug ohne Schließkante übernehmen und mit thickness zur Wand aufdicken (Task_75; Karosserieblech, Leitbleche) – Ergebnis ist eine geschlossene Pfadform aus Strecken, Kurven mit der Zerlegungstoleranz der Rasterung genähert, Selbstüberschneidungen vereinigt. Standard true",
+      },
+      thickness: L(
+        "Wanddicke bei closed: false (Standard zwei Zellen, auf eine gültige Ziffer aufgerundet)",
+        true,
+      ),
+      align: {
+        type: "string",
+        enum: [...WALL_ALIGNS],
+        optional: true,
+        description:
+          "Lage der Wand zur Linie bei closed: false: center (mittig, Standard), left bzw. right (ganz links/rechts in Zeichenrichtung)",
+      },
+      cap: {
+        type: "string",
+        enum: [...WALL_CAPS],
+        optional: true,
+        description:
+          "Enden der Wand bei closed: false: butt (stumpf, Standard) oder round (Halbkreis); Ecken mit Gehrung (Grenze 4, darüber gekappt)",
+      },
       rotation: {
         type: "number",
         quantity: "angle",
@@ -1681,7 +1754,8 @@ export const COMMANDS: readonly CommandDef[] = [
       },
       id: { type: "string", optional: true, description: "eigene ID (Standard: Typ-N)" },
     },
-    returns: "{ id }",
+    returns:
+      "{ id }; mit closed: false zusätzlich { overlap, thin } (Selbstüberschneidung vereinigt, Wand dünner als eine Zelle)",
     example: { kind: "rect", x: "120 mm", y: "50 mm", width: "30 mm", height: "10 mm", material: "copper" },
     run: (ctx, p) => {
       const d = ctx.host.doc();
@@ -1698,7 +1772,7 @@ export const COMMANDS: readonly CommandDef[] = [
         ...(p.container !== undefined ? { container: containerParam(p.container, ctx, "container") } : {}),
       };
       execChecked(ctx, { type: "addShape", shape });
-      return { id };
+      return g.wall ? { id, ...g.wall } : { id };
     },
   },
   {

@@ -129,6 +129,7 @@ import Switch from "./components/Switch.svelte";
 import TimeControls, { type Timing } from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
+import UnitInput from "./components/UnitInput.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
 import type { CpuRuntime } from "./cpu-runtime";
 import { desktopSmoke, systemGpus } from "./desktop";
@@ -1550,11 +1551,16 @@ let sensorKind = $state<SensorKind>("thermometer");
 let segMode = $state<"line" | "spline" | "arc">("line");
 /** Bogen-Modus tangential (Task_73) */
 let arcTangent = $state(false);
+/** Wand des Pfad-Werkzeugs (Task_75): Einstellungen und ob „Als Wand beenden“ möglich ist (≥ 2 Punkte) */
+let wallSet = $state(controller.wallSettings());
+let wallReady = $state(false);
 controller.subscribe(() => {
   const was = tool;
   tool = controller.tool;
   segMode = controller.segmentMode;
   arcTangent = controller.arcTangential;
+  wallSet = controller.wallSettings();
+  wallReady = controller.wallReady;
   if (isSensorTool(tool)) sensorKind = tool;
   // Werkzeug „Wärme“ (Task_35): Einstellungen im Objekt-Tab zeigen
   if (tool === "heat" && was !== "heat") tab = "object";
@@ -2124,9 +2130,14 @@ function zoomBy(f: number) {
   custom = zoomAt(view, f, [viewport.w / 2, viewport.h / 2], fit);
 }
 
+/** Umschalt gehalten bei offenem Umriss: Vorschau „Als Wand beenden“ (Task_75) */
+function onKeyup(e: KeyboardEvent) {
+  if (e.key === "Shift") controller.setWallPreview(false);
+}
 function onKeydown(e: KeyboardEvent) {
   // Einbettung: keine Editor-Kürzel
   if (embedded) return;
+  if (e.key === "Shift" && controller.drawingPath) controller.setWallPreview(true);
   if (optionsOpen && e.key === "Escape") {
     optionsOpen = false;
     return;
@@ -2217,6 +2228,9 @@ function onKeydown(e: KeyboardEvent) {
       break;
     case "enter":
       controller.finishPolygon();
+      break;
+    case "finishWall":
+      controller.finishWall();
       break;
     case "nudge":
       // ohne Auswahl im Pausenzustand: ←/→ spulen im Verlauf (Task_26), Umschalt = große Sprünge
@@ -2938,7 +2952,7 @@ function openProps(id: string | null) {
 }
 </script>
 
-<svelte:window onkeydown={onKeydown} onpointerdown={onWindowPointer} />
+<svelte:window onkeydown={onKeydown} onkeyup={onKeyup} onpointerdown={onWindowPointer} />
 
 {#snippet fieldSwitch()}
   <span class="label">{t("view.field")}</span>
@@ -3433,16 +3447,33 @@ function openProps(id: string | null) {
         {/if}
         {#if (tool === "spline" || tool === "polygon") && !embedded}
           <div class="ed-path-bar">
-            <div class="segmented ed-path-mode" role="group" aria-label={t("path.mode")} data-testid="path-mode">
-              <button type="button" aria-pressed={segMode === "line"} title={t("path.mode.line.tooltip")} data-testid="path-mode-line" onclick={() => controller.setSegmentMode("line")}>
-                <Icon name="polygon" />{t("path.mode.line")}
-              </button>
-              <button type="button" aria-pressed={segMode === "spline"} title={t("path.mode.spline.tooltip")} data-testid="path-mode-spline" onclick={(e) => controller.setSegmentMode("spline", e.shiftKey)}>
-                <Icon name="spline" />{t("path.mode.spline")}
-              </button>
-              <button type="button" aria-pressed={segMode === "arc"} title={t("path.mode.arc.tooltip")} data-testid="path-mode-arc" data-tangent={segMode === "arc" && arcTangent} onclick={() => controller.setSegmentMode("arc")}>
-                <Icon name="arc" />{segMode === "arc" && arcTangent ? t("path.mode.arcTangent") : t("path.mode.arc")}
-              </button>
+            <div class="ed-path-row">
+              <div class="segmented ed-path-mode" role="group" aria-label={t("path.mode")} data-testid="path-mode">
+                <button type="button" aria-pressed={segMode === "line"} title={t("path.mode.line.tooltip")} data-testid="path-mode-line" onclick={() => controller.setSegmentMode("line")}>
+                  <Icon name="polygon" />{t("path.mode.line")}
+                </button>
+                <button type="button" aria-pressed={segMode === "spline"} title={t("path.mode.spline.tooltip")} data-testid="path-mode-spline" onclick={(e) => controller.setSegmentMode("spline", e.shiftKey)}>
+                  <Icon name="spline" />{t("path.mode.spline")}
+                </button>
+                <button type="button" aria-pressed={segMode === "arc"} title={t("path.mode.arc.tooltip")} data-testid="path-mode-arc" data-tangent={segMode === "arc" && arcTangent} onclick={() => controller.setSegmentMode("arc")}>
+                  <Icon name="arc" />{segMode === "arc" && arcTangent ? t("path.mode.arcTangent") : t("path.mode.arc")}
+                </button>
+              </div>
+              <div class="ed-path-wall" role="group" aria-label={t("wall.group")} data-testid="path-wall" onpointerenter={() => controller.setWallPreview(true)} onpointerleave={() => controller.setWallPreview(false)} onfocusin={() => controller.setWallPreview(true)} onfocusout={() => controller.setWallPreview(false)}>
+                <span class="label">{t("wall.label")}</span>
+                <UnitInput value={wallSet.thickness} kind="length" {locale} showUnit label={t("wall.thickness")} min={1e-9} testid="wall-thickness" onScrub={(v) => controller.setWall({ thickness: v })} onCommit={(v) => controller.setWall({ thickness: v })} />
+                <div class="segmented" role="group" aria-label={t("wall.align")}>
+                  {#each ["left", "center", "right"] as const as a (a)}
+                    <button type="button" aria-pressed={wallSet.align === a} title={t(`wall.align.${a}.tooltip`)} data-testid={`wall-align-${a}`} onclick={() => controller.setWall({ align: a })}>{t(`wall.align.${a}`)}</button>
+                  {/each}
+                </div>
+                <div class="segmented" role="group" aria-label={t("wall.cap")}>
+                  {#each ["butt", "round"] as const as c (c)}
+                    <button type="button" aria-pressed={wallSet.cap === c} data-testid={`wall-cap-${c}`} onclick={() => controller.setWall({ cap: c })}>{t(`wall.cap.${c}`)}</button>
+                  {/each}
+                </div>
+                <button class="btn btn--sm" type="button" disabled={!wallReady} title={t("wall.finish.tooltip")} data-testid="path-wall-finish" onclick={() => controller.finishWall()}>{t("wall.finish")}</button>
+              </div>
             </div>
             {#if segMode === "arc"}
               <div class="ed-tool-hint" role="status" data-testid="arc-hint">{t(arcTangent ? "arc.hintTangent" : "arc.hint")}</div>

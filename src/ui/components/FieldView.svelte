@@ -702,6 +702,10 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
   </svg>
   <!-- Entwürfe, Fang und Knoten über den Bildern der Ebene „vorn“ (Nachzeichnen, Task_72) -->
   <svg class="ed-overlay ed-overlay--draft" aria-hidden="true" data-testid="overlay-draft">
+    {#if overlay.wall}
+      <!-- Vorschau „Als Wand beenden“ (Task_75): halbtransparent unter dem Linienentwurf -->
+      <path class="ol-wall" d={overlay.wall.d} fill-rule="evenodd" data-testid="wall-preview" />
+    {/if}
     {#if overlay.polygon}
       {@const pl = [...overlay.polygon.points, ...(overlay.polygon.rubber ? [overlay.polygon.rubber] : [])]
         .map(([x, y]) => `${x},${y}`)
