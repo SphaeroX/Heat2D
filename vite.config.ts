@@ -22,7 +22,7 @@ export default defineConfig({
         name: "Heat2D",
         short_name: "Heat2D",
         description:
-          "Interaktiver 2D-Simulator für Wärmeleitung, Konvektion und Wärmestrahlung auf der GPU – validiert gegen Benchmarks.",
+          "Interactive 2D simulator for heat conduction, convection and thermal radiation on the GPU (WebGPU), validated against benchmarks.",
         lang: "de",
         display: "standalone",
         start_url: ".",
