@@ -91,6 +91,10 @@ Davor: **Task_71 erledigt (CPU-Modus beschleunigt) – Performance-Serie Task_64
 | 69 | Gekoppelter Zeitschritt ohne Leitungsgrenze (Performance 6/8, mit Research) | nicht umgesetzt (Befund) |
 | 70 | Speicherbandbreite ab 1024² (Performance 7/8) | erledigt |
 | 71 | CPU-Modus beschleunigen (Performance 8/8) | erledigt |
+| 72 | Pfad-Werkzeug: Linie und Spline mischen (Zeichnen 1/4) | offen |
+| 73 | Kreisbogen-Segmente (Zeichnen 2/4) | offen |
+| 74 | Ecken abrunden – Verrundung und Fase (Zeichnen 3/4) | offen |
+| 75 | Offene Linien als Wand (Zeichnen 4/4) | offen |
 
 Status ist `offen`, `läuft` (Datei trägt das Präfix `RUN_`) oder `erledigt` (Datei liegt in `Archiv/`). Die Tabelle wird beim Archivieren eines Tasks aktualisiert.
 
