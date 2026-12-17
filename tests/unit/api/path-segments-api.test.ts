@@ -15,7 +15,7 @@ const setup = () => {
 };
 
 describe("shape.add mit segments", () => {
-  it("Rechteck mit Spline-Kappe: Pfadform, Fläche nahe 0,02·0,01 + π/2·0,01²", async () => {
+  it("Rechteck mit glatter Spline-Kappe: Pfadform, Fläche nahe 0,02·0,01 + π/2·0,01²", async () => {
     const { api, host } = setup();
     // Kappe als Halbkreis mit Radius 10 mm über einem 20 × 10 mm Rechteck, Einheiten als Text
     const r = await api.call("shape.add", {
@@ -23,6 +23,7 @@ describe("shape.add mit segments", () => {
       segments: [
         {
           type: "line",
+          smooth: true,
           points: [
             ["10 mm", "20 mm"],
             ["10 mm", "10 mm"],
@@ -32,6 +33,7 @@ describe("shape.add mit segments", () => {
         },
         {
           type: "spline",
+          smooth: true,
           points: [
             ["20 mm", "30 mm"],
             ["10 mm", "20 mm"],
@@ -48,6 +50,7 @@ describe("shape.add mit segments", () => {
     const ref = pathFromSegments([
       {
         type: "line",
+        smooth: true,
         points: [
           [0.01, 0.02],
           [0.01, 0.01],
@@ -57,6 +60,7 @@ describe("shape.add mit segments", () => {
       },
       {
         type: "spline",
+        smooth: true,
         points: [
           [0.02, 0.03],
           [0.01, 0.02],

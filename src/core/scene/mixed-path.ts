@@ -1,7 +1,8 @@
 // Gemischter Umriss aus Linien- und Spline-Abschnitten (Task_72): Punktfolge, jeder Abschnitt zwischen zwei
 // Punkten hat einen Typ. Linienabschnitte werden Strecken (Griffe null), aufeinanderfolgende Spline-Abschnitte
 // bilden eine Kette durch ihre Passpunkte (fitSpline, Task_57). An einem Wechsel Linie ↔ Spline liegt ein
-// Kettenende; ohne Eckpunkt-Markierung schließt die Kurve dort tangential an die Strecke an.
+// Kettenende; standardmäßig ein Knick, mit `smooth` schließt die Kurve tangential an die Strecke an
+// (Nutzerentscheidung 2026-12-17).
 // Erweiterung (Task_73 ff.): neuer Typ in `SegmentKind`, eigene Knotengriffe in `buildMixedContour` (Schleife
 // „Nicht-Spline-Abschnitte“) und seine Endrichtungen in `segmentDir`. Kein DOM.
 
@@ -13,6 +14,12 @@ export type SegmentKind = "line" | "spline";
 export const SEGMENT_KINDS: readonly SegmentKind[] = ["line", "spline"];
 
 type V = [number, number];
+
+/** Punkt des Umrisses: Passpunkt (Task_57) plus glatter Übergang Linie ↔ Spline. */
+export interface MixedPoint extends FitPoint {
+  /** am Übergang Linie ↔ Spline tangential statt Knick (Standard Knick) */
+  smooth?: boolean;
+}
 
 /**
  * Laufrichtung eines Nicht-Spline-Abschnitts a → b an seinem Anfang (`at = "start"`) bzw. Ende; null bei
@@ -27,11 +34,11 @@ function segmentDir(kind: SegmentKind, a: FitPoint, b: FitPoint, _at: "start" | 
 
 /**
  * Bézier-Knoten des Umrisses (Griffe relativ wie im Pfadformat). `segs[i]` ist der Typ der Kante i → i + 1
- * (geschlossen: die letzte Kante führt zum Start). Eckpunkte (`corner`) am Übergang Linie ↔ Spline ergeben einen
- * Knick, sonst schließt die Kurve tangential an. Ein reiner Spline-Umriss entspricht `fitSpline`.
+ * (geschlossen: die letzte Kante führt zum Start). Am Übergang Linie ↔ Spline liegt ein Knick, mit `smooth` schließt
+ * die Kurve dort tangential an. Ein reiner Spline-Umriss entspricht `fitSpline`.
  */
 export function buildMixedContour(
-  points: readonly FitPoint[],
+  points: readonly MixedPoint[],
   segs: readonly SegmentKind[],
   closed: boolean,
 ): PathNode[] {
@@ -46,7 +53,7 @@ export function buildMixedContour(
 
   const hIn: number[][] = points.map(() => [0, 0]);
   const hOut: number[][] = points.map(() => [0, 0]);
-  const at = (i: number) => points[((i % n) + n) % n] as FitPoint;
+  const at = (i: number) => points[((i % n) + n) % n] as MixedPoint;
 
   // Spline-Ketten: maximale Folgen von Spline-Abschnitten; geschlossen ab einem Nicht-Spline-Abschnitt zählen
   let s0 = 0;
@@ -71,16 +78,16 @@ export function buildMixedContour(
         ...(p.tangent ? { tangent: p.tangent } : {}),
       };
     });
-    // tangentialer Anschluss an den Nachbarabschnitt (außer Eckpunkt oder offenes Ende)
+    // tangentialer Anschluss an den Nachbarabschnitt nur mit `smooth` (sonst Knick)
     const before = i0 - 1;
-    if (!at(i0).corner && (before >= 0 || cyc)) {
+    if (at(i0).smooth && (before >= 0 || cyc)) {
       const bi = (before + m) % m;
       const d = segmentDir(kind(bi), at(bi), at(bi + 1), "end");
       if (d) (chain[0] as FitPoint).dir = d;
     }
     const after = i0 + len;
     const last = idx[len] as number;
-    if (!at(last).corner && (after < m || cyc)) {
+    if (at(last).smooth && (after < m || cyc)) {
       const ai = after % m;
       const d = segmentDir(kind(ai), at(ai), at(ai + 1), "start");
       if (d) (chain[len] as FitPoint).dir = d;
@@ -107,8 +114,11 @@ export interface OutlineSegment {
   type: SegmentKind;
   /** Punkte nach dem Ende des vorigen Abschnitts (beim ersten Abschnitt: erster Punkt = Start), Welt in m */
   points: readonly (readonly [number, number])[];
-  /** Knick am Anfang des Abschnitts (Übergang vom vorigen), sonst tangential */
-  kink?: boolean;
+  /**
+   * glatter (tangentialer) Übergang am Anfang des Abschnitts statt Knick; beim ersten Abschnitt gilt das für den
+   * Startpunkt (Übergang von der Schließkante)
+   */
+  smooth?: boolean;
   /** Eckpunkte innerhalb des Abschnitts (Indizes in `points`) */
   corners?: readonly number[];
 }
@@ -118,20 +128,22 @@ export interface OutlineSegment {
  * auf dem Start, schließt er den Umriss; sonst schließt eine Linie.
  */
 export function outlineFromSegments(segments: readonly OutlineSegment[]): {
-  points: FitPoint[];
+  points: MixedPoint[];
   segs: SegmentKind[];
 } {
-  const points: FitPoint[] = [];
+  const points: MixedPoint[] = [];
   const segs: SegmentKind[] = [];
   segments.forEach((s, si) => {
     if (!SEGMENT_KINDS.includes(s.type)) throw new Error(`segments[${si}].type: line oder spline erwartet`);
-    if (s.kink && points.length > 0) (points[points.length - 1] as FitPoint).corner = true;
+    const startSmooth = s.smooth === true && points.length === 0;
+    if (s.smooth && points.length > 0) (points[points.length - 1] as MixedPoint).smooth = true;
     s.points.forEach(([x, y], pi) => {
       if (!Number.isFinite(x) || !Number.isFinite(y))
         throw new Error(`segments[${si}].points[${pi}]: Zahl erwartet`);
       if (points.length > 0) segs.push(s.type);
-      const p: FitPoint = { x, y };
+      const p: MixedPoint = { x, y };
       if (s.corners?.includes(pi)) p.corner = true;
+      if (startSmooth && pi === 0) p.smooth = true;
       points.push(p);
     });
   });

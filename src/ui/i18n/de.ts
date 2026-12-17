@@ -64,15 +64,15 @@ export const de = {
   "toolbar.spline.tooltip":
     "Spline (B): Klick = Passpunkt, Umschalt+Klick = Ecke, Ziehen = Tangente; L/S wechseln Linie/Spline",
   "spline.hint":
-    "Klick: Passpunkt · Umschalt+Klick: Ecke · Ziehen: Tangente · L/S/Tab: Linie/Spline · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Klick: Passpunkt · Umschalt+Klick: Ecke (am Übergang zur Linie: glatt) · Ziehen: Tangente · L/S/Tab: Linie/Spline · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "path.hint":
-    "Klick: Punkt · Umschalt: 15° · L/S/Tab: Linie/Spline (Umschalt+S: mit Knick) · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Klick: Punkt · Umschalt: 15° · L/S/Tab: Linie/Spline (Übergang mit Knick, Umschalt+S: glatt) · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "path.mode": "Nächster Abschnitt",
   "path.mode.line": "Linie",
   "path.mode.spline": "Spline",
   "path.mode.line.tooltip": "Nächster Abschnitt gerade (L)",
   "path.mode.spline.tooltip":
-    "Nächster Abschnitt als Spline (S); schließt tangential an die Linie an, Umschalt = Knick",
+    "Nächster Abschnitt als Spline (S); Übergang mit Knick, Umschalt = glatt (tangential)",
   "toolbar.freehand.tooltip": "Freihand (F)",
   "toolbar.knife.tooltip":
     "Messer (K): Linie über Körper ziehen schneidet sie durch, Umschalt rastet auf 15°",

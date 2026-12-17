@@ -59,13 +59,13 @@ Kein eigener Research-Abschnitt nötig (Geometrie aus Task_23/57 vorhanden). Vor
 - Vitest (Unit, Befehl oben): 42 Dateien + MCP, 302 + 4 Tests grün; Theme-Kopie 169/169 grün; Browser `fit-spline.test.ts` 1/1 grün.
 - Playwright: `path-tool.spec.ts`, `fit-spline.spec.ts`, `object-snap.spec.ts` 3/3 grün.
 - `npx biome check` auf alle geänderten Dateien ohne Befund, `npm run check` 0 Fehler/0 Warnungen.
-- Angepasste bestehende Tests: keine.
+- Angepasste bestehende Tests: keine vor Task_72. Nachtrag 2026-12-17 (Nutzerentscheidung Knick als Standard): die eigenen Task_72-Tests `mixed-path.test.ts`, `path-tool.test.ts`, `path-shortcuts.test.ts`, `path-segments-api.test.ts` auf `smooth` umgestellt; danach alle Task-Tests (476 Unit, Browser `fit-spline`, E2E `path-tool` + `fit-spline`) grün.
 
 ## Entscheidungen per Delegation
 
 - **Werkzeuge:** P bleibt das Polygon-Werkzeug (intern `polygon`, Tooltip „Pfad (P)“), startet im Modus Linie; B startet im Modus Spline. Beide teilen den offenen Umriss; P ↔ B während des Zeichnens behält ihn und setzt nur den Modus. Kein neues Symbol.
 - **Moduswechsel:** L = Linie, S = Spline, Tab = umschalten – nur solange ein Umriss offen ist (sonst bleibt S das Sensor-Kürzel). Umschalter `.segmented` **Linie | Spline** unten mittig über dem Werkzeughinweis (auch Touch), sichtbar bei aktivem P/B.
-- **Übergang:** Standard tangential an beiden Übergängen (Linie → Spline und Spline → Linie, symmetrisch). Knick: Umschalt+S bzw. Umschalt-Klick auf „Spline“ macht den letzten Punkt zum Eckpunkt; im Spline-Modus macht Umschalt+Klick wie bisher den gesetzten Punkt zum Eckpunkt (damit auch Spline → Linie mit Knick). Umschalt im Linienmodus bleibt die 15°-Rastung.
+- **Übergang – geändert per Nutzerentscheidung 2026-12-17:** Standard ist jetzt ein **Knick** (harte Ecke); Umschalt kehrt es um und macht den Übergang glatt/tangential – Umschalt+S bzw. Umschalt-Klick auf „Spline“ setzt `smooth` am letzten Punkt, Umschalt+Klick im Spline-Modus setzt wie bisher einen Eckpunkt, der an einem Übergang zur Linie als glatt gilt (`junctions()` im Controller). API: `smooth: true` statt `kink` (beim ersten Abschnitt für den Startpunkt). Die eigenen Task_72-Tests wurden darauf angepasst (Nutzerentscheidung, keine älteren Tests betroffen). Ursprünglich (per Delegation): Standard tangential an beiden Übergängen (Linie → Spline und Spline → Linie, symmetrisch). Knick: Umschalt+S bzw. Umschalt-Klick auf „Spline“ macht den letzten Punkt zum Eckpunkt; im Spline-Modus macht Umschalt+Klick wie bisher den gesetzten Punkt zum Eckpunkt (damit auch Spline → Linie mit Knick). Umschalt im Linienmodus bleibt die 15°-Rastung.
 - **Schließkante** hat den aktuellen Modus (Startpunkt, Enter, Doppelklick). Rücktaste nimmt Punkt für Punkt zurück, der Modus bleibt der gewählte. Esc oder ein anderes Werkzeug verwirft.
 - **Ergebnis:** nur Linien (inkl. Schließkante) → `polygon` (bisheriger Weg inkl. Einfachheitsprüfung beim Setzen), sonst `path`; < 3 Punkte → Hinweis `spline.tooFew`, Selbstüberschneidung → `spline.invalid`.
 - **Vorschau:** rein linear wie bisher (Polygon-Entwurf + Füllvorschau), sonst Kurve mit Quadraten an Punkten neben einer Linie und Kreisen an reinen Spline-Punkten. Entwürfe/Fang/Knoten in eigener SVG-Ebene über den Bildern „vorn“ (Nachzeichnen).
@@ -84,4 +84,4 @@ Kein eigener Research-Abschnitt nötig (Geometrie aus Task_23/57 vorhanden). Vor
 - **E2E:** Während die Simulation läuft, ändert sich die Feldbreite um einige px (Kopfzeile/Zeitanzeige wächst) – Bildschirmlagen von gesetzten Punkten frisch vom Marker lesen (`[data-fit-point]`), nicht aus einer früh gemessenen Feldhülle.
 - **CSS-Design-Kopien:** `tests/unit/ui/theme/design-copy-*.test.ts` vergleichen Blöcke zwischen `/* === … */`-Marken wörtlich mit `docs/design/haupt-editor.html` – neue Regeln nie in einen fremden Block schreiben, sondern einen eigenen Block mit eigener Marke anlegen.
 - **Zeilenenden:** Arbeitskopie ist CRLF (autocrlf); Python-Skripte, die Dateien umschreiben, müssen das Zeilenende erhalten.
-- Offen: Sichtprüfung der Bedienung durch den Nutzer (tangential als Standard an beiden Übergängen).
+- Nach Nutzerentscheidung (2026-12-17) Standard Knick, Umschalt = glatt; `MixedPoint.smooth` im Kern, Umrechnung Eckpunkt → glatt an Übergängen in `junctions()` (Controller).

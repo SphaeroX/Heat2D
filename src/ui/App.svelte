@@ -2137,7 +2137,7 @@ function onKeydown(e: KeyboardEvent) {
     if (pm) {
       e.preventDefault();
       if (pm.mode === "toggle") controller.toggleSegmentMode();
-      else controller.setSegmentMode(pm.mode, pm.kink);
+      else controller.setSegmentMode(pm.mode, pm.smooth);
       return;
     }
   }

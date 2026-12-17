@@ -1,4 +1,5 @@
-// Gemischter Umriss aus Linien- und Spline-Abschnitten (Task_72). Orakel: Strecken haben Griffe null
+// Gemischter Umriss aus Linien- und Spline-Abschnitten (Task_72; Übergang standardmäßig Knick, `smooth` =
+// tangential – Nutzerentscheidung 2026-12-17). Orakel: Strecken haben Griffe null
 // (Kante exakt gerade), Knoten liegen exakt auf den Punkten, tangentialer Übergang über Kreuz-/Skalarprodukt
 // der Griffrichtung mit der Linienrichtung, Spline-Ketten = fitSpline der Kette mit Kettenenden (Task_57,
 // dort gegen Kreis/Gerade geprüft), Erkennung über classifyContour (Rundreise), Fläche eines Rechtecks mit
@@ -7,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { classifyContour, type FitPoint, fitSpline } from "../../../../src/core/scene/fit-spline";
 import {
   buildMixedContour,
+  type MixedPoint,
   outlineFromSegments,
   pathFromSegments,
   type SegmentKind,
@@ -15,7 +17,10 @@ import { pathArea, validatePath } from "../../../../src/core/scene/path";
 import type { PathNode } from "../../../../src/core/scene/types";
 
 type V = [number, number];
-const pts = (xs: readonly V[]): FitPoint[] => xs.map(([x, y]) => ({ x, y }));
+const pts = (xs: readonly V[]): MixedPoint[] => xs.map(([x, y]) => ({ x, y }));
+/** Punkte mit glattem (tangentialem) Übergang an den Indizes `smooth`. */
+const sm = (xs: readonly V[], smooth: number[]): MixedPoint[] =>
+  xs.map(([x, y], i) => (smooth.includes(i) ? { x, y, smooth: true } : { x, y }));
 const H = (n: PathNode): [number, number, number, number] =>
   n.length === 6 ? [n[2], n[3], n[4], n[5]] : [0, 0, 0, 0];
 const cross = (a: readonly number[], b: readonly number[]) =>
@@ -89,8 +94,8 @@ describe("buildMixedContour", () => {
     expect(dot([ix, iy], [ox, oy])).toBeLessThan(0);
   });
 
-  it("tangentialer Übergang: Kurvenrichtung am Übergang = Linienrichtung (Winkel < 1e-9)", () => {
-    const c = buildMixedContour(pts([A, B, C, D, E]), SEGS, true);
+  it("smooth am Übergang: Kurvenrichtung = Linienrichtung (Winkel < 1e-9)", () => {
+    const c = buildMixedContour(sm([A, B, C, D, E], [1, 3]), SEGS, true);
     const outB = H(c[1] as PathNode).slice(2);
     expect(angle(outB, [B[0] - A[0], B[1] - A[1]])).toBeLessThan(1e-9);
     // Eingangsgriff zeigt gegen die Laufrichtung: −in ∥ Richtung D → E
@@ -98,10 +103,8 @@ describe("buildMixedContour", () => {
     expect(angle([-(inD[0] as number), -(inD[1] as number)], [E[0] - D[0], E[1] - D[1]])).toBeLessThan(1e-9);
   });
 
-  it("Knick am Übergang (Eckpunkt): Spline-Kette wie fitSpline mit Kettenenden", () => {
+  it("Standard am Übergang ist ein Knick: Spline-Kette wie fitSpline mit Kettenenden", () => {
     const P = pts([A, B, C, D, E]);
-    (P[1] as FitPoint).corner = true;
-    (P[3] as FitPoint).corner = true;
     const c = buildMixedContour(P, SEGS, true);
     const chain = fitSpline([P[1], P[2], P[3]] as FitPoint[], false);
     expect(H(c[1] as PathNode).slice(2)).toEqual(H(chain[0] as PathNode).slice(2));
@@ -113,7 +116,7 @@ describe("buildMixedContour", () => {
 
   it("geschlossen über einen Spline-Abschnitt: Kette läuft über den Startpunkt", () => {
     // Linie A→B, Spline B→C→A (Schließkante Spline)
-    const P = pts([A, B, C]);
+    const P = sm([A, B, C], [0, 1]);
     const c = buildMixedContour(P, ["line", "spline", "spline"], true);
     expect(H(c[0] as PathNode).slice(2)).toEqual([0, 0]);
     expect(H(c[1] as PathNode).slice(0, 2)).toEqual([0, 0]);
@@ -126,7 +129,7 @@ describe("buildMixedContour", () => {
 
   it("geschlossen, Schließkante Linie nach Spline-Start: Kette am Anfang des Umrisses", () => {
     // Spline A→B→C, Linie C→D, Linie D→A
-    const P = pts([A, [0.5, -0.3], B, D]);
+    const P = sm([A, [0.5, -0.3], B, D], [0, 2]);
     const c = buildMixedContour(P, ["spline", "spline", "line", "line"], true);
     expect(H(c[2] as PathNode).slice(2)).toEqual([0, 0]);
     expect(H(c[3] as PathNode)).toEqual([0, 0, 0, 0]);
@@ -136,7 +139,7 @@ describe("buildMixedContour", () => {
   });
 
   it("offener Umriss (Vorschau): Endpunkte sind Kettenenden ohne Vorgabe", () => {
-    const P = pts([A, B, C, D]);
+    const P = sm([A, B, C, D], [1]);
     const c = buildMixedContour(P, ["line", "spline", "spline"], false);
     expect(H(c[0] as PathNode)).toEqual([0, 0, 0, 0]);
     expect(angle(H(c[1] as PathNode).slice(2), [1, 0])).toBeLessThan(1e-9);
@@ -145,9 +148,12 @@ describe("buildMixedContour", () => {
   });
 
   it("Knotenbearbeitung: classifyContour erkennt die Mischung (Rundreise bis 1e-12)", () => {
+    for (const P of [pts([A, B, C, D, E]), sm([A, B, C, D, E], [1, 3])]) {
+      const k = buildMixedContour(P, SEGS, true);
+      expectNodes(fitSpline(classifyContour(k), true), k);
+    }
     const c = buildMixedContour(pts([A, B, C, D, E]), SEGS, true);
     const specs = classifyContour(c);
-    expectNodes(fitSpline(specs, true), c);
     // reine Linienecken bleiben automatische Ecken, der glatte Passpunkt C bleibt automatisch
     expect(specs[0]).toEqual({ x: 0, y: 0, corner: true });
     expect(specs[2]).toEqual({ x: C[0], y: C[1] });
@@ -174,21 +180,29 @@ describe("pathFromSegments / outlineFromSegments", () => {
     expect(o.segs).toEqual(["line", "spline", "spline"]);
   });
 
-  it("kink und corners setzen Eckpunkte", () => {
+  it("smooth macht den Anfangspunkt des Abschnitts glatt, corners setzen Eckpunkte", () => {
     const o = outlineFromSegments([
       { type: "line", points: [A, B] },
-      { type: "spline", points: [C, D], kink: true, corners: [0] },
+      { type: "spline", points: [C, D], smooth: true, corners: [0] },
       { type: "line", points: [E] },
     ]);
-    expect(o.points[1]?.corner).toBe(true);
+    expect(o.points[1]?.smooth).toBe(true);
     expect(o.points[2]?.corner).toBe(true);
     expect(o.points[3]?.corner).toBeUndefined();
+    expect(o.points[3]?.smooth).toBeUndefined();
+    // smooth am ersten Abschnitt: Startpunkt glatt
+    const st = outlineFromSegments([
+      { type: "line", points: [A, B], smooth: true },
+      { type: "spline", points: [C, A] },
+    ]);
+    expect(st.points[0]?.smooth).toBe(true);
   });
 
-  it("Rechteck mit Spline-Kappe: Fläche nahe 2 + π/2 (Halbkreis), reiner Linienumriss exakt", () => {
+  it("Rechteck mit glatter Spline-Kappe: Fläche nahe 2 + π/2 (Halbkreis), reiner Linienumriss exakt", () => {
     const cap = pathFromSegments([
       {
         type: "line",
+        smooth: true,
         points: [
           [0, 1],
           [0, 0],
@@ -198,6 +212,7 @@ describe("pathFromSegments / outlineFromSegments", () => {
       },
       {
         type: "spline",
+        smooth: true,
         points: [
           [1, 2],
           [0, 1],

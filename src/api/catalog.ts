@@ -368,7 +368,7 @@ function segmentsContour(raw: unknown, d: SceneDocument): PathNode[] {
       throw new ApiError("invalid_params", `${path}: Objekt erwartet`, path);
     const o = r as Record<string, unknown>;
     for (const k of Object.keys(o))
-      if (!["type", "points", "kink", "corners"].includes(k))
+      if (!["type", "points", "smooth", "corners"].includes(k))
         throw new ApiError("invalid_params", `${path}.${k}: unbekannt`, `${path}.${k}`);
     if (o.type !== "line" && o.type !== "spline")
       throw new ApiError("invalid_params", `${path}.type: line oder spline erwartet`, `${path}.type`);
@@ -383,14 +383,14 @@ function segmentsContour(raw: unknown, d: SceneDocument): PathNode[] {
         quantityParam(q[1], "length", `${pp}[1]`, { depth }),
       ];
     });
-    if (o.kink !== undefined && typeof o.kink !== "boolean")
-      throw new ApiError("invalid_params", `${path}.kink: true/false erwartet`, `${path}.kink`);
+    if (o.smooth !== undefined && typeof o.smooth !== "boolean")
+      throw new ApiError("invalid_params", `${path}.smooth: true/false erwartet`, `${path}.smooth`);
     if (o.corners !== undefined && (!Array.isArray(o.corners) || o.corners.some((c) => !Number.isInteger(c))))
       throw new ApiError("invalid_params", `${path}.corners: Liste von Indizes erwartet`, `${path}.corners`);
     return {
       type: o.type,
       points,
-      ...(o.kink ? { kink: true } : {}),
+      ...(o.smooth ? { smooth: true } : {}),
       ...(o.corners ? { corners: o.corners as number[] } : {}),
     };
   });
@@ -1640,7 +1640,7 @@ export const COMMANDS: readonly CommandDef[] = [
         type: "json",
         optional: true,
         description:
-          "Pfadform aus Abschnitten (Task_72, statt contours): [{ type: line | spline, points: [[x, y], …], kink?, corners? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline schließt die Kurve tangential an, kink: true macht den Anfangspunkt des Abschnitts zum Knick; corners = Indizes in points für Eckpunkte. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit",
+          "Pfadform aus Abschnitten (Task_72, statt contours): [{ type: line | spline, points: [[x, y], …], smooth?, corners? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline liegt standardmäßig ein Knick; smooth: true macht den Anfangspunkt des Abschnitts zu einem glatten (tangentialen) Übergang (beim ersten Abschnitt: den Startpunkt); corners = Indizes in points für Eckpunkte innerhalb eines Splines. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit",
       },
       rotation: {
         type: "number",

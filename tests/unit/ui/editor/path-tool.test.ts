@@ -140,7 +140,7 @@ describe("Pfad-Werkzeug: Linie und Spline mischen", () => {
     expect(last(history.doc).geometry.kind).toBe("polygon");
   });
 
-  it("Tab-Umschalter wechselt den Modus; Umschalt beim Wechsel zu Spline = Knick am Übergang", () => {
+  it("Tab-Umschalter wechselt den Modus; Umschalt beim Wechsel zu Spline = glatter Übergang (Standard Knick)", () => {
     const { ctl, history } = setup();
     for (const [x, y] of FLOOR) click(ctl, x, y);
     ctl.toggleSegmentMode();
@@ -150,11 +150,35 @@ describe("Pfad-Werkzeug: Linie und Spline mischen", () => {
     ctl.setSegmentMode("spline", true);
     for (const [x, y] of ROOF) click(ctl, x, y);
     expect(ctl.finishPolygon()).toBe(true);
-    const pts = [fp(100, 300), fp(400, 300, true), ...ROOF.map(([x, y]) => fp(x, y))];
+    const pts = [fp(100, 300), { ...fp(400, 300), smooth: true }, ...ROOF.map(([x, y]) => fp(x, y))];
     expectNodes(
       worldContour(last(history.doc)),
       buildMixedContour(pts, ["line", "spline", "spline", "spline", "spline"], true),
     );
+  });
+
+  it("Standard Knick; Umschalt+Klick auf dem letzten Spline-Punkt vor der Linie = glatter Übergang", () => {
+    for (const shift of [false, true]) {
+      const { ctl, history } = setup("spline");
+      click(ctl, 150, 150);
+      click(ctl, 300, 120);
+      click(ctl, 420, 220, { shift });
+      ctl.setSegmentMode("line");
+      click(ctl, 400, 300);
+      click(ctl, 100, 300);
+      expect(ctl.finishPolygon()).toBe(true);
+      const j = shift ? { ...fp(420, 220), smooth: true } : fp(420, 220);
+      const pts = [fp(150, 150), fp(300, 120), j, fp(400, 300), fp(100, 300)];
+      const c = worldContour(last(history.doc));
+      expectNodes(c, buildMixedContour(pts, ["spline", "spline", "line", "line", "line"], true));
+      // Eingangsgriff an (420|220) parallel zur folgenden Linie nur bei Umschalt
+      const n = c[2] as PathNode;
+      const [lx, ly] = [W(400, 300)[0] - W(420, 220)[0], W(400, 300)[1] - W(420, 220)[1]];
+      const [ix, iy] = [n[2] as number, n[3] as number];
+      const sin = Math.abs(ix * ly - iy * lx) / Math.hypot(ix, iy) / Math.hypot(lx, ly);
+      if (shift) expect(sin).toBeLessThan(1e-9);
+      else expect(sin).toBeGreaterThan(1e-3);
+    }
   });
 
   it("Rücktaste über einen Moduswechsel hinweg", () => {

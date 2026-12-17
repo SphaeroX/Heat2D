@@ -11,7 +11,7 @@ import { strokeToPath } from "../../core/scene/fit";
 import type { FitPoint } from "../../core/scene/fit-spline";
 import { isSimplePolygon, localToWorld, type Point } from "../../core/scene/geometry";
 import { lockViolation, shapeLock } from "../../core/scene/lock";
-import { buildMixedContour, type SegmentKind } from "../../core/scene/mixed-path";
+import { buildMixedContour, type MixedPoint, type SegmentKind } from "../../core/scene/mixed-path";
 import { edgeSegment, fanDirection, pickOutlet } from "../../core/scene/outlet";
 import { cubicPoint, type PathGeometry, segmentsOf, toPath, validatePath } from "../../core/scene/path";
 import { flipShape, pivotSnapPoints, rotateAbout, selectionPivot, snapAngle } from "../../core/scene/rotate";
@@ -292,6 +292,22 @@ const TEXT_DEFAULT_PX = 16;
 const ANNOT_PX = { mouse: 2, pen: 4, touch: 12 } as const;
 const CLICK_ZOOM = 2;
 
+/**
+ * Umschalt beim Setzen eines Spline-Punkts (Eckpunkt, Task_57) bedeutet an einem Übergang Linie ↔ Spline das
+ * Gegenteil des Standards Knick: glatter, tangentialer Übergang (Nutzerentscheidung 2026-12-17).
+ */
+function junctions(pts: readonly MixedPoint[], segs: readonly SegmentKind[], closed: boolean): MixedPoint[] {
+  const n = pts.length;
+  const m = closed && n >= 3 ? n : n - 1;
+  return pts.map((p, i) => {
+    const a = i > 0 ? segs[i - 1] : m === n ? segs[n - 1] : undefined;
+    const b = i < m ? segs[i] : undefined;
+    if (!p.corner || !a || !b || a === b) return p;
+    const { corner: _c, ...rest } = p;
+    return { ...rest, smooth: true };
+  });
+}
+
 /** Werkzeuge mit offenem Umriss (Pfad-Werkzeug: Polygon P und Spline B, Task_72). */
 const isPathTool = (t: Tool) => t === "polygon" || t === "spline";
 
@@ -305,7 +321,7 @@ export class EditorController {
    * offener Umriss des Pfad-Werkzeugs (Polygon P / Spline B, Task_72): Punkte in Welt, Typ je Abschnitt
    * (`segs[i]`: Kante i → i + 1) und Modus des nächsten Abschnitts
    */
-  private pts: FitPoint[] = [];
+  private pts: MixedPoint[] = [];
   private segs: SegmentKind[] = [];
   private segMode: SegmentKind = "line";
   /** Zeiger als nächster Punkt (Welt; Linie: mit 15°-Rastung, Spline: Fang) */
@@ -388,14 +404,15 @@ export class EditorController {
   }
 
   /**
-   * Setzt den Modus des nächsten Abschnitts (L/S, Umschalter). `kink` beim Wechsel Linie → Spline: der letzte
-   * Punkt wird ein Knick statt eines tangentialen Übergangs.
+   * Setzt den Modus des nächsten Abschnitts (L/S, Umschalter). Am Übergang Linie ↔ Spline liegt standardmäßig ein
+   * Knick; `smooth` (Umschalt+S, Umschalt-Klick) macht den letzten Punkt zu einem glatten, tangentialen Übergang
+   * (Nutzerentscheidung 2026-12-17).
    */
-  setSegmentMode(mode: SegmentKind, kink = false): void {
+  setSegmentMode(mode: SegmentKind, smooth = false): void {
     if (!isPathTool(this._tool)) return;
     const lastP = this.pts[this.pts.length - 1];
-    if (kink && lastP) this.pts[this.pts.length - 1] = { ...lastP, corner: true };
-    if (mode === this.segMode && !kink) return;
+    if (smooth && lastP) this.pts[this.pts.length - 1] = { ...lastP, smooth: true };
+    if (mode === this.segMode && !smooth) return;
     this.segMode = mode;
     this.polyPointer = null;
     this.pathPointer = null;
@@ -1470,7 +1487,7 @@ export class EditorController {
       this.host.notify?.("spline.tooFew");
       return false;
     }
-    const pl = pathFromWorldContours([buildMixedContour(pts, segs, true)]);
+    const pl = pathFromWorldContours([buildMixedContour(junctions(pts, segs, true), segs, true)]);
     if (validatePath(pl.geometry as PathGeometry) !== null) {
       this.host.notify?.("spline.invalid");
       return false;
@@ -1979,7 +1996,7 @@ export class EditorController {
         segs.push(this.segMode);
       }
     }
-    const nodes = buildMixedContour(pts, segs, closed);
+    const nodes = buildMixedContour(junctions(pts, segs, closed), segs, closed);
     const toS = (x: number, y: number) => worldToScreen(v, [x, y]);
     let d = "";
     const m = nodes.length;
