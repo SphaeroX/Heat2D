@@ -1,0 +1,57 @@
+# Task_78: Automatische Fahrzeugkontur aus Fotos verbessern
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_78.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Die automatische Umrisserkennung („Bild nachzeichnen …“) findet die Kontur eines Fahrzeugs auch auf **Alltagsfotos** zuverlässig: helles Auto vor hellem Haus, silbernes Auto vor grauer Fassade, Pflaster, Schatten, Spiegelungen, Felgen. Auftrag des Nutzers (2026-12-17): „… dass die Konturenerkennung vielleicht irgendwie auch noch besser wird, dass wir wirklich die Kontur vom Fahrzeug auch … automatisch machen können“.
+
+## Befund (Test 2026-12-17 in der App)
+
+Testbilder des Nutzers (lokal, **nicht ins Repo kopieren**): `C:\Users\MGasc\Pictures\Screenshots\Screenshot 2026-12-17 181755.png` (weißer CLA Shooting Brake vor weißem Haus, 436 × 217 px) und `…\Screenshot 2026-12-17 182548.png` (silberner Tourneo/Transit Custom vor silbergrauer Fassade, Pflaster).
+
+- **Schwelle (Otsu):** trennt das Auto nicht – ohne Invertieren ist das Auto ein Loch im dunklen Hintergrund (Bäume, Straße), invertiert verschmilzt es mit Himmel und Hauswand zu einem Teil (54 % der Bildfläche).
+- **Pinsel** (grober Strich um das Auto, Radius 12 px): die Kontur folgt am Dach und unter den Rädern weitgehend der **Mitte des Pinselstrichs** statt der Karosseriekante (bekannte Grenze „Weiß vor Weiß“ aus `docs/user-guide.md`). Reifen/Boden-Übergang und Dach vor Hauswand sind die Schwachstellen.
+- Bilder sind klein (Bildschirmfotos); die Erkennung muss auch bei ≈ 400 px Breite brauchbar sein.
+
+## Kontext & Abhängigkeiten
+
+- **Vorhanden (Task_45/46):** Verfahren Schwelle, Objekt (Farbmodell), Pinsel (Wasserscheide + Farbe in ± 2-px-Zone), Nachfahren (Live-Wire); alle liefern ein Feld v ∈ [0, 1] → `traceParts` → `traceResult` (`src/core/trace/`). Ein neues Verfahren muss nur dieses Feld liefern. Ausblick aus Task_46: GrabCut, ML-Freisteller.
+- **Kantenfang (Task_77)** ist der manuelle Weg; dieser Task den automatischen.
+- **Stack:** Ein ML-Segmentierungsmodell (z. B. SAM-Varianten, Freisteller-Netze) wäre eine neue Abhängigkeit samt Modellgewichten (Größe, Lizenz, Offline-PWA, Tauri) – **Stack-Änderung, nur mit Freigabe des Nutzers**.
+
+## Research vorab
+
+Pflicht, vor jedem Code (komplex → Research-Subagent Fable 5.2): `docs/research/Task_78-fahrzeugkontur.md` mit
+1. Verfahren ohne ML: GrabCut (GMM + Graph-Cut, Initialisierung aus Pinselband oder Rahmen), Kanten in Oklab mit Strukturtensor, aktive Konturen/Snakes zur Verfeinerung, Hochskalieren kleiner Bilder, Formvorwissen (Fahrzeug: Räder als Kreise erkennen – Hough –, Boden als Gerade unter den Rädern, Silhouette konvex-ähnlich oben). Erwartete Qualität bei Weiß-vor-Weiß.
+2. ML-Verfahren im Browser (WebGPU/WASM): Kandidaten mit Modellgröße, Lizenz (kommerziell nutzbar?), Laufzeit auf WebGPU, Offline-Fähigkeit, Bedienung (Klick/Rahmen-Prompt), Integration in Vite/PWA/Tauri.
+3. Empfehlung mit Begründung und Testorakel: synthetische Fotos mit Sollkontur (Erweiterung von `photo-fixtures.ts`: helles Objekt vor hellem, strukturiertem Grund; Schatten; Felgen), Maß = mittlerer und 95-%-Randabstand in Pixeln sowie IoU.
+
+**Danach anhalten und dem Nutzer die Empfehlung vorlegen**, falls sie ein ML-Modell oder eine andere neue Abhängigkeit vorsieht. Ohne neue Abhängigkeit darf direkt umgesetzt werden.
+
+## Umfang (nach Research festlegen)
+
+- Das gewählte Verfahren als zusätzlicher Modus oder als Verbesserung des Pinsels, mit API (`image.trace`, `mode`) und Dialog-UI.
+- Fahrzeug-Hilfen, soweit der Research sie empfiehlt (z. B. Boden unter den Rädern als Gerade, Räder als Kreise).
+- Doku: `docs/user-guide.md` (Grenzen aktualisieren), `docs/api.md`, `docs/architecture.md`, ggf. `THIRD_PARTY_LICENSES.md` (`npm run licenses`).
+
+## Tests
+
+- Unit gegen synthetische Fotos mit analytischer Sollkontur: Weiß-vor-Weiß-Fall mittlerer Randabstand ≤ 1,5 px, 95 % ≤ 4 px, IoU ≥ 0,97 (Schranken im Research begründen/anpassen); bestehende Schranken aus Task_46 dürfen nicht schlechter werden.
+- Lokale Abnahme mit den beiden Nutzerbildern (Bildschirmfotos und Kennzahlen in den Task; Referenzkontur von Hand mit dem Pfad-Werkzeug + Kantenfang aus Task_77 erstellen).
+- Task-Testbefehl: beim Anlegen hier eintragen.
+
+## Entscheidungen per Delegation
+
+(beim Abarbeiten eintragen)
+
+## Offene Fragen
+
+- ML-Modell ja/nein – nach dem Research dem Nutzer vorlegen.
+
+## Erkenntnisse für Folge-Agenten
+
+(beim Abschluss eintragen)
