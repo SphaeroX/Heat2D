@@ -1,0 +1,56 @@
+# Task_74: Ecken abrunden (Verrundung und Fase)
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_74.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Ecken einer Form lassen sich mit einem **Radius abrunden** (Verrundung) oder **abschrägen** (Fase) – an gewählten Knoten oder an allen Ecken einer Form. Typisch beim Zeichnen von Fahrzeugen: Stoßfänger, Fensterecken, Kanten von Kofferraum und Motorhaube. Auftrag des Nutzers (2026-12-17, Auswahl „Ecken abrunden“).
+
+## Kontext & Abhängigkeiten
+
+- **Task_72/73:** Pfad-Werkzeug mit Linien, Splines und Bögen; die Bogenzerlegung aus Task_73 (`arcToCubics`/Bogenfunktionen) für die Verrundung wiederverwenden.
+- **Knotenbearbeitung (Task_23/57):** `src/ui/editor/node-ops.ts`, Inspector-Abschnitt „Form“ (Knoten glatt ↔ Ecke usw.).
+- **Formen:** `rect`, `polygon`, `path`. Rechteck und Polygon werden beim Abrunden in `path` umgewandelt (wie „In Pfad umwandeln“). Ellipse hat keine Ecken.
+- Rechteck mit Eckenradius: prüfen, ob ein eigenes Feld `cornerRadius` am Rechteck sinnvoll ist (bleibt parametrisch). Empfehlung: **nein** in diesem Task – Ergebnis ist immer ein Pfad, keine Formatänderung.
+
+## Umfang
+
+1. **Geometrie:** Verrundung an einer Ecke zwischen zwei **geraden** Kanten mit Radius r (Kreisbogen tangential an beide Kanten); Fase mit Abstand d. Ecke zwischen Strecke und Kurve: Empfehlung – in diesem Task nur gerade/gerade, andere Ecken werden übersprungen und gemeldet (Entscheidung festhalten).
+2. **Zu großer Radius:** auf den größten möglichen Radius begrenzen (Tangentenpunkt höchstens bis zur Mitte der kürzeren Kante bzw. bis zum Tangentenpunkt der Nachbarverrundung) und melden.
+3. **Bedienung:**
+   - Inspector, Abschnitt „Form“: **Ecken abrunden** mit Radiusfeld (Anzeigeeinheit) und Auswahl Verrundung | Fase; gilt für alle Ecken der Form oder – in der Knotenbearbeitung – für die gewählten Knoten.
+   - In der Knotenbearbeitung Mehrfachauswahl von Knoten (Umschalt-Klick), falls noch nicht vorhanden.
+   - Eine Undo-Stufe je Anwendung; Live-Vorschau beim Ändern des Radius (Vorschau-Mechanismus wie Inspector-Felder).
+4. **API:** Kommando `shape.fillet` (id, radius, optional Knotenindizes, `mode: "round" | "chamfer"`); Katalog, `docs/api.md`.
+
+## Research vorab
+
+Kein eigener Research nötig: Verrundung zwischen zwei Geraden (Tangentenlänge t = r / tan(α/2), α = Innenwinkel). In den Tests als Orakel verwenden.
+
+## Umsetzungsschritte
+
+1. Reine Funktion `filletContour(contour, cornerIndices, r, mode)` → neue `PathNode[]` + Liste übersprungener/begrenzter Ecken. Tests zuerst.
+2. Kommando + Anwendung auf Rechteck/Polygon/Pfad (Umwandlung in Pfad), Validierung.
+3. Inspector-UI, Knoten-Mehrfachauswahl, i18n.
+4. Doku: `docs/user-guide.md`, `docs/design.md`, `docs/api.md`.
+
+## Tests
+
+- Unit: Quadrat Kantenlänge a mit Radius r an allen Ecken → Fläche a² − (4 − π) r² (relativ ≤ 1e-6, Bézier-Fehler beachten), Tangentenpunkte genau auf den Kanten; Fase → Fläche a² − 2 d²; Radius zu groß → begrenzt auf a/2, Ergebnis Kreis-ähnlich, Meldung; Ecke Strecke/Kurve übersprungen; spitzer und stumpfer Winkel gegen t = r/tan(α/2).
+- Kommando-Test: `shape.fillet` am Rechteck ergibt Pfad, Undo stellt Rechteck wieder her.
+- Task-Testbefehl: neue Testdateien einzeln; beim Anlegen hier eintragen.
+
+## Entscheidungen per Delegation
+
+(beim Abarbeiten eintragen)
+
+## Offene Fragen
+
+- keine (Empfehlungen oben übernehmen).
+
+## Erkenntnisse für Folge-Agenten
+
+(beim Abschluss eintragen)
