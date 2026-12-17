@@ -91,11 +91,15 @@ Davor: **Task_71 erledigt (CPU-Modus beschleunigt) – Performance-Serie Task_64
 | 69 | Gekoppelter Zeitschritt ohne Leitungsgrenze (Performance 6/8, mit Research) | nicht umgesetzt (Befund) |
 | 70 | Speicherbandbreite ab 1024² (Performance 7/8) | erledigt |
 | 71 | CPU-Modus beschleunigen (Performance 8/8) | erledigt |
-| 72 | Pfad-Werkzeug: Linie und Spline mischen (Zeichnen 1/5) | erledigt |
-| 73 | Kreisbogen-Segmente (Zeichnen 2/5) | erledigt |
-| 74 | Ecken abrunden – Verrundung und Fase (Zeichnen 3/5) | erledigt |
-| 75 | Offene Linien als Wand (Zeichnen 4/5) | erledigt |
-| 76 | Über eine Bildvorlage nachzeichnen (Zeichnen 5/5) | offen |
+| 72 | Pfad-Werkzeug: Linie und Spline mischen (Zeichnen 1/8) | erledigt |
+| 73 | Kreisbogen-Segmente (Zeichnen 2/8) | erledigt |
+| 74 | Ecken abrunden – Verrundung und Fase (Zeichnen 3/8) | erledigt |
+| 75 | Offene Linien als Wand (Zeichnen 4/8) | erledigt |
+| 76 | Über eine Bildvorlage nachzeichnen (Zeichnen 5/8) | offen |
+| 77 | Kantenfang beim Nachzeichnen über einem Bild (Zeichnen 6/8) | offen |
+| 78 | Automatische Fahrzeugkontur aus Fotos (Zeichnen 7/8) | offen |
+| 79 | Beispielprojekt Kombi gegen Kleinbus (Zeichnen 8/8) | offen |
+| 80 | MCP-Server ohne Installation (Browser koppeln) | offen |
 
 Status ist `offen`, `läuft` (Datei trägt das Präfix `RUN_`) oder `erledigt` (Datei liegt in `Archiv/`). Die Tabelle wird beim Archivieren eines Tasks aktualisiert.
 
