@@ -22,12 +22,12 @@ Conduction · Convection · Thermal radiation · Sun · Thermostats – in the b
 
 Heat2D is a heat-transfer sandbox in the spirit of Energy2D, rebuilt from scratch for WebGPU. Draw bodies, assign materials from a library with a source for every value, add heaters, sunlight and fans – and watch temperature and flow evolve while you keep editing. The difference: **every number is verified.** All solvers are tested against analytical solutions, an independent f64 reference solver and published benchmarks, and the app re-runs those benchmarks on your own device at the push of a button.
 
-|                                                                        |                                                             |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------- |
-| ![Radiation shield](docs/screens/hero-strahlungsschild.png)            | ![Validation gallery](docs/screens/task21-validierung.png)  |
-| **Thermal radiation:** polished aluminium as a radiation shield        | **Validation** on your own device: target, result, status   |
-| ![House in the sun](docs/screens/task17-haus-sonne.png)                | ![Gallery](docs/screens/task21-galerie.png)                 |
-| **Sun and thermostat:** house with a daily cycle and controlled heating | **Gallery** with twenty examples                            |
+|                                                                         |                                                            |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| ![Radiation shield](docs/screens/hero-strahlungsschild.png)             | ![Validation gallery](docs/screens/task21-validierung.png) |
+| **Thermal radiation:** polished aluminium as a radiation shield         | **Validation** on your own device: target, result, status  |
+| ![House in the sun](docs/screens/task17-haus-sonne.png)                 | ![Gallery](docs/screens/task21-galerie.png)                |
+| **Sun and thermostat:** house with a daily cycle and controlled heating | **Gallery** with twenty examples                           |
 
 ## Features
 
@@ -41,15 +41,15 @@ Heat2D is a heat-transfer sandbox in the spirit of Energy2D, rebuilt from scratc
 
 ## Validated
 
-| Benchmark                         | Quantity                                                 | Result                        |
-| --------------------------------- | -------------------------------------------------------- | ----------------------------- |
-| ISO 10211 case 1 / case 2         | temperatures, heat flow (standard tolerance ±0.1 K / ±0.1 W/m) | 0.048 K · 0.039 K · 9.489 W/m |
-| de Vahl Davis Ra = 10⁴ … 10⁶      | mean Nusselt number (Hortmann et al.)                    | +0.25 / +0.22 / +0.19 %       |
-| Rayleigh-Bénard                   | onset of convection at Ra_c = 1707.76                    | 1600 decays, 1800 grows       |
-| Lid-driven cavity Re = 1000       | \|ψ\|min (Botella & Peyret)                              | −0.57 %                       |
-| DFG cylinder 2D-2                 | Strouhal number, C_D,max (Schäfer & Turek)               | +0.62 % · −2.08 %             |
-| Lock exchange                     | front speed (Froude number)                              | within 2 %                    |
-| View factors                      | Hottel's crossed-string rule                             | < 1 %                         |
+| Benchmark                    | Quantity                                                       | Result                        |
+| ---------------------------- | -------------------------------------------------------------- | ----------------------------- |
+| ISO 10211 case 1 / case 2    | temperatures, heat flow (standard tolerance ±0.1 K / ±0.1 W/m) | 0.048 K · 0.039 K · 9.489 W/m |
+| de Vahl Davis Ra = 10⁴ … 10⁶ | mean Nusselt number (Hortmann et al.)                          | +0.25 / +0.22 / +0.19 %       |
+| Rayleigh-Bénard              | onset of convection at Ra_c = 1707.76                          | 1600 decays, 1800 grows       |
+| Lid-driven cavity Re = 1000  | \|ψ\|min (Botella & Peyret)                                    | −0.57 %                       |
+| DFG cylinder 2D-2            | Strouhal number, C_D,max (Schäfer & Turek)                     | +0.62 % · −2.08 %             |
+| Lock exchange                | front speed (Froude number)                                    | within 2 %                    |
+| View factors                 | Hottel's crossed-string rule                                   | < 1 %                         |
 
 "Accurate" mode on the development GPU; the validation gallery (File → Gallery and validation) shows the values on your device. Derivations and sources: [`docs/research/`](docs/research/) (in German).
 
