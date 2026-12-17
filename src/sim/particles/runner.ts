@@ -308,9 +308,16 @@ export class ParticleRunner {
     const s = this.system;
     if (!s) return null;
     const data = new Float32Array(PARTICLE_STRIDE * s.bodies.length);
-    s.bodies.forEach((p, k) => {
-      data.set([p.x, p.y, p.vx, p.vy, p.d, p.motion ? 1 : 0], PARTICLE_STRIDE * k);
-    });
+    // je Bild aufgerufen (Task_67): ohne Zwischenfelder je Partikel
+    for (let k = 0, o = 0; k < s.bodies.length; k++, o += PARTICLE_STRIDE) {
+      const p = s.bodies[k] as ParticleBody;
+      data[o] = p.x;
+      data[o + 1] = p.y;
+      data[o + 2] = p.vx;
+      data[o + 3] = p.vy;
+      data[o + 4] = p.d;
+      data[o + 5] = p.motion ? 1 : 0;
+    }
     const view: ParticleView = { ids: s.bodies.map((p) => p.id), data };
     if (s.bodies.some((p) => p.T !== undefined)) {
       view.T = Float64Array.from(s.bodies, (p) => p.T ?? Number.NaN);

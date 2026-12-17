@@ -39,6 +39,8 @@ export interface ApiStats {
   stepCount: number;
   stepsPerSecond: number;
   realtimeFactor: number;
+  /** GPU-Zeit des letzten Rechen-Batches, ms (Task_66, Entwicklerhilfe; fehlt/NaN ohne Messung bzw. im CPU-Modus) */
+  gpuMs?: number;
   grid: { nx: number; ny: number } | null;
   plan: StepPlan | null;
   energy: EnergyReport | null;

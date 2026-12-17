@@ -4,6 +4,21 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.6.0] – 2026-12-17
+
+### Geändert
+
+- **Deutlich schnellere Strömung:** Der Drucklöser kommt mit weniger als halb so vielen GPU-Aufträgen aus (512²: ≈ 340 → ≈ 560 Teilschritte/s), und die App rechnet unabhängig vom Bildtakt weiter – in „Kanal mit Hindernis“ läuft die simulierte Zeit etwa 3,7-mal so schnell bei weiter 60 Bildern/s. Die Ergebnisse sind bitgleich zu vorher.
+- **Schnellerer Start:** GPU-Pipelines werden asynchron vorgebaut, Dialoge und seltene Teile nachgeladen. Das erste Feldbild erscheint etwa doppelt so schnell, die erste Strömung nach einem Galerie-Klick nach rund 0,3 statt 1,5 s; der Hänger kurz nach dem Start ist weg.
+- **Entlasteter Hauptthread:** Viele Partikel (ab 101) werden auf einem Canvas gezeichnet, schwere Statistik höchstens 15-mal je Sekunde aktualisiert; angehalten rechnet die Darstellung nicht mehr mit. 5000 Partikel laufen bei 512² mit 60 Bildern/s.
+- **Desktop:** Hinweis, wenn auf einem Rechner mit zwei Grafikkarten die integrierte GPU aktiv ist.
+- `sim.status` meldet die GPU-Zeit je Rechenpaket (`gpuMs`).
+
+### Behoben
+
+- Partikel fehlten im PNG- und Video-Export.
+- Nach Reset oder Zurückspulen konnten verspätete Uhr-Lesungen Regler und Anzeige verfälschen.
+
 ## [1.5.1] – 2026-12-16
 
 ### Neu

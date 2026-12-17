@@ -3,6 +3,15 @@
 // `humidityViewField` (src/sim/humidity-view.ts).
 
 import shaderCode from "./humidity-view.wgsl?raw";
+import { computePipeline, computeRecipe, shaderModule } from "./pipelines";
+
+const RECIPE = computeRecipe("humidity-view", (device) => ({
+  label: "humidity-view",
+  layout: "auto",
+  compute: { module: shaderModule(device, "humidity-view.wgsl", shaderCode), entryPoint: "main" },
+}));
+/** Pipeline der Feuchte-Ansicht (Task_68: Vorbau) */
+export const HUMIDITY_VIEW_PIPELINES = [RECIPE];
 
 const WG2 = 16;
 
@@ -31,12 +40,7 @@ export class GpuHumidityView {
     this.device = device;
     this.nx = nx;
     this.ny = ny;
-    const module = device.createShaderModule({ label: "humidity-view.wgsl", code: shaderCode });
-    this.pipe = device.createComputePipeline({
-      label: "humidity-view",
-      layout: "auto",
-      compute: { module, entryPoint: "main" },
-    });
+    this.pipe = computePipeline(device, RECIPE);
     this.prm = device.createBuffer({
       label: "humidity-view-prm",
       size: 32,

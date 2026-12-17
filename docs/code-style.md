@@ -17,6 +17,7 @@
 - Alle sichtbaren Texte über i18n-Schlüssel, nie fest im Markup (`src/ui/i18n/de.ts` ist die Schlüsselreferenz, `en.ts` muss alle Schlüssel enthalten). Zahlen nur über `formatNumber`/`formatInteger`/`formatQuantity` (`src/ui/i18n/format.ts`): DE Dezimalkomma und U+202F als Tausendertrenner, EN Punkt/Komma, U+00A0 zwischen Zahl und Einheit, echtes Minuszeichen.
 - WGSL: ein Kernel pro Datei oder klar getrennte Entry-Points; Workgroup-Größe als Konstante oben in der Datei.
 - WGSL (seit Task_10): reservierte Wörter meiden (`target`, `sample`, `filter`, `module` …) – der Fehler zeigt sich nur in `getCompilationInfo()`/als stille Pipeline-Fehler; neue Shader-Module bekommen einen Kompilier-Test (Muster in `tests/browser/render/overlay.test.ts`). Gemeinsame Funktionen über Text-Einfügen (`face-flux.wgsl` vor dem Modul), nicht kopieren. Derivate (`dpdx`/`dpdy`) vor jeder datenabhängigen Verzweigung berechnen.
+- Pipelines (seit Task_68): nie direkt `device.createComputePipeline`/`createRenderPipeline` – Rezept mit `computeRecipe`/`renderRecipe` (`src/sim/gpu/pipelines.ts`), Bindgruppen-Layouts über `bindGroupLayout(device, desc)` und Shadermodule über `shaderModule(device, label, code)` aus der Ablage; das Modul exportiert seine Rezeptliste (`…_PIPELINES`) und `src/ui/pipeline-warmup.ts` nimmt sie in den Start- oder Leerlaufsatz auf. Sichtbarkeit über `STAGE.COMPUTE`/`VERTEX`/`FRAGMENT`, nicht `GPUShaderStage` auf Modulebene. WGSL-Kommentare dürfen ausführlich bleiben (der Build entfernt sie).
 
 ## Empfehlung
 

@@ -4,6 +4,7 @@ import type { SceneDocument } from "../core/scene/types";
 import { FieldRenderer } from "../render/field-renderer";
 import { FlowOverlay } from "../render/flow-overlay";
 import { FieldOverlay, type OverlayTicket } from "../render/overlay";
+import { sameVisual } from "../render/view-settings";
 import { summarizeBalance, summarizeWater, type WaterSummary } from "../sim/balance";
 import type { HistoryOp, HistoryResult } from "../sim/cpu/protocol";
 import type { HeatBrush, ThermostatBankState } from "../sim/dynamics";
@@ -30,6 +31,7 @@ import { type GpuBalanceState, type GpuHeatCpuState, GpuHeatSolver } from "../si
 import { GpuHistory, regionBytes, replayHeatFrames, type StateRegion } from "../sim/gpu/history";
 import { GpuHumidityView } from "../sim/gpu/humidity-view";
 import type { MgStats } from "../sim/gpu/multigrid";
+import { GpuProfiler } from "../sim/gpu/profiler";
 import { GpuRadiation } from "../sim/gpu/radiation";
 import type { GpuScalarSpec } from "../sim/gpu/scalar";
 import { GpuSensorProbe, type SensorSource, type SensorTicket } from "../sim/gpu/sensor-probe";
@@ -67,8 +69,17 @@ import { logColumns, logRow } from "../sim/sensors/parts";
 import { compileSensors, fluxSampler, type SensorSpec } from "../sim/sensors/program";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
 import { THERMOSTAT_FRAME_DT } from "../sim/thermostat";
-import { adaptStepsPerFrame } from "./frame-budget";
+import {
+  adaptStepsPerFrame,
+  BATCH_BUDGET_MS,
+  BatchPacer,
+  batchLimits,
+  HEAVY_STATS_MS,
+  isHeavyBatch,
+  StatsThrottle,
+} from "./frame-budget";
 import { HistoryController, type HistoryTarget } from "./history-control";
+import { MARK_FIRST_FIELD, MARK_FIRST_FLOW, perfMark } from "./perf-marks";
 import type { Backend, FieldSnapshot, RadiationGeometry, Runtime, ViewData } from "./runtime";
 import { SpeedGovernor, type SpeedSetting, type TimeMode } from "./time-control";
 import {
@@ -81,6 +92,16 @@ import {
 
 /** Mindestabstand der Rücklesungen des Geschwindigkeitsfelds für Partikel (Task_38), ms */
 const PARTICLE_FLOW_MS = 100;
+
+/**
+ * Leichte Werte je Bild (Task_67): simulierte Zeit, Schrittzahl und Partikel gehen nach jedem Darstellungsauftrag
+ * an die Oberfläche, die schwere Statistik (`RuntimeStats`) höchstens mit 15 Hz.
+ */
+export interface LiveStats {
+  simTime: number;
+  stepCount: number;
+  particles: ParticleView | null;
+}
 
 export interface RuntimeStats {
   stepCount: number;
@@ -100,6 +121,8 @@ export interface RuntimeStats {
   heaters: HeaterReport[];
   /** simulierte Sekunden je Sekunde Wanduhr im laufenden Betrieb (NaN ohne Messung) */
   realtimeFactor: number;
+  /** GPU-Zeit des letzten Rechen-Batches, ms (Task_66, Entwicklerhilfe; fehlt im CPU-Modus, NaN ohne Messung) */
+  gpuMs?: number;
   /** übernommene Szenenänderungen seit dem Start (Neu-Rasterungen) */
   sceneUpdates: number;
   /** Dauer der letzten Szenenübernahme (setScene → Löser aktualisiert), ms; NaN vor der ersten */
@@ -213,7 +236,7 @@ export interface SensorReading {
 
 /** Superschritt als Vielfaches von Δt_pos im Modus Interaktiv: 27 = RKL2 mit s = 10 (Aufarbeitung Task_05, 2.3). */
 export const SUPERSTEP_FACTOR = MODES.interactive.stepFactor;
-/** GPU-Zeit je Bild, auf die die Schrittzahl geregelt wird, ms. */
+/** GPU-Zeit je Bild, auf die die Schrittzahl geregelt wird, ms (GPU: reine Leitung je Batch; CPU-Modus je Bild). */
 export const FRAME_BUDGET_MS = 12;
 const STATS_INTERVAL_MS = 500;
 
@@ -221,8 +244,8 @@ const STATS_INTERVAL_MS = 500;
  * Verbindet GPU-Kontext, Szenen-Rasterung (GPU), Leitungslöser, Renderer und Canvas mit einer
  * requestAnimationFrame-Schleife. Eine geänderte Szene wird asynchron (nur im geänderten Bereich) neu
  * gerastert und per `setProblem` übernommen – das Temperaturfeld bleibt bei gleichem Gitter erhalten.
- * Neue Arbeit wird erst übermittelt, wenn die vorige fertig ist (kein Aufstauen in der Queue); die
- * Schritte je Bild folgen dem Frame-Budget (höchstens der eingestellte Wert). Kein Readback je Schritt:
+ * Gerechnet wird in Rechen-Batches (Task_66, siehe `frame`): höchstens zwei unterwegs (kein Aufstauen in der
+ * Queue), Schritte je Batch nach dem GPU-Zeit-Budget (höchstens der eingestellte Wert). Kein Readback je Schritt:
  * nur eine asynchrone Energiediagnose je Statistikintervall. Nach Geräteverlust Neuaufbau.
  */
 /** Standardbudget des Verlaufs auf der GPU (Task_26); kleine Geräte: die Hälfte (App) */
@@ -279,7 +302,29 @@ export class SimRuntime implements Runtime {
   private stepsPerFrame: number;
   private running: boolean;
   private raf = 0;
-  private busy = false;
+  /** Rechen-Batches unterwegs (Task_66) */
+  private readonly pacer = new BatchPacer();
+  /** Batches seit dem letzten Darstellungsauftrag bzw. in diesem Bild */
+  private batchesSinceRender = 0;
+  private frameBatches = 0;
+  /** Darstellungsauftrag unterwegs (höchstens einer); Nummer gegen veraltete Rückmeldungen */
+  private renderBusy = false;
+  private renderSeq = 0;
+  /**
+   * Takt der schweren Statistik (Task_67): Sensorlesungen, Feldstatistik, Strömungsuhr und Bilanz fordern sie an,
+   * gemeldet wird höchstens mit 15 Hz (Nachlauf im nächsten fälligen Bild)
+   */
+  private readonly statsTakt = new StatsThrottle();
+  /** Zeitpunkt der letzten angeforderten Overlay-Statistik (Min/Max, |q|max) im Lauf, ms (Task_67) */
+  private overlayStatsAt = Number.NEGATIVE_INFINITY;
+  /** Leichte Werte je Bild (Task_67): Zeit, Schritte, Partikel; null = nur über die schwere Statistik */
+  onLive: ((l: LiveStats) => void) | null = null;
+  /** GPU-Profiler (Task_64, Stufe „total“) als Reglergröße; null ohne `timestamp-query` (dann Wanduhr) */
+  private profiler: GpuProfiler | null = null;
+  /** GPU-Zeit des letzten Rechen-Batches, ms (NaN ohne Messung) */
+  private gpuMs = Number.NaN;
+  /** letzter Batch schwer (kleinster Batch > doppeltes Budget): einer unterwegs, ein Batch je Bild (Task_66) */
+  private heavyBatch = false;
   private dirty = true;
   private winSteps = 0;
   private winFrames = 0;
@@ -330,6 +375,8 @@ export class SimRuntime implements Runtime {
   private flowError: string | null = null;
   private flowStaging: GPUBuffer | null = null;
   private flowReading = false;
+  /** Zähler gegen veraltete Uhr-Lesungen (Reset, Zurückspulen setzen die Uhr neu) */
+  private clockEpoch = 0;
   /** Kopplung Strömung ↔ Temperatur (Task_14), solange Strömung und Wärmelöser existieren */
   private conv: GpuConvection | null = null;
   /** Strömungszeit beim Einschalten der Kopplung (Zeitbuchhaltung) */
@@ -364,7 +411,7 @@ export class SimRuntime implements Runtime {
   private timeMode: TimeMode = "transient";
   private speed: SpeedSetting = "max";
   private readonly governor = new SpeedGovernor();
-  private lastFrameAt = Number.NaN;
+  private lastBatchAt = Number.NaN;
   /** Flächenstrahlung (Task_16): Sichtfaktoren im Worker, Radiosität je Bild auf der GPU */
   private radiation: GpuRadiation | null = null;
   private readonly radClient: RadiationClient;
@@ -388,6 +435,9 @@ export class SimRuntime implements Runtime {
   /** Partikel (Task_38): f64 auf der CPU, mit der simulierten Zeit mitgeführt */
   private readonly particles = new ParticleRunner();
   private particleFlowBusy = false;
+  /** Geschwindigkeitsfelder der Partikel im Wechsel (Task_66: keine Vollfeld-Allokation je Lesung) */
+  private particleVel: ({ u: Float32Array; v: Float32Array } | null)[] = [null, null];
+  private particleVelNext = 0;
   private particleFlowAt = Number.NEGATIVE_INFINITY;
   /** Partikelkopplung (Task_39): Zellleistungen der Partikel, Lesestand des Felds, Zeit der letzten Quellen */
   private particleCells: Float64Array | null = null;
@@ -421,6 +471,9 @@ export class SimRuntime implements Runtime {
   private readonly journal = new FrameJournal<GpuJournalFrame, never>(0);
   /** Szenenwechsel durch Spulen (kein neuer Schlüssel) */
   private restoringScene = false;
+  /** Startmessung (Task_68): Marken schon gesetzt (erstes Feldbild, erster Teilschritt je Strömungslöser) */
+  private fieldMarked = false;
+  private flowMarked: GpuFlowSolver | null = null;
 
   constructor(
     ctx: GpuContext,
@@ -458,7 +511,8 @@ export class SimRuntime implements Runtime {
         this.logRev++;
         this.onHistoryRewind?.(t);
       },
-      onChange: () => this.emit(),
+      // Verlauf ändert sich im Lauf mehrmals je Sekunde: mit der schweren Statistik melden (Task_67)
+      onChange: () => this.requestStats(),
     });
     void this.history.init(this.histBudget);
     this.unsub.push(ctx.onLost(() => this.releaseGpu()));
@@ -490,7 +544,15 @@ export class SimRuntime implements Runtime {
     this.compiler = new SceneCompiler(this.rasterizer);
     this.probe = new GpuSensorProbe(device);
     this.probeKey = "";
-    this.busy = false;
+    this.profiler?.destroy();
+    this.profiler = device.features.has("timestamp-query")
+      ? new GpuProfiler(device, { level: "total" })
+      : null;
+    this.pacer.reset();
+    this.heavyBatch = false;
+    this.renderBusy = false;
+    this.renderSeq++;
+    this.batchesSinceRender = 0;
     this.dirty = true;
     this.applied = null;
     this.timeBase = 0;
@@ -557,7 +619,11 @@ export class SimRuntime implements Runtime {
       this.disposeConv(false);
       this.timeBase = 0;
       this.stepBase = 0;
-      this.busy = false; // ausstehende Bild-Rückmeldung gehört zum alten Löser
+      // ausstehende Batch- und Bild-Rückmeldungen gehören zum alten Löser
+      this.pacer.reset();
+      this.heavyBatch = false;
+      this.renderBusy = false;
+      this.renderSeq++;
       s?.destroy();
       this.canvas.width = nx;
       this.canvas.height = ny;
@@ -1080,7 +1146,10 @@ export class SimRuntime implements Runtime {
     this.syncRenderedField();
   }
 
-  /** Wasserbilanz (Task_61): Feuchtefeld höchstens einmal je Sekunde lesen (Bilanz der Menge, ohne Quellen). */
+  /**
+   * Wasserbilanz (Task_61): Menge höchstens einmal je Sekunde bestimmen (Bilanz der Menge, ohne Quellen) – seit
+   * Task_66 als GPU-Reduktion (Teilsummen je 512 Zellen, f64-Endsumme) statt Lesen des ganzen Feuchtefelds.
+   */
   private readWater(): void {
     const wb = this.water;
     const sc = this.conv?.scalars;
@@ -1092,12 +1161,11 @@ export class SimRuntime implements Runtime {
     wb.busy = true;
     wb.at = now;
     const time = Math.max(0, (this.flowClock?.time ?? wb.t0) - wb.t0);
-    sc.read(k)
-      .then((w) => {
+    sc.massGpu(k, h.qb)
+      .then((stored) => {
         if (this.water !== wb || this.conv?.scalars !== sc) return;
-        const stored = sc.mass(Float64Array.from(w, (v) => v + h.qb));
         wb.summary = summarizeWater({ rho: wb.rho, stored0: wb.stored0, stored, time });
-        this.emit();
+        this.requestStats();
       })
       .catch(() => undefined)
       .finally(() => {
@@ -1174,6 +1242,7 @@ export class SimRuntime implements Runtime {
     if (!f || !st || this.flowReading) return null;
     f.copyClock(enc, st, 0);
     this.flowReading = true;
+    const epoch = this.clockEpoch;
     return () => {
       st.mapAsync(GPUMapMode.READ).then(
         () => {
@@ -1184,9 +1253,11 @@ export class SimRuntime implements Runtime {
             if (st !== this.flowStaging) st.destroy();
             return;
           }
+          // Lesung von vor einem Reset bzw. Zurückspulen: veraltet (die Uhr wurde inzwischen neu gesetzt)
+          if (epoch !== this.clockEpoch) return;
           this.flowClock = GpuFlowSolver.parseClock(d);
           this.applyTracerLife();
-          this.emit();
+          this.requestStats();
         },
         () => {
           this.flowReading = false;
@@ -1321,7 +1392,9 @@ export class SimRuntime implements Runtime {
         this.log.push(time, logRow(sensors, vals));
         this.logRev++;
       }
-      this.emit();
+      // je Batch eine Lesung: gesammelt mit höchstens 15 Hz melden (Task_66/67), an der Zeitgrenze sofort
+      if (this.unthrottled()) this.emit();
+      else this.statsTakt.want();
     });
   }
 
@@ -1337,6 +1410,8 @@ export class SimRuntime implements Runtime {
   /** Darstellung übernehmen (Farbskala, Bereich in K, Isothermen, Pfeile, Statistik). */
   setVisual(v: Visual): void {
     const o = this.vis;
+    // die Oberfläche bildet `visual` bei jeder Statistik neu: nur bei inhaltlicher Änderung neu zeichnen (Task_67)
+    if (sameVisual(o, v)) return;
     this.vis = v;
     if (o.colormap !== v.colormap) this.renderer?.setColormap(v.colormap);
     if (o.field !== v.field) this.syncRenderedField();
@@ -1400,12 +1475,18 @@ export class SimRuntime implements Runtime {
     ov?.collect(ticket).then((st) => {
       if (!st || ov !== this.overlay) return;
       this.fieldStats = st;
-      this.emit();
+      this.requestStats();
     });
   }
 
   private releaseGpu(): void {
     this.generation++;
+    this.profiler = null;
+    this.pacer.reset();
+    this.heavyBatch = false;
+    this.renderBusy = false;
+    this.renderSeq++;
+    this.particleVel = [null, null];
     this.dropHistoryGpu();
     this.solver = null;
     this.renderer = null;
@@ -1518,9 +1599,15 @@ export class SimRuntime implements Runtime {
     if (fl && !this.particleFlowBusy && now - this.particleFlowAt >= PARTICLE_FLOW_MS) {
       this.particleFlowBusy = true;
       this.particleFlowAt = now;
-      fl.readState()
+      // nur u, v in f32 über den Staging-Ring (Task_66); zwei Feldpaare im Wechsel, das gerade an die Partikel
+      // übergebene bleibt unberührt
+      const out = this.particleVel[this.particleVelNext];
+      fl.readVelocity(out ?? undefined)
         .then((st) => {
-          if (this.flow === fl) pr.setFlow({ nx: fl.nx, ny: fl.ny, u: st.u, v: st.v });
+          if (this.flow !== fl) return;
+          this.particleVel[this.particleVelNext] = st;
+          this.particleVelNext ^= 1;
+          pr.setFlow({ nx: fl.nx, ny: fl.ny, u: st.u, v: st.v });
         })
         .catch(() => {})
         .finally(() => {
@@ -1538,7 +1625,41 @@ export class SimRuntime implements Runtime {
     return base + Math.max(0, (this.flowClock?.time ?? this.convFlowT0) - this.convFlowT0);
   }
 
+  /** Schwere Statistik anfordern (Task_67): sofort, wenn das Intervall um ist, sonst im nächsten fälligen Bild. */
+  private requestStats(): void {
+    if (this.unthrottled()) this.emit();
+    else if (this.statsTakt.request(performance.now())) this.emitStats();
+  }
+
+  /**
+   * Ungedrosselt melden, wenn die Rechnung steht: angehalten (z. B. nach „Stationär lösen“) oder an der Zeitgrenze
+   * des Planers. Skriptaufgaben und Variantenergebnisse (`settle`) lesen dort Zeit und Sensoren sofort – Stand wie
+   * vor Task_67; Darstellungen sind dann selten, die Meldung kostet nichts Laufendes.
+   */
+  private unthrottled(): boolean {
+    if (!this.running) return true;
+    const tLim = this.timeLimit;
+    return Number.isFinite(tLim) && this.simTime >= tLim - timeLimitTolerance(tLim);
+  }
+
+  /** Leichte Werte je Bild (Task_67) */
+  private emitLive(): void {
+    const cb = this.onLive;
+    if (!cb) return;
+    cb({
+      simTime: this.simTime,
+      stepCount: this.stepBase + (this.solver?.stepCount ?? 0),
+      particles: this.particles.view(),
+    });
+  }
+
+  /** Schwere Statistik sofort melden (nach Bedienung, Szenenwechsel, Spulen …). */
   private emit(): void {
+    this.statsTakt.mark(performance.now());
+    this.emitStats();
+  }
+
+  private emitStats(): void {
     const s = this.solver;
     this.onStats({
       stepCount: this.stepBase + (s?.stepCount ?? 0),
@@ -1551,6 +1672,7 @@ export class SimRuntime implements Runtime {
       grid: s ? { nx: s.nx, ny: s.ny } : null,
       heaters: this.heaters,
       realtimeFactor: this.rtf,
+      gpuMs: this.gpuMs,
       sceneUpdates: this.updates,
       editLatencyMs: this.latency,
       sensors: this.reading,
@@ -1611,29 +1733,75 @@ export class SimRuntime implements Runtime {
     };
   }
 
+  /**
+   * Bildschleife (Task_66): Je Bild höchstens ein Darstellungsauftrag (Feld, Overlays, Uhr). Gerechnet wird in
+   * Rechen-Batches, die genau die Rolle des früheren „Bilds“ übernehmen (dynamische Quellen, Sensorabtastung,
+   * Zeitgrenzen, Bild-Journal, Verlauf). Höchstens `MAX_IN_FLIGHT` Batches sind unterwegs (mit Thermostaten einer:
+   * der Regelkreis liest die Sensoren zurück). Strömende Szenen verketten Batches über `onSubmittedWorkDone`
+   * unabhängig von requestAnimationFrame (GPU-Zeit je Batch ≈ `BATCH_BUDGET_MS`); reine Leitung rechnet wie bisher
+   * einen Batch je Bild (Budget `FRAME_BUDGET_MS`), der aber unterwegs bleiben darf, während das nächste Bild kommt.
+   * Braucht schon der kleinste Batch mehr als das doppelte Budget (2048², Software-Adapter), gilt wie vor Task_66
+   * ein Auftrag unterwegs und einer je Bild (`batchLimits`).
+   */
   private frame = (): void => {
     this.raf = requestAnimationFrame(this.frame);
     this.frameNo++;
+    if (this.statsTakt.due(performance.now())) this.emitStats();
     const solver = this.solver;
     const renderer = this.renderer;
     const cc = this.canvasCtx;
+    if (!solver || !renderer || !cc || this.steadyCtl) return;
+    this.pumpBatches(true);
+    this.renderFrame(solver, renderer, cc);
+  };
+
+  /** Batches nachlegen, bis die Grenze unterwegs erreicht ist; reine Leitung höchstens einen je Bild. */
+  private pumpBatches(fromFrame: boolean): void {
+    if (fromFrame) this.frameBatches = 0;
+    const lim = batchLimits({ heavy: this.heavyBatch, thermostats: this.bank.active });
+    while (this.solver && !this.steadyCtl && this.pacer.canIssue(lim.inFlight)) {
+      if (!(lim.chain && this.chainable()) && this.frameBatches >= 1) break;
+      if (!this.issueBatch()) break;
+      this.frameBatches++;
+    }
+  }
+
+  /** Batches verketten (unabhängig vom Bild): nur bei laufender gekoppelter Strömung vor der Zeitgrenze. */
+  private chainable(): boolean {
+    const conv = this.conv;
+    if (!conv || !this.running || this.timeMode !== "transient" || this.flowClock?.failed) return false;
+    const tLim = this.timeLimit;
+    if (!Number.isFinite(tLim)) return true;
+    // an der Zeitgrenze des Planers rechnet die Strömung Δt = 0: dann nur noch ein Batch je Bild (wie bisher)
+    const c = this.flowClock;
+    if (!c) return false;
+    const flowLim = tLim - this.timeBase - (this.solver?.time ?? 0) + this.convFlowT0;
+    return c.time < flowLim - timeLimitTolerance(tLim);
+  }
+
+  /**
+   * Ein Rechen-Batch (Rolle des früheren Bilds): Schrittzahl nach Zeitraffer, Budget und Zeitgrenzen, dynamische
+   * Quellen für den Zustand am Batch-Anfang, Schritte, Sensoren nach den Schritten; Bild-Journal und Verlauf.
+   * @returns false, wenn nichts zu rechnen ist
+   */
+  private issueBatch(): boolean {
+    const solver = this.solver;
+    if (!solver) return false;
     const now0 = performance.now();
-    const wallDt = Number.isFinite(this.lastFrameAt) ? (now0 - this.lastFrameAt) / 1000 : 1 / 60;
-    if (!solver || !renderer || !cc || this.busy || this.steadyCtl) return;
-    this.lastFrameAt = now0;
+    const wallDt = Number.isFinite(this.lastBatchAt) ? (now0 - this.lastBatchAt) / 1000 : 1 / 60;
+    this.lastBatchAt = now0;
     const conv = this.conv;
     const flow = this.flow;
-    // Zeitraffer (Task_15): Schritte nach Ziel-Echtzeitfaktor, höchstens das Bildbudget. Leitungs-Zeitraffer:
+    // Zeitraffer (Task_15): Schritte nach Ziel-Echtzeitfaktor, höchstens das Budget. Leitungs-Zeitraffer:
     // Strömung angehalten (kein Strömungsschritt, keine Kopplung)
     const frozen = this.timeMode === "conduction";
     const flowRuns = this.running && !!flow && !this.flowClock?.failed && !frozen;
     let steps = 0;
     let fsteps = 0;
-    // Einzelschritt (angehalten): ein Schritt je Bild über denselben Weg
+    // Einzelschritt (angehalten): ein Schritt je Batch über denselben Weg
     const single = !this.running && this.stepPending > 0;
-    if (single) this.stepPending--;
-    // Strahlung (Task_16): simulierte Zeit je Bild begrenzt (verzögerte Einstrahlung stabil halten);
-    // Thermostate (Task_17): höchstens THERMOSTAT_FRAME_DT je Bild (Abtastung)
+    // Strahlung (Task_16): simulierte Zeit je Batch begrenzt (verzögerte Einstrahlung stabil halten);
+    // Thermostate (Task_17): höchstens THERMOSTAT_FRAME_DT je Batch (Abtastung)
     const rad = this.radiation?.active ? this.radiation : null;
     let lim =
       rad && this.radiation?.current && this.radiationLongwave ? this.radDtLimit : Number.POSITIVE_INFINITY;
@@ -1644,7 +1812,7 @@ export class SimRuntime implements Runtime {
     const tLim = this.timeLimit;
     if (!conv) {
       let want = limitedStep(solver.dtPos * this.modeCfg.stepFactor, lim);
-      // Zeitgrenze des Planers (Task_18): der letzte Schritt endet genau an der Grenze (eigenes Bild, weil der
+      // Zeitgrenze des Planers (Task_18): der letzte Schritt endet genau an der Grenze (eigener Batch, weil der
       // Schritt-Uniform je Auftrag gilt)
       const rem = tLim - tNow;
       if (rem > timeLimitTolerance(tLim) && rem < want) want = rem;
@@ -1672,24 +1840,128 @@ export class SimRuntime implements Runtime {
       if (flowRuns) fsteps = this.flowSub;
       else if (single && flow && !this.flowClock?.failed && !frozen) fsteps = 1;
     }
-    if (steps === 0 && fsteps === 0 && !this.dirty) return;
+    if (single) this.stepPending--;
+    if (steps === 0 && fsteps === 0) return false;
     const device = this.ctx.device;
-    const enc = device.createCommandEncoder({ label: "frame" });
-    // Zeitprofile fester Temperaturen (Task_35): am Bildanfang setzen
-    if (this.fixedSched && (steps > 0 || fsteps > 0))
-      solver.setFixedTemperatures(this.fixedSched.cells, fixedScheduleValues(this.fixedSched, this.simTime));
-    // dynamische Zellquellen für den Zustand am Bildanfang (Task_16/17): Sonne, Thermostate, Strahlung
-    if (rad && (steps > 0 || fsteps > 0)) {
+    const enc = device.createCommandEncoder({ label: "batch" });
+    // Zeitprofile fester Temperaturen (Task_35): am Batch-Anfang setzen
+    if (this.fixedSched)
+      solver.setFixedTemperatures(this.fixedSched.cells, fixedScheduleValues(this.fixedSched, tNow));
+    // dynamische Zellquellen für den Zustand am Batch-Anfang (Task_16/17): Sonne, Thermostate, Strahlung
+    if (rad) {
       this.updateDynamicsForFrame(rad);
       rad.encode(enc);
     }
-    if (conv) {
-      // gekoppelt (Task_14): Strömung + Temperatur je Teilschritt gemeinsam
-      conv.encodeSteps(enc, fsteps);
-    } else {
-      solver.encodeSteps(enc, steps);
-      flow?.encodeSteps(enc, fsteps);
+    // GPU-Zeit der Schritte als Reglergröße (Task_64-Profiler, Stufe „total“): nur während des Kodierens gesetzt
+    const prof = this.profiler;
+    const targets: { profiler: GpuProfiler | null }[] = conv ? [conv] : flow ? [solver, flow] : [solver];
+    for (const t of targets) t.profiler = prof;
+    try {
+      if (conv) {
+        // gekoppelt (Task_14): Strömung + Temperatur je Teilschritt gemeinsam
+        conv.encodeSteps(enc, fsteps);
+      } else {
+        solver.encodeSteps(enc, steps);
+        flow?.encodeSteps(enc, fsteps);
+      }
+    } finally {
+      for (const t of targets) t.profiler = null;
     }
+    prof?.endFrame(enc);
+    // Sensoren im selben Auftrag auswerten (Zustand nach den Schritten), asynchron lesen
+    const doc = this.applied;
+    const ticket = doc ? (this.probe?.encode(enc, this.probeSource(solver)) ?? null) : null;
+    device.queue.submit([enc.finish()]);
+    const tk = this.pacer.issue(performance.now());
+    // Zeitstempel asynchron lesen; Fehler (Geräteverlust) gelten als „keine Messung“
+    const gpu = prof ? prof.read().catch(() => null) : null;
+    if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
+    // Bild-Journal (Task_43): exakt nachrechenbar sind reine Leitungs-Batches ohne asynchrone Eingänge
+    const plain =
+      steps > 0 &&
+      fsteps === 0 &&
+      !conv &&
+      !rad &&
+      !this.bank.active &&
+      !this.modActive &&
+      !this.fixedSched &&
+      !this.brush &&
+      !this.particles.active &&
+      !this.applied?.sun;
+    this.journal.record(
+      plain
+        ? {
+            time: this.simTime,
+            stepCount: this.stepBase + solver.stepCount,
+            steps,
+            dt: solver.plan?.dt ?? Number.NaN,
+          }
+        : null,
+    );
+    if (this.running) void this.history.afterFrame(wallDt);
+    this.batchesSinceRender++;
+    const flowBatch = fsteps > 0;
+    const counted = conv ? fsteps : steps;
+    device.queue.onSubmittedWorkDone().then(() => {
+      // Startmessung (Task_68): erster Strömungsteilschritt je Strömungslöser
+      if (flowBatch && flow && this.flowMarked !== flow) {
+        this.flowMarked = flow;
+        perfMark(MARK_FIRST_FLOW);
+      }
+      const wallMs = this.pacer.done(tk, performance.now());
+      if (wallMs === null || this.solver !== solver) return;
+      this.winSteps += counted;
+      this.updateWindow(solver);
+      const adapt = (ms: number) => {
+        if (this.solver !== solver) return;
+        this.gpuMs = ms;
+        // mit Strömung regelt das Budget die Strömungsteilschritte (teurer Teil), sonst die Wärmeschritte;
+        // nur aus voll genutzten Batches nachführen (der Zeitraffer rechnet oft weniger)
+        if (fsteps > 0 && fsteps >= this.flowSub) {
+          this.flowSub = adaptStepsPerFrame(fsteps, ms, BATCH_BUDGET_MS, this.modeCfg.flow.maxSubsteps);
+          this.heavyBatch = fsteps <= 1 && isHeavyBatch(ms, BATCH_BUDGET_MS);
+        } else if (steps > 0 && steps >= this.stepsPerFrame) {
+          this.stepsPerFrame = adaptStepsPerFrame(steps, ms, FRAME_BUDGET_MS, this.maxStepsPerFrame);
+          this.heavyBatch = steps <= 1 && isHeavyBatch(ms, FRAME_BUDGET_MS);
+        }
+      };
+      if (gpu)
+        void gpu.then((g) => adapt(g && g.source === "timestamp" && g.totalMs > 0 ? g.totalMs : wallMs));
+      else adapt(wallMs);
+      // strömende Szenen: nächsten Batch sofort nachlegen (unabhängig vom Bild)
+      if (flowBatch && !this.heavyBatch && this.chainable()) this.pumpBatches(false);
+    });
+    return true;
+  }
+
+  /** Statistikfenster (Schritte, Bilder, Echtzeitfaktor) und Energiediagnose je STATS_INTERVAL_MS. */
+  private updateWindow(solver: GpuHeatSolver): void {
+    const now = performance.now();
+    if (now - this.winStart < STATS_INTERVAL_MS) return;
+    this.sps = this.running ? (this.winSteps * 1000) / (now - this.winStart) : Number.NaN;
+    this.fps = this.running ? (this.winFrames * 1000) / (now - this.winStart) : Number.NaN;
+    this.winFrames = 0;
+    this.rtf = this.running ? ((this.simTime - this.winSim) * 1000) / (now - this.winStart) : Number.NaN;
+    this.winSteps = 0;
+    this.winStart = now;
+    this.winSim = this.simTime;
+    if (Number.isFinite(this.lagMax)) this.lagShown = this.lagMax;
+    this.lagMax = Number.NaN;
+    // Energiediagnose asynchron (Ring aus Staging-Buffern; bei vollem Ring übersprungen)
+    solver.requestDiagnostics()?.then(() => this.requestStats());
+  }
+
+  /**
+   * Darstellungsauftrag des Bilds: Feld, Overlays, Uhr (Zustand nach allen übermittelten Batches). Höchstens einer
+   * unterwegs; ohne neuen Batch nur bei Bedarf (`dirty`), dann mit Sensoren (angehalten, Zeiger bewegt).
+   */
+  private renderFrame(solver: GpuHeatSolver, renderer: FieldRenderer, cc: GPUCanvasContext): void {
+    if (this.renderBusy) return;
+    const fresh = this.batchesSinceRender > 0;
+    if (!fresh && !this.dirty) return;
+    const flow = this.flow;
+    const device = this.ctx.device;
+    const enc = device.createCommandEncoder({ label: "frame" });
     if (flow && (this.rendered === "speed" || this.rendered === "vorticity"))
       flow.encodeField(enc, this.rendered);
     this.encodeHumidityView(enc);
@@ -1707,75 +1979,44 @@ export class SimRuntime implements Runtime {
       const oc = this.overlayCtx;
       const target =
         oc && this.layout && (shown || !this.overlayClear) ? oc.getCurrentTexture().createView() : null;
-      overlayTicket = ov.encode(enc, target);
+      // Min/Max-Statistik (automatische Skala, Pfeilbezug) im Lauf höchstens mit 15 Hz, sonst in jedem Auftrag
+      // (angehalten zeichnet die Laufzeit nur bei Änderung, Task_67)
+      const now = performance.now();
+      const stats = !fresh || now - this.overlayStatsAt >= HEAVY_STATS_MS;
+      overlayTicket = ov.encode(enc, target, { stats });
+      if (overlayTicket) this.overlayStatsAt = now;
       if (flowShown) fo?.encode(enc, target);
       if (target) this.overlayClear = !shown;
     }
-    // Sensoren im selben Auftrag auswerten (Zustand nach den Schritten), asynchron lesen
+    // Sensoren werten die Batches aus; ohne neuen Batch (angehalten, Zeiger, Szene) hier
     const doc = this.applied;
-    const ticket = doc ? (this.probe?.encode(enc, this.probeSource(solver)) ?? null) : null;
-    const t0 = performance.now();
+    const ticket = !fresh && doc ? (this.probe?.encode(enc, this.probeSource(solver)) ?? null) : null;
     device.queue.submit([enc.finish()]);
     startClockRead?.();
     if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
     if (overlayTicket) this.collectOverlay(overlayTicket);
-    if (steps > 0 || fsteps > 0) {
-      // Bild-Journal (Task_43): exakt nachrechenbar sind reine Leitungsbilder ohne asynchrone Eingänge
-      const plain =
-        steps > 0 &&
-        fsteps === 0 &&
-        !conv &&
-        !rad &&
-        !this.bank.active &&
-        !this.modActive &&
-        !this.fixedSched &&
-        !this.brush &&
-        !this.particles.active &&
-        !this.applied?.sun;
-      this.journal.record(
-        plain
-          ? {
-              time: this.simTime,
-              stepCount: this.stepBase + solver.stepCount,
-              steps,
-              dt: solver.plan?.dt ?? Number.NaN,
-            }
-          : null,
-      );
-    }
-    if (this.running && (steps > 0 || fsteps > 0)) void this.history.afterFrame(wallDt);
+    if (fresh) this.winFrames++;
+    this.batchesSinceRender = 0;
     this.dirty = false;
-    this.busy = true;
+    this.renderBusy = true;
+    const seq = ++this.renderSeq;
     device.queue.onSubmittedWorkDone().then(() => {
-      if (this.solver !== solver) return;
-      this.busy = false;
-      const now = performance.now();
-      // mit Strömung regelt das Frame-Budget die Strömungsteilschritte (teurer Teil), sonst die Wärmeschritte
-      // Budget nur aus voll genutzten Bildern nachführen (der Zeitraffer rechnet oft weniger)
-      if (fsteps > 0 && fsteps >= this.flowSub)
-        this.flowSub = adaptStepsPerFrame(fsteps, now - t0, FRAME_BUDGET_MS, this.modeCfg.flow.maxSubsteps);
-      else if (steps > 0 && steps >= this.stepsPerFrame)
-        this.stepsPerFrame = adaptStepsPerFrame(steps, now - t0, FRAME_BUDGET_MS, this.maxStepsPerFrame);
-      const counted = conv ? fsteps : steps;
-      this.winSteps += counted;
-      if (counted > 0) this.winFrames++;
-      if (now - this.winStart >= STATS_INTERVAL_MS) {
-        this.sps = this.running ? (this.winSteps * 1000) / (now - this.winStart) : Number.NaN;
-        this.fps = this.running ? (this.winFrames * 1000) / (now - this.winStart) : Number.NaN;
-        this.winFrames = 0;
-        this.rtf = this.running ? ((this.simTime - this.winSim) * 1000) / (now - this.winStart) : Number.NaN;
-        this.winSteps = 0;
-        this.winStart = now;
-        this.winSim = this.simTime;
-        if (Number.isFinite(this.lagMax)) this.lagShown = this.lagMax;
-        this.lagMax = Number.NaN;
-        // Energiediagnose asynchron (Ring aus Staging-Buffern; bei vollem Ring übersprungen)
-        solver.requestDiagnostics()?.then(() => this.emit());
+      // Startmessung (Task_68): erstes Feldbild der Laufzeit
+      if (!this.fieldMarked) {
+        this.fieldMarked = true;
+        perfMark(MARK_FIRST_FIELD);
       }
+      if (seq !== this.renderSeq) return;
+      this.renderBusy = false;
+      if (this.solver !== solver) return;
+      // Partikel nach dem Darstellungsauftrag weiterrechnen (Task_66); leichte Werte je Bild, schwere mit 15 Hz
+      // (Task_67). Im Bildtakt selbst gerechnet verdrängten die Partikel den Takt (gemessen: 42 statt 60 rAF/s).
       this.advanceParticles();
-      this.emit();
+      // schwere vor leichter Meldung: `onLive` treibt den Planer, der dann die Statistik liest
+      this.requestStats();
+      this.emitLive();
     });
-  };
+  }
 
   /** Aktueller Genauigkeitsmodus. */
   get mode(): AccuracyMode {
@@ -1859,7 +2100,6 @@ export class SimRuntime implements Runtime {
     } finally {
       this.steadyCtl = null;
       this.steadyState = null;
-      this.busy = false;
       this.emit();
       void this.pump();
     }
@@ -1902,8 +2142,10 @@ export class SimRuntime implements Runtime {
       else void this.history.pause();
     }
     this.running = running;
-    this.lastFrameAt = Number.NaN;
+    this.lastBatchAt = Number.NaN;
     this.resetWindow();
+    // angehalten: ein Auftrag mit Overlay-Statistik (im Lauf wird sie nur mit 15 Hz angefordert, Task_67)
+    if (!running) this.dirty = true;
     this.emit();
   }
 
@@ -1921,6 +2163,7 @@ export class SimRuntime implements Runtime {
     if (this.applied && this.conv) this.syncMarker(this.applied, true);
     this.flowOverlay?.resetParticles();
     this.flowClock = null;
+    this.clockEpoch++;
     this.convFlowT0 = 0;
     this.timeBase = 0;
     this.stepBase = 0;
@@ -2149,6 +2392,7 @@ export class SimRuntime implements Runtime {
     this.stepBase = st.stepBase;
     this.convFlowT0 = st.convFlowT0;
     this.flowClock = st.flowClock ? { ...st.flowClock } : null;
+    this.clockEpoch++;
     this.bank.restore(st.bank);
     this.ctlTime = st.ctlTime;
     this.reading = st.reading;
@@ -2230,6 +2474,7 @@ export class SimRuntime implements Runtime {
   }
 
   private disposeGpu(): void {
+    this.profiler?.destroy();
     this.probe?.destroy();
     this.radiation?.destroy();
     this.disposeFlow();

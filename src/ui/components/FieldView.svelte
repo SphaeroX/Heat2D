@@ -10,15 +10,22 @@ import { CLIPART, type ClipartName, isClipartName } from "../../core/scene/clipa
 import { expandShape } from "../../core/scene/container";
 import { localToWorld, shapeBounds } from "../../core/scene/geometry";
 import { isLocked, shapeLock } from "../../core/scene/lock";
-import { sceneFeeders, sceneParticles } from "../../core/scene/particles";
+import { sceneFeeders } from "../../core/scene/particles";
 import { toPath } from "../../core/scene/path";
 import { sceneSensors } from "../../core/scene/sensors";
 import { sceneShades, shadeAt } from "../../core/scene/shades";
 import type { Annotation, SceneDocument, Sensor, Shape } from "../../core/scene/types";
 import type { TempUnit } from "../../core/units/units";
 import { drawMaterialLayer, type MaterialLayerMode } from "../../render/material-layer";
+import {
+  particleDots as dotsOf,
+  drawParticles,
+  PARTICLE_SVG_MAX,
+  type ParticleStyle,
+  particleCount,
+} from "../../render/particle-layer";
 import { overlayPrimitives, type ViewOverlayModel } from "../../render/view-draw";
-import { PARTICLE_STRIDE, type ParticleView } from "../../sim/particles/runner";
+import type { ParticleView } from "../../sim/particles/runner";
 import type { SensorLog } from "../../sim/sensors/log";
 import type { EditorController, PointerInput } from "../editor/controller";
 import { gravityArrow } from "../editor/gravity";
@@ -99,28 +106,11 @@ let {
 } = $props();
 
 // Partikel (Task_38): Kreise in Durchmesser (mind. 3 px), vorgegebene Bewegung hohl; Quellen als Strecke mit
-// Richtungspfeil. Achromatisch wie alle Feld-Overlays.
-const particleDots = $derived.by(() => {
-  const out: { cx: number; cy: number; r: number; driven: boolean; thermal: boolean }[] = [];
-  const add = (x: number, y: number, d: number, driven: boolean, thermal: boolean) => {
-    const [cx, cy] = worldToScreen(view, [x, y]);
-    out.push({ cx, cy, r: Math.max(1.5, (d / 2) * view.scale), driven, thermal });
-  };
-  if (particles) {
-    const v = particles.data;
-    const T = particles.T;
-    for (let o = 0, k = 0; o + PARTICLE_STRIDE <= v.length; o += PARTICLE_STRIDE, k++)
-      add(
-        v[o] as number,
-        v[o + 1] as number,
-        v[o + 4] as number,
-        v[o + 5] === 1,
-        !!T && Number.isFinite(T[k] as number),
-      );
-  } else
-    for (const p of sceneParticles(doc)) add(p.x, p.y, p.diameter, !!p.motion, p.temperature !== undefined);
-  return out;
-});
+// Richtungspfeil. Achromatisch wie alle Feld-Overlays. Task_67: bis PARTICLE_SVG_MAX als SVG-Kreise, darüber in
+// einem Canvas (gleiche Lage, Größe und Farben, je Bild ohne DOM-Arbeit).
+const particleTotal = $derived(particleCount(particles, doc));
+const particlesSvg = $derived(particleTotal <= PARTICLE_SVG_MAX);
+const particleDots = $derived(particlesSvg ? dotsOf(particles, doc, view) : []);
 // Verschatter (Task_41): Rahmen in Bildschirmkoordinaten zur simulierten Zeit; Deckkraft der Fläche nach 1 − τ
 const shadeMarks = $derived(
   sceneShades(doc).map((s0) => {
@@ -263,6 +253,40 @@ $effect(() => {
   const t0 = performance.now();
   drawMaterialLayer(ctx, { doc, view, dpr, width: w, height: h, mode: materialLayer });
   materialMs = performance.now() - t0;
+});
+// Partikel-Canvas (Task_67): je neuer Momentaufnahme bzw. Ansicht neu zeichnen; Farben aus den Overlay-Tokens
+let particleCanvas = $state<HTMLCanvasElement | null>(null);
+let particleStyle: ParticleStyle | null = null;
+let particleTheme: string | null = null;
+function overlayStyle(): ParticleStyle {
+  const theme = host?.closest("[data-theme]")?.getAttribute("data-theme") ?? "";
+  if (!particleStyle || theme !== particleTheme) {
+    const cs = host ? getComputedStyle(host) : null;
+    particleStyle = {
+      ink: cs?.getPropertyValue("--overlay-ink").trim() || "#fff",
+      halo: cs?.getPropertyValue("--overlay-halo").trim() || "#000",
+    };
+    particleTheme = theme;
+  }
+  return particleStyle;
+}
+$effect(() => {
+  const cv = particleCanvas;
+  if (!cv) return;
+  const p = particles;
+  const v = view;
+  const d = doc;
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(hostW * dpr));
+  const h = Math.max(1, Math.round(hostH * dpr));
+  if (cv.width !== w) cv.width = w;
+  if (cv.height !== h) cv.height = h;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawParticles(ctx, p, d, v, overlayStyle(), { width: hostW, height: hostH });
 });
 const sensors = $derived(sceneSensors(doc));
 /** Linie, Pfeil (Richtung der Normalen) bzw. Rechteck eines Sensors in Bildschirmkoordinaten. */
@@ -532,6 +556,9 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
     data-ms={materialMs.toFixed(2)}
   ></canvas>
   <canvas class="ed-overlay-gl" bind:this={overlayCanvas} aria-hidden="true" data-testid="overlay-canvas"></canvas>
+  {#if !particlesSvg}
+    <canvas class="ed-particles" bind:this={particleCanvas} aria-hidden="true" data-testid="particle-canvas"></canvas>
+  {/if}
   <svg class="ed-overlay" aria-hidden="true">
     {#if viewPrims}
       <g data-testid="view-extras" data-ruler-unit={viewPrims.rulerUnit ?? ""}>
@@ -644,8 +671,8 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       {/if}
       <circle class="ol-helio-target" cx={h.t[0]} cy={h.t[1]} r="5" data-heliostat-target={h.id} />
     {/each}
-    {#if feederMarks.length > 0 || particleDots.length > 0}
-      <g data-testid="particles" data-count={particleDots.length}>
+    {#if feederMarks.length > 0 || particleTotal > 0}
+      <g data-testid="particles" data-count={particleTotal}>
         {#each feederMarks as f (f.id)}
           <line class="ol-halo" x1={f.a[0]} y1={f.a[1]} x2={f.b[0]} y2={f.b[1]} />
           <line class="ol-ink ol-feeder" x1={f.a[0]} y1={f.a[1]} x2={f.b[0]} y2={f.b[1]} data-feeder={f.id} />

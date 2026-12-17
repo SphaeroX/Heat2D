@@ -31,6 +31,15 @@ import shaderCode from "./heat.wgsl?raw";
 import type { StateRegion } from "./history";
 import implicitCode from "./implicit.wgsl?raw";
 import { GpuMultigrid, type MgStats } from "./multigrid";
+import {
+  bindGroupLayout,
+  computePipeline,
+  computeRecipe,
+  pipelineLayout,
+  STAGE,
+  shaderModule,
+} from "./pipelines";
+import { beginComputePass, type GpuProfiler, markPhase } from "./profiler";
 import { GpuReducer, type ReduceJob } from "./reduce";
 import type { SensorSource } from "./sensor-probe";
 
@@ -51,6 +60,94 @@ export const IMPLICIT_ITERATIONS = 16;
 /** CG-Iterationen je Auftrag beim stationären Lösen (dazwischen Fortschritt und Abbruch). */
 const STEADY_BATCH = 4;
 type ImpPipe = "build_fine" | "rhs" | "apply_delta" | "accumulate";
+const IMPLICIT_ENTRIES: readonly ImpPipe[] = ["build_fine", "rhs", "apply_delta", "accumulate"];
+
+// Pipelines als Rezepte (Task_68: Vorbau mit create…PipelineAsync, danach aus der Ablage)
+const storageEntry = (type: GPUBufferBindingType, binding: number): GPUBindGroupLayoutEntry => ({
+  binding,
+  visibility: STAGE.COMPUTE,
+  buffer: { type },
+});
+const STATIC_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "heat-static",
+  entries: [storageEntry("read-only-storage", 0), storageEntry("storage", 1)],
+};
+const STATE_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "heat-state",
+  entries: [
+    storageEntry("read-only-storage", 0),
+    storageEntry("read-only-storage", 1),
+    storageEntry("read-only-storage", 2),
+    storageEntry("storage", 3),
+    storageEntry("storage", 4),
+    storageEntry("storage", 5),
+  ],
+};
+const UNIFORM_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "heat-stage",
+  entries: [
+    { binding: 0, visibility: STAGE.COMPUTE, buffer: { type: "uniform", hasDynamicOffset: true } },
+    { binding: 1, visibility: STAGE.COMPUTE, buffer: { type: "uniform" } },
+  ],
+};
+const IMPLICIT_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "implicit",
+  entries: [
+    storageEntry("read-only-storage", 0),
+    storageEntry("storage", 1),
+    storageEntry("storage", 2),
+    storageEntry("storage", 3),
+    storageEntry("storage", 4),
+    storageEntry("storage", 5),
+    storageEntry("storage", 6),
+  ],
+};
+const IMPLICIT_UNIFORM_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "implicit-uniform",
+  entries: [{ binding: 0, visibility: STAGE.COMPUTE, buffer: { type: "uniform", hasDynamicOffset: true } }],
+};
+const RAD_LOAD_CODE = `@group(0) @binding(0) var<storage, read> src: array<vec4f>;
+@group(0) @binding(1) var<storage, read_write> bnd: array<vec4f>;
+struct P { first: u32, n: u32, _a: u32, _b: u32 }
+@group(0) @binding(2) var<uniform> prm: P;
+@compute @workgroup_size(256)
+fn load(@builtin(global_invocation_id) gid: vec3u) {
+  let p = gid.x;
+  if (p >= prm.n) { return; }
+  let k = prm.first + p;
+  bnd[k] = vec4f(src[p].xyz, bnd[k].w);
+}`;
+const RECIPES = {
+  stage: computeRecipe("heat-stage", (device) => ({
+    label: "heat-stage",
+    layout: pipelineLayout(device, [STATIC_LAYOUT, STATE_LAYOUT, UNIFORM_LAYOUT]),
+    compute: { module: shaderModule(device, "heat.wgsl", shaderCode), entryPoint: "stage" },
+  })),
+  clear: computeRecipe("heat-clear-acc", (device) => ({
+    label: "heat-clear-acc",
+    layout: pipelineLayout(device, [STATIC_LAYOUT, STATE_LAYOUT]),
+    compute: { module: shaderModule(device, "heat.wgsl", shaderCode), entryPoint: "clear_acc" },
+  })),
+  radLoad: computeRecipe("heat-rad-load", (device) => ({
+    label: "heat-rad-load",
+    layout: "auto",
+    compute: { module: shaderModule(device, "heat-rad-load", RAD_LOAD_CODE), entryPoint: "load" },
+  })),
+};
+const IMPLICIT_RECIPES = Object.fromEntries(
+  IMPLICIT_ENTRIES.map((entryPoint) => [
+    entryPoint,
+    computeRecipe(`implicit-${entryPoint}`, (device) => ({
+      label: `implicit-${entryPoint}`,
+      layout: pipelineLayout(device, [IMPLICIT_LAYOUT, IMPLICIT_UNIFORM_LAYOUT]),
+      compute: { module: shaderModule(device, "implicit.wgsl", implicitCode), entryPoint },
+    })),
+  ]),
+) as Record<ImpPipe, ReturnType<typeof computeRecipe>>;
+/** Pipelines des expliziten Leitungsschritts (Start) */
+export const HEAT_PIPELINES = [RECIPES.stage, RECIPES.clear];
+/** Pipelines für implizit/stationär und Strahlungsquellen (Leerlauf-Vorbau) */
+export const HEAT_EXTRA_PIPELINES = [RECIPES.radLoad, ...Object.values(IMPLICIT_RECIPES)];
 
 /**
  * Leitungslöser auf der GPU: explizit oder RKL2, ein Dispatch je Stufe, alle Schritte in einem
@@ -76,6 +173,8 @@ export interface GpuBalanceState {
 export class GpuHeatSolver implements HeatSolver, FieldSource {
   readonly backend = "gpu" as const;
   readonly tRef: number;
+  /** Profiler (Task_64): null = aus (heutige Kodierung), sonst Pässe je Phase mit Zeitstempeln */
+  profiler: GpuProfiler | null = null;
   private readonly device: GPUDevice;
   private c: Coefficients;
   private _dtPos = 0;
@@ -173,37 +272,9 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   private constructor(device: GPUDevice, problem: ConductionProblem, opts: HeatSolverOptions) {
     this.device = device;
     this.tRef = opts.tRef ?? DEFAULT_T_REF;
-    const storage = (type: GPUBufferBindingType, binding: number): GPUBindGroupLayoutEntry => ({
-      binding,
-      visibility: GPUShaderStage.COMPUTE,
-      buffer: { type },
-    });
-    this.staticLayout = device.createBindGroupLayout({
-      label: "heat-static",
-      entries: [storage("read-only-storage", 0), storage("storage", 1)],
-    });
-    this.stateLayout = device.createBindGroupLayout({
-      label: "heat-state",
-      entries: [
-        storage("read-only-storage", 0),
-        storage("read-only-storage", 1),
-        storage("read-only-storage", 2),
-        storage("storage", 3),
-        storage("storage", 4),
-        storage("storage", 5),
-      ],
-    });
-    this.uniformLayout = device.createBindGroupLayout({
-      label: "heat-stage",
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: "uniform", hasDynamicOffset: true },
-        },
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
-      ],
-    });
+    this.staticLayout = bindGroupLayout(device, STATIC_LAYOUT);
+    this.stateLayout = bindGroupLayout(device, STATE_LAYOUT);
+    this.uniformLayout = bindGroupLayout(device, UNIFORM_LAYOUT);
     const ubuf = (label: string, size: number) =>
       device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.tauOne = ubuf("heat-tau-one", 16);
@@ -218,19 +289,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
         { binding: 1, resource: { buffer: this.tauCoupled } },
       ],
     });
-    const module = device.createShaderModule({ label: "heat.wgsl", code: shaderCode });
-    this.stagePipeline = device.createComputePipeline({
-      label: "heat-stage",
-      layout: device.createPipelineLayout({
-        bindGroupLayouts: [this.staticLayout, this.stateLayout, this.uniformLayout],
-      }),
-      compute: { module, entryPoint: "stage" },
-    });
-    this.clearPipeline = device.createComputePipeline({
-      label: "heat-clear-acc",
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.staticLayout, this.stateLayout] }),
-      compute: { module, entryPoint: "clear_acc" },
-    });
+    this.stagePipeline = computePipeline(device, RECIPES.stage);
+    this.clearPipeline = computePipeline(device, RECIPES.clear);
     this.reducer = new GpuReducer(device);
     for (let k = 0; k < RING; k++) this.ring.push({ buf: this.createStaging(), busy: false });
     this.c = buildCoefficients(problem);
@@ -432,26 +492,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     const { nx, ny } = this.c.grid;
     const n = nx * ny;
     if (!this.radLoad) {
-      const module = device.createShaderModule({
-        label: "heat-rad-load",
-        code: `@group(0) @binding(0) var<storage, read> src: array<vec4f>;
-@group(0) @binding(1) var<storage, read_write> bnd: array<vec4f>;
-struct P { first: u32, n: u32, _a: u32, _b: u32 }
-@group(0) @binding(2) var<uniform> prm: P;
-@compute @workgroup_size(256)
-fn load(@builtin(global_invocation_id) gid: vec3u) {
-  let p = gid.x;
-  if (p >= prm.n) { return; }
-  let k = prm.first + p;
-  bnd[k] = vec4f(src[p].xyz, bnd[k].w);
-}`,
-      });
       this.radLoad = {
-        pipe: device.createComputePipeline({
-          label: "heat-rad-load",
-          layout: "auto",
-          compute: { module, entryPoint: "load" },
-        }),
+        pipe: computePipeline(device, RECIPES.radLoad),
         src: null,
         group: null,
       };
@@ -757,43 +799,12 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
   private ensureImp() {
     if (this.imp) return this.imp;
     const { device } = this;
-    const entry = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
-      binding,
-      visibility: GPUShaderStage.COMPUTE,
-      buffer: { type },
-    });
-    const layout = device.createBindGroupLayout({
-      label: "implicit",
-      entries: [
-        entry(0, "read-only-storage"),
-        entry(1, "storage"),
-        entry(2, "storage"),
-        entry(3, "storage"),
-        entry(4, "storage"),
-        entry(5, "storage"),
-        entry(6, "storage"),
-      ],
-    });
-    const uniLayout = device.createBindGroupLayout({
-      label: "implicit-uniform",
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: "uniform", hasDynamicOffset: true },
-        },
-      ],
-    });
-    const module = device.createShaderModule({ label: "implicit.wgsl", code: implicitCode });
-    const pl = device.createPipelineLayout({ bindGroupLayouts: [layout, uniLayout] });
+    const layout = bindGroupLayout(device, IMPLICIT_LAYOUT);
+    const uniLayout = bindGroupLayout(device, IMPLICIT_UNIFORM_LAYOUT);
     const pipes = Object.fromEntries(
-      (["build_fine", "rhs", "apply_delta", "accumulate"] as const).map((entryPoint) => [
+      IMPLICIT_ENTRIES.map((entryPoint) => [
         entryPoint,
-        device.createComputePipeline({
-          label: `implicit-${entryPoint}`,
-          layout: pl,
-          compute: { module, entryPoint },
-        }),
+        computePipeline(device, IMPLICIT_RECIPES[entryPoint]),
       ]),
     ) as Record<ImpPipe, GPUComputePipeline>;
     const uniform = device.createBuffer({
@@ -846,6 +857,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
 
   private impDispatch(pass: GPUComputePassEncoder, pipe: ImpPipe, slot: 0 | 1): void {
     const imp = this.ensureImp();
+    markPhase(pass, pipe === "build_fine" ? "mg-aufbau" : "waerme");
     pass.setPipeline(imp.pipes[pipe]);
     pass.setBindGroup(0, this.impGroups?.[this.cur] as GPUBindGroup);
     pass.setBindGroup(1, imp.uniGroup, [slot * UNIFORM_STRIDE]);
@@ -908,7 +920,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
     if (count <= 0) return;
     if (plan.scheme === "implicit") {
       const mg = this.ensureMultigrid();
-      const pass = encoder.beginComputePass({ label: "heat-implicit" });
+      const pass = beginComputePass(encoder, "heat-implicit", this.profiler);
       for (let n = 0; n < count; n++) {
         this.encodeRebuildIfDirty(pass, mg);
         this.impDispatch(pass, "rhs", 0);
@@ -922,7 +934,8 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
       return;
     }
     const { nx, ny, staticGroup, stateGroups } = this.res;
-    const pass = encoder.beginComputePass({ label: "heat-steps" });
+    const pass = beginComputePass(encoder, "heat-steps", this.profiler);
+    markPhase(pass, "waerme");
     pass.setPipeline(this.stagePipeline);
     pass.setBindGroup(0, staticGroup);
     const gx = Math.ceil(nx / WG);
@@ -976,6 +989,7 @@ fn load(@builtin(global_invocation_id) gid: vec3u) {
   encodeCoupledStage(pass: GPUComputePassEncoder, stage: 1 | 2): void {
     const { nx, ny, staticGroup, coupledGroups } = this.res;
     this.writeCoupledUniforms();
+    markPhase(pass, "waerme");
     pass.setPipeline(this.stagePipeline);
     pass.setBindGroup(0, staticGroup);
     pass.setBindGroup(1, coupledGroups[this.cur]?.[stage - 1] as GPUBindGroup);

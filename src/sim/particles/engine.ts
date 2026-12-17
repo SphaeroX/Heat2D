@@ -97,6 +97,8 @@ export interface ParticleEnv {
 export const MAX_PARTICLES = 5000;
 /** Höchstzahl der Teilschritte je Aufruf */
 export const MAX_SUBSTEPS = 256;
+/** höchstens so viele Zellen hat das dichte Nachbargitter der Stöße (Task_67), sonst Hash */
+const PAIR_GRID_MAX = 1 << 22;
 const PHI = (1 + Math.sqrt(5)) / 2;
 /** Stoßzahl der Gebietsränder */
 const WALL_E = 1;
@@ -175,6 +177,11 @@ export class ParticleSystem {
   private readonly vel: [number, number] = [0, 0];
   private readonly grad: [number, number] = [0, 0];
   private parcels = new Map<ParticleBody, Parcel>();
+  /** Arbeitsfelder des Nachbargitters (Task_67): Zelle je Partikel, Listenkopf je Zelle (Index + 1), Nachfolger */
+  private pairCi = new Int32Array(0);
+  private pairCj = new Int32Array(0);
+  private pairNext = new Int32Array(0);
+  private pairHead = new Int32Array(0);
   private readonly sdf: SdfOut = { d: 0, nx: 0, ny: 0 };
 
   constructor(bodies: ParticleBody[], feeders: FeederSpec[] = []) {
@@ -460,6 +467,76 @@ export class ParticleSystem {
     if (bs.length < 2) return;
     let dmax = 0;
     for (const p of bs) dmax = Math.max(dmax, p.d);
+    if (!this.densePairs(env, dmax)) this.mapPairs(env, dmax);
+  }
+
+  /**
+   * Nachbargitter als dichtes Feld mit verketteten Listen (Task_67, Hauptthread: der Textschlüssel-Hash kostete bei
+   * 5000 Partikeln über die Hälfte der Skriptzeit). Gleiche Zellen (Lage zu Beginn), gleiche Reihenfolge (Zellen
+   * di, dj aufsteigend, darin Partikel aufsteigend, Zelle des Partikels aus seiner aktuellen Lage) wie `mapPairs` →
+   * bitgleiche Stöße. @returns false, wenn das Gitter zu groß wäre (dann `mapPairs`)
+   */
+  private densePairs(env: ParticleEnv, dmax: number): boolean {
+    const bs = this.bodies;
+    const n = bs.length;
+    if (this.pairCi.length < n) {
+      this.pairCi = new Int32Array(2 * n);
+      this.pairCj = new Int32Array(2 * n);
+      this.pairNext = new Int32Array(2 * n);
+    }
+    const ci = this.pairCi;
+    const cj = this.pairCj;
+    let i0 = Number.POSITIVE_INFINITY;
+    let j0 = Number.POSITIVE_INFINITY;
+    let i1 = Number.NEGATIVE_INFINITY;
+    let j1 = Number.NEGATIVE_INFINITY;
+    for (let a = 0; a < n; a++) {
+      const p = bs[a] as ParticleBody;
+      const i = Math.floor(p.x / dmax);
+      const j = Math.floor(p.y / dmax);
+      if (!(Math.abs(i) < 2 ** 30 && Math.abs(j) < 2 ** 30)) return false;
+      i0 = Math.min(i0, i);
+      j0 = Math.min(j0, j);
+      i1 = Math.max(i1, i);
+      j1 = Math.max(j1, j);
+      ci[a] = i;
+      cj[a] = j;
+    }
+    const w = i1 - i0 + 1;
+    const h = j1 - j0 + 1;
+    if (w * h > PAIR_GRID_MAX) return false;
+    if (this.pairHead.length < w * h)
+      this.pairHead = new Int32Array(Math.max(w * h, 2 * this.pairHead.length));
+    const head = this.pairHead;
+    const next = this.pairNext;
+    // Listen aufsteigend: rückwärts vorn einhängen; danach nur die belegten Zellen wieder leeren
+    for (let a = n - 1; a >= 0; a--) {
+      const c = ((ci[a] as number) - i0) * h + ((cj[a] as number) - j0);
+      next[a] = (head[c] as number) - 1;
+      head[c] = a + 1;
+    }
+    for (let a = 0; a < n; a++) {
+      const p = bs[a] as ParticleBody;
+      const pi = Math.floor(p.x / dmax) - i0;
+      const pj = Math.floor(p.y / dmax) - j0;
+      for (let di = -1; di <= 1; di++) {
+        const i = pi + di;
+        if (i < 0 || i >= w) continue;
+        for (let dj = -1; dj <= 1; dj++) {
+          const j = pj + dj;
+          if (j < 0 || j >= h) continue;
+          for (let b = (head[i * h + j] as number) - 1; b >= 0; b = next[b] as number)
+            if (b > a) this.collide(p, bs[b] as ParticleBody, env);
+        }
+      }
+    }
+    for (let a = 0; a < n; a++) head[((ci[a] as number) - i0) * h + ((cj[a] as number) - j0)] = 0;
+    return true;
+  }
+
+  /** Nachbargitter als Hash mit Textschlüsseln (Rückfall für sehr große Gitter) */
+  private mapPairs(env: ParticleEnv, dmax: number): void {
+    const bs = this.bodies;
     const cell = new Map<string, number[]>();
     const key = (i: number, j: number) => `${i},${j}`;
     bs.forEach((p, idx) => {

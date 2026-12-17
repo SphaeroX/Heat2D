@@ -348,3 +348,24 @@ export function resolveVisual(
     extras,
   };
 }
+
+/** Gleichheit zweier Werte für `sameVisual`: Zahlen mit NaN = NaN, Objekte rekursiv nach Schlüsseln. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === "number" && typeof b === "number") return Number.isNaN(a) && Number.isNaN(b);
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  return ka.every((k) => k in rb && sameValue(ra[k], rb[k]));
+}
+
+/**
+ * Inhaltlich gleiche Darstellung (Task_67): Die Oberfläche bildet `visual` bei jeder Statistik neu; die Laufzeit
+ * zeichnet nur bei echter Änderung neu (sonst zeichnet sie auch angehalten jedes Bild).
+ */
+export function sameVisual(a: Visual, b: Visual): boolean {
+  return sameValue(a, b);
+}

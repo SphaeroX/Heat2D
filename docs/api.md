@@ -1483,7 +1483,7 @@ await heat.call("particles.read", {});
 
 ### `sim.status`
 
-Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate. `warnings` listet Einschränkungen des Ergebnisses: „convectionOff“ = Leitungs-Zeitraffer bei eingeschalteter Strömung, Konvektion wird nicht gerechnet (für Konvektion `sim.setTimeMode` „transient“).
+Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, GPU-Zeit des letzten Rechen-Batches (`gpuMs`, ms, Entwicklerhilfe; null im CPU-Modus bzw. ohne Messung), Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate. `warnings` listet Einschränkungen des Ergebnisses: „convectionOff“ = Leitungs-Zeitraffer bei eingeschalteter Strömung, Konvektion wird nicht gerechnet (für Konvektion `sim.setTimeMode` „transient“).
 
 - Bearbeitung: nein
 - Rückgabe: Statusobjekt (SI) mit `warnings: string[]`

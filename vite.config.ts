@@ -1,6 +1,7 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { wgslStripPlugin } from "./scripts/wgsl-strip.ts";
 
 // Basis-Pfad: GitHub Pages liefert unter /<repo>/ aus (HEAT2D_BASE=/Heat2D/), sonst „/“ (Tauri, Vorschau).
 const base = process.env.HEAT2D_BASE ?? "/";
@@ -9,6 +10,8 @@ export default defineConfig({
   base,
   plugins: [
     svelte(),
+    // Task_68: WGSL-Kommentare nicht in den Build (Start-Chunk)
+    wgslStripPlugin(),
     // PWA (Task_22): Manifest, Service Worker mit Vorab-Cache aller Build-Dateien (inkl. Worker, Szenen,
     // Mediabunny), Update-Hinweis in der App statt stillem Austausch
     VitePWA({

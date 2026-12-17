@@ -2,6 +2,14 @@
 // per asynchronem Readback in die f64-Felder (einmal je Szenenänderung, nie je Simulationsschritt).
 // Implementiert RasterBackend für den SceneCompiler. Kein DOM.
 
+import {
+  bindGroupLayout,
+  computePipeline,
+  computeRecipe,
+  pipelineLayout,
+  STAGE,
+  shaderModule,
+} from "../gpu/pipelines";
 import type { Grid } from "../ref/problem";
 import type { RasterBackend } from "./compiler";
 import { type CellRegion, FIELD_COUNT, type RasterFields } from "./fields";
@@ -13,8 +21,34 @@ const WG = 8;
 /** Größe eines Ausgabebands (Bytes); bleibt unter maxStorageBufferBindingSize (128 MiB Mindestlimit). */
 const MAX_BAND_BYTES = 32 * 1024 * 1024;
 
+/** Gemeinsames Layout beider Raster-Pipelines (Parameter, Formen, Ecken, Ausgabe) */
+const LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "raster",
+  entries: [
+    { binding: 0, visibility: STAGE.COMPUTE, buffer: { type: "uniform" } },
+    { binding: 1, visibility: STAGE.COMPUTE, buffer: { type: "read-only-storage" } },
+    { binding: 2, visibility: STAGE.COMPUTE, buffer: { type: "read-only-storage" } },
+    { binding: 3, visibility: STAGE.COMPUTE, buffer: { type: "storage" } },
+  ],
+};
+
+/**
+ * Pipelines der GPU-Rasterung (Task_68: Rezepte für Vorbau und Ablage). Zwei Einstiegspunkte desselben Shaders –
+ * Volumen-/Halbzellenwerte und offene Flächenanteile –, weil FXC zwei kleinere Pipelines parallel deutlich schneller
+ * übersetzt als eine große (kritischer Pfad zum ersten Feldbild).
+ */
+const raster = (entryPoint: string) =>
+  computeRecipe(`raster-${entryPoint}`, (device) => ({
+    label: entryPoint,
+    layout: pipelineLayout(device, [LAYOUT]),
+    compute: { module: shaderModule(device, "raster.wgsl", shaderCode), entryPoint },
+  }));
+const RECIPES = [raster("raster"), raster("raster_open")] as const;
+export const RASTER_PIPELINES = [...RECIPES];
+
 export class GpuRasterizer implements RasterBackend {
-  private readonly pipeline: GPUComputePipeline;
+  private readonly pipelines: GPUComputePipeline[];
+  private readonly layout: GPUBindGroupLayout;
   private readonly uniform: GPUBuffer;
 
   private readonly subsamples: number;
@@ -30,12 +64,8 @@ export class GpuRasterizer implements RasterBackend {
     if (!(Number.isInteger(subsamples) && subsamples >= 2 && subsamples % 2 === 0 && subsamples <= 8)) {
       throw new RangeError(`Teilzellen ${subsamples}: gerade Zahl 2…8 erwartet`);
     }
-    const module = device.createShaderModule({ label: "raster.wgsl", code: shaderCode });
-    this.pipeline = device.createComputePipeline({
-      label: "raster",
-      layout: "auto",
-      compute: { module, entryPoint: "raster" },
-    });
+    this.pipelines = RECIPES.map((r) => computePipeline(device, r));
+    this.layout = bindGroupLayout(device, LAYOUT);
     this.uniform = device.createBuffer({
       label: "raster-params",
       size: 64,
@@ -78,7 +108,7 @@ export class GpuRasterizer implements RasterBackend {
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
     const group = dev.createBindGroup({
-      layout: this.pipeline.getBindGroupLayout(0),
+      layout: this.layout,
       entries: [
         { binding: 0, resource: { buffer: this.uniform } },
         { binding: 1, resource: { buffer: shapesBuf } },
@@ -110,9 +140,11 @@ export class GpuRasterizer implements RasterBackend {
         dev.queue.writeBuffer(this.uniform, 0, params);
         const enc = dev.createCommandEncoder({ label: "raster" });
         const pass = enc.beginComputePass({ label: "raster" });
-        pass.setPipeline(this.pipeline);
         pass.setBindGroup(0, group);
-        pass.dispatchWorkgroups(Math.ceil(ni / WG), Math.ceil(rows / WG));
+        for (const p of this.pipelines) {
+          pass.setPipeline(p);
+          pass.dispatchWorkgroups(Math.ceil(ni / WG), Math.ceil(rows / WG));
+        }
         pass.end();
         enc.copyBufferToBuffer(outBuf, 0, staging, 0, rows * rowBytes);
         dev.queue.submit([enc.finish()]);

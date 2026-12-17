@@ -26,12 +26,49 @@ fn smoke_done(app: tauri::AppHandle, state: tauri::State<Smoke>, report: String,
   app.exit(if ok { 0 } else { 1 });
 }
 
+/// Grafikkarten des Systems (Task_68: Hinweis, wenn auf einem Zwei-GPU-System die integrierte aktiv ist).
+/// WebGPU nennt nur den gewählten Adapter; die Liste kommt unter Windows aus Win32_VideoController.
+#[tauri::command]
+async fn system_gpus() -> Vec<String> {
+  tauri::async_runtime::spawn_blocking(list_gpus).await.unwrap_or_default()
+}
+
+#[cfg(windows)]
+fn list_gpus() -> Vec<String> {
+  use std::os::windows::process::CommandExt;
+  const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+  std::process::Command::new("powershell")
+    .args([
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-CimInstance Win32_VideoController).Name",
+    ])
+    .creation_flags(CREATE_NO_WINDOW)
+    .output()
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| {
+      String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect()
+    })
+    .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+fn list_gpus() -> Vec<String> {
+  Vec::new()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let smoke = std::env::args().find_map(|a| a.strip_prefix("--smoke=").map(|s| s.to_string()));
   tauri::Builder::default()
     .manage(Smoke(Mutex::new(smoke)))
-    .invoke_handler(tauri::generate_handler![smoke_mode, smoke_done])
+    .invoke_handler(tauri::generate_handler![smoke_mode, smoke_done, system_gpus])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(

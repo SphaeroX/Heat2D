@@ -83,9 +83,6 @@ import type {
 } from "../core/scene/types";
 import { COLOR_RE, TEXTURES } from "../core/scene/types";
 import { decodeScene } from "../core/scene/validate";
-import { brushTrace } from "../core/trace/brush";
-import { pathTrace } from "../core/trace/livewire";
-import { objectTrace } from "../core/trace/object";
 import { type Frame, type TraceResult, type TraceSelection, traceImage, type UV } from "../core/trace/trace";
 import { TEMP_UNITS } from "../core/units/units";
 import { FIELD_COLORMAP_NAMES } from "../render/colormap";
@@ -120,8 +117,6 @@ import {
   optimizeState,
   runOptimize,
 } from "./optimize-run";
-import { createReport } from "./report";
-import { createCompareReport } from "./report-compare";
 import type { SimScheduler } from "./scheduler";
 import { type ParamsSpec, quantityParam } from "./schema";
 import { apiView, VIEW_FIELDS, viewPatch } from "./view";
@@ -278,6 +273,7 @@ function status(host: ApiHost) {
     stepCount: s?.stepCount ?? 0,
     stepsPerSecond: s?.stepsPerSecond ?? null,
     realtimeFactor: s?.realtimeFactor ?? null,
+    gpuMs: s?.gpuMs !== undefined && Number.isFinite(s.gpuMs) ? s.gpuMs : null,
     mode: host.mode(),
     speed: host.speed(),
     timeMode: host.timeMode(),
@@ -3001,8 +2997,9 @@ export const COMMANDS: readonly CommandDef[] = [
         ...(p.tolerateLightness !== undefined ? { tolerateLightness: p.tolerateLightness as boolean } : {}),
       };
       let res: TraceResult;
+      // Objekt-, Pinsel- und Pfadsuche als eigene Chunks (Task_68: nicht im Start-Chunk)
       if (mode === "object")
-        res = objectTrace(img, {
+        res = (await import("../core/trace/object")).objectTrace(img, {
           ...common,
           object: uvList(p.object, "object"),
           background: uvList(p.background, "background"),
@@ -3011,7 +3008,7 @@ export const COMMANDS: readonly CommandDef[] = [
       else if (mode === "brush") {
         const strokes = ((p.strokes ?? []) as unknown[]).map((z, k) => uvList(z, `strokes[${k}]`));
         if (strokes.length === 0) throw new ApiError("invalid_params", "brush: strokes erwartet", "strokes");
-        res = brushTrace(img, {
+        res = (await import("../core/trace/brush")).brushTrace(img, {
           ...common,
           strokes,
           ...(p.radius !== undefined ? { radius: p.radius as number } : {}),
@@ -3021,7 +3018,7 @@ export const COMMANDS: readonly CommandDef[] = [
         const path = ((p.path ?? []) as unknown[]).map((z, k) => uvList(z, `path[${k}]`));
         if (path.length === 0 || path.some((z) => z.length < 3))
           throw new ApiError("invalid_params", "path: je Zug mindestens 3 Anker", "path");
-        res = pathTrace(img, {
+        res = (await import("../core/trace/livewire")).pathTrace(img, {
           ...common,
           path,
           ...(p.snap !== undefined ? { snap: p.snap as boolean } : {}),
@@ -3759,7 +3756,7 @@ export const COMMANDS: readonly CommandDef[] = [
     name: "sim.status",
     group: "query",
     summary:
-      "Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate. `warnings` listet Einschränkungen des Ergebnisses: „convectionOff“ = Leitungs-Zeitraffer bei eingeschalteter Strömung, Konvektion wird nicht gerechnet (für Konvektion `sim.setTimeMode` „transient“).",
+      "Laufzeitzustand: Rechenwerk (gpu/cpu, Gittergrenze), läuft, simulierte Zeit, Schritte, GPU-Zeit des letzten Rechen-Batches (`gpuMs`, ms, Entwicklerhilfe; null im CPU-Modus bzw. ohne Messung), Modus, Zeitraffer, Gitter, Schrittweite, Feldspanne, Strömung, Strahlung, Sonne, Thermostate. `warnings` listet Einschränkungen des Ergebnisses: „convectionOff“ = Leitungs-Zeitraffer bei eingeschalteter Strömung, Konvektion wird nicht gerechnet (für Konvektion `sim.setTimeMode` „transient“).",
     params: {},
     returns: "Statusobjekt (SI) mit `warnings: string[]`",
     example: {},
@@ -3967,6 +3964,8 @@ export const COMMANDS: readonly CommandDef[] = [
         notes: (p.notes as string | undefined) ?? "",
         paper: (p.paper as "A4" | "Letter" | undefined) ?? "A4",
       };
+      // Berichtserzeugung als eigener Chunk (Task_68: nicht im Start-Chunk)
+      const { createReport } = await import("./report");
       return createReport(host, o, p.format as ReportFormat, !!p.download && p.format !== "json");
     },
   },
@@ -4047,6 +4046,7 @@ export const COMMANDS: readonly CommandDef[] = [
         p.target !== undefined
           ? { key: p.target as string, direction: (p.direction as "min" | "max" | undefined) ?? "min" }
           : null;
+      const { createCompareReport } = await import("./report-compare");
       return createCompareReport(
         host,
         {

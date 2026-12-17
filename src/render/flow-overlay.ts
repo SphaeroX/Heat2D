@@ -2,6 +2,15 @@
 // Zeitschritt aus der Strömungsuhr ohne Readback), Zeichnen in den Overlay-Canvas über Isothermen/Pfeilen
 // (Ladeoperation „load“). Kein DOM.
 
+import {
+  type ComputeRecipe,
+  computePipeline,
+  computeRecipe,
+  type RenderRecipe,
+  renderPipeline,
+  renderRecipe,
+  shaderModule,
+} from "../sim/gpu/pipelines";
 import shaderCode from "./flow-overlay.wgsl?raw";
 import type { OverlayView } from "./overlay";
 
@@ -29,9 +38,56 @@ export interface FlowOverlayOptions {
   streamlines: boolean;
 }
 
+interface FlowOverlayRecipes {
+  tracers: ComputeRecipe;
+  time: ComputeRecipe;
+  lines: ComputeRecipe;
+  dots: RenderRecipe;
+  segs: RenderRecipe;
+}
+const recipeCache = new Map<GPUTextureFormat, FlowOverlayRecipes>();
+function flowOverlayRecipes(format: GPUTextureFormat): FlowOverlayRecipes {
+  let r = recipeCache.get(format);
+  if (r) return r;
+  const comp = (entryPoint: string) =>
+    computeRecipe(`flow-ov-${entryPoint}`, (device) => ({
+      label: `flow-ov-${entryPoint}`,
+      layout: "auto",
+      compute: { module: shaderModule(device, "flow-overlay.wgsl", shaderCode), entryPoint },
+    }));
+  const blend: GPUBlendState = {
+    color: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
+    alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
+  };
+  const render = (vs: string, fs: string) =>
+    renderRecipe(`flow-ov-${vs}|${format}`, (device) => {
+      const module = shaderModule(device, "flow-overlay.wgsl", shaderCode);
+      return {
+        label: `flow-ov-${vs}`,
+        layout: "auto",
+        vertex: { module, entryPoint: vs },
+        fragment: { module, entryPoint: fs, targets: [{ format, blend }] },
+        primitive: { topology: "triangle-list" },
+      };
+    });
+  r = {
+    tracers: comp("tracers"),
+    time: comp("tracers_time"),
+    lines: comp("streamlines"),
+    dots: render("vs_dot", "fs_dot"),
+    segs: render("vs_seg", "fs_seg"),
+  };
+  recipeCache.set(format, r);
+  return r;
+}
+
+/** Pipelines der Strömungs-Overlays (Task_68: Vorbau) je Zielformat */
+export function flowOverlayPipelines(format: GPUTextureFormat): (ComputeRecipe | RenderRecipe)[] {
+  return Object.values(flowOverlayRecipes(format));
+}
+
 export class FlowOverlay {
   private readonly device: GPUDevice;
-  private readonly module: GPUShaderModule;
   private readonly pipes: {
     tracers: GPUComputePipeline;
     time: GPUComputePipeline;
@@ -59,31 +115,13 @@ export class FlowOverlay {
   constructor(device: GPUDevice, format: GPUTextureFormat, count = TRACER_COUNT) {
     this.device = device;
     this.count = count;
-    this.module = device.createShaderModule({ label: "flow-overlay.wgsl", code: shaderCode });
-    const comp = (entryPoint: string) =>
-      device.createComputePipeline({
-        label: `flow-ov-${entryPoint}`,
-        layout: "auto",
-        compute: { module: this.module, entryPoint },
-      });
-    const blend: GPUBlendState = {
-      color: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-      alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
-    };
-    const render = (vs: string, fs: string) =>
-      device.createRenderPipeline({
-        label: `flow-ov-${vs}`,
-        layout: "auto",
-        vertex: { module: this.module, entryPoint: vs },
-        fragment: { module: this.module, entryPoint: fs, targets: [{ format, blend }] },
-        primitive: { topology: "triangle-list" },
-      });
+    const r = flowOverlayRecipes(format);
     this.pipes = {
-      tracers: comp("tracers"),
-      time: comp("tracers_time"),
-      lines: comp("streamlines"),
-      dots: render("vs_dot", "fs_dot"),
-      segs: render("vs_seg", "fs_seg"),
+      tracers: computePipeline(device, r.tracers),
+      time: computePipeline(device, r.time),
+      lines: computePipeline(device, r.lines),
+      dots: renderPipeline(device, r.dots),
+      segs: renderPipeline(device, r.segs),
     };
     const st = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     this.cbuf = device.createBuffer({

@@ -13,8 +13,6 @@ import {
   optimizeState,
   SCRATCH_ORIGIN,
 } from "../api/optimize-run";
-import { renderReport, reportInputFromHost } from "../api/report";
-import { compareReportInputFromHost } from "../api/report-compare";
 import { ScriptHost } from "../api/script/host";
 import { workerConnector } from "../api/script/worker-connector";
 import { type Axis, type Mesh, MeshError, readMesh } from "../core/mesh/read";
@@ -70,10 +68,10 @@ import {
 } from "../core/scene/types";
 import type { RgbaImage, TraceResult } from "../core/trace/trace";
 import { toUnit } from "../core/units/units";
-import { GALLERY, galleryProject } from "../gallery/examples";
 import { type Lesson, lessonFromUrl, lessonStepIndex } from "../gallery/lessons";
 import { drawAnnotations, drawClock } from "../render/annotation-draw";
 import { colormapGradient, FIELD_COLORMAP_NAMES } from "../render/colormap";
+import { drawParticles, exportParticleFrame } from "../render/particle-layer";
 import { autoIsoStep, type ColorRange, legendModel, speedLegendModel, tempScale } from "../render/scale";
 import { drawPrimitives, overlayPrimitives, type ViewOverlayModel } from "../render/view-draw";
 import { reportPdf } from "../report/format/pdf-render";
@@ -96,6 +94,7 @@ import { sunNow } from "../sim/dynamics";
 import { fieldCsv, fieldVtk } from "../sim/field-export";
 import { FlowSceneError, sceneFluid } from "../sim/flow-scene";
 import type { NavigatorLike } from "../sim/gpu/detect";
+import { takeEarlyGpu, warmupDisabled } from "../sim/gpu/early";
 import { createGpuContext, type GpuContext } from "../sim/gpu/gpu-context";
 import { historyPositions } from "../sim/history/journal";
 import { emptyHistoryInfo } from "../sim/history/ring";
@@ -107,39 +106,31 @@ import { sensorCsv } from "../sim/sensors/csv";
 import { SensorLog } from "../sim/sensors/log";
 import { partsById } from "../sim/sensors/parts";
 import type { SteadyResult } from "../sim/solver";
+import { adapterHint } from "./adapter-hint";
 import CaseBar from "./components/CaseBar.svelte";
 import ChangesPanel from "./components/ChangesPanel.svelte";
-import CompareDialog from "./components/CompareDialog.svelte";
 import FieldView from "./components/FieldView.svelte";
-import GalleryDialog from "./components/GalleryDialog.svelte";
 import Icon from "./components/Icon.svelte";
 import Inspector from "./components/Inspector.svelte";
 import Legend from "./components/Legend.svelte";
 import LessonBar from "./components/LessonBar.svelte";
 import MaterialLegend from "./components/MaterialLegend.svelte";
 import MaterialLibrary from "./components/MaterialLibrary.svelte";
-import McpDialog from "./components/McpDialog.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
-import MeshSliceDialog, { type MeshSeries } from "./components/MeshSliceDialog.svelte";
-import OptimizeDialog from "./components/OptimizeDialog.svelte";
-import OutlineImportDialog from "./components/OutlineImportDialog.svelte";
-import ReportDialog from "./components/ReportDialog.svelte";
-import ScriptConsole from "./components/ScriptConsole.svelte";
+import type { MeshSeries } from "./components/MeshSliceDialog.svelte";
 import Select from "./components/Select.svelte";
 import SensorGraph from "./components/SensorGraph.svelte";
-import ShareDialog, { type ExportKind } from "./components/ShareDialog.svelte";
+import type { ExportKind } from "./components/ShareDialog.svelte";
 import StatusBar from "./components/StatusBar.svelte";
 import SteadyButton from "./components/SteadyButton.svelte";
 import Switch from "./components/Switch.svelte";
 import TimeControls, { type Timing } from "./components/TimeControls.svelte";
 import ToolBar from "./components/ToolBar.svelte";
 import TopBar from "./components/TopBar.svelte";
-import TraceDialog from "./components/TraceDialog.svelte";
-import TransformAllDialog from "./components/TransformAllDialog.svelte";
 import ViewOptions from "./components/ViewOptions.svelte";
-import { CpuRuntime } from "./cpu-runtime";
-import { desktopSmoke } from "./desktop";
+import type { CpuRuntime } from "./cpu-runtime";
+import { desktopSmoke, systemGpus } from "./desktop";
 import { DISPLAY_UNITS_STORAGE_KEY, type DisplayUnits, parseDisplayUnits } from "./display-units";
 import { downloadBlob, downloadText } from "./download";
 import {
@@ -187,15 +178,25 @@ import { formatInteger, formatNumber, formatQuantity, formatScientific, formatSi
 import { createTranslator, LOCALE_STORAGE_KEY, type Locale, parseLocale } from "./i18n/translate";
 import { decodeImageSrc } from "./image-decode";
 import { labelsNeedTemperature, labelTexts, shapeMeanTemperatures } from "./label-values";
+import {
+  DIALOG_NAMES,
+  type DialogName,
+  type LoadedDialogs,
+  loadDialog,
+  loadGallery,
+  withGallery,
+} from "./lazy-dialogs";
 import { formatPercent, formatPower, formatSensorValue, type MeasureUnits } from "./measure/format";
 import { seriesColor } from "./measure/graph";
 import { loadMode, saveMode } from "./mode-setting";
+import { MARK_FIRST_FIELD } from "./perf-marks";
+import { warmUpPipelines } from "./pipeline-warmup";
 import { type PwaHandle, registerPwa } from "./pwa";
 import { reportFigure } from "./report-figures";
 import { saveReportFile } from "./report-save";
 import type { Runtime, ViewData } from "./runtime";
 import { openProjectFile, saveProjectFile, saveSceneFile, sceneFileName } from "./scene-file";
-import { type RuntimeStats, SimRuntime } from "./sim-runtime";
+import { type LiveStats, type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
   nextThemePreference,
   parseThemePreference,
@@ -427,7 +428,9 @@ let gridNotice = $state<{ from: GridSize; to: GridSize } | null>(null);
 let simError = $state<string | null>(null);
 let running = $state(untrack(() => autoplay));
 let stepsPerFrame = $state(10);
-let stats = $state<RuntimeStats>({
+// Statistik der Laufzeit: schwere Werte höchstens mit 15 Hz (roh, kein tiefer Proxy), Zeit, Schritte und Partikel je
+// Bild über `live` (Task_67)
+let stats = $state.raw<RuntimeStats>({
   stepCount: 0,
   simTime: 0,
   stepsPerSecond: Number.NaN,
@@ -459,6 +462,14 @@ let stats = $state<RuntimeStats>({
   history: emptyHistoryInfo(),
   historyDiscarded: 0,
 });
+let live = $state.raw<LiveStats>({ simTime: 0, stepCount: 0, particles: null });
+/** Schwere Statistik übernehmen; Zeit, Schritte und Partikel gehen mit (CPU-Modus: einziger Weg) */
+function takeStats(s: RuntimeStats): void {
+  stats = s;
+  live = { simTime: s.simTime, stepCount: s.stepCount, particles: s.particles ?? null };
+  // gespult (Verlauf): der Planer bleibt in der Gegenwart, bis weitergerechnet wird
+  if (s.history.cursor === null) untrack(() => api.onFrame(s.simTime));
+}
 // Verlauf (Task_26): Speicherbudget als Browser-Einstellung, Vorgabe nach Gerät
 let historySetting = $state<HistorySetting | null>(parseHistorySetting(read(HISTORY_STORAGE_KEY)));
 const historyDevice = $derived({
@@ -761,7 +772,7 @@ $effect(() => {
       const sun = x.sunRays
         ? sunNow(
             doc,
-            untrack(() => stats.simTime),
+            untrack(() => live.simTime),
           )
         : null;
       const m = buildOverlayModel({
@@ -1111,8 +1122,44 @@ onMount(() => {
         : null,
   }));
 });
+// Desktop (Task_68): Hinweis, wenn auf einem Zwei-GPU-System die integrierte GPU aktiv ist
+let integratedHint = $state<{ discrete: string } | null>(null);
+let integratedChecked = false;
+$effect(() => {
+  const g = gpu;
+  if (g.kind !== "ok" || integratedChecked) return;
+  integratedChecked = true;
+  void systemGpus().then((list) => (integratedHint = adapterHint(g.summary, list)));
+});
 /** Galerie und Validierung (Task_21) */
 let galleryOpen = $state(false);
+// Dialoge als eigene Chunks (Task_68): geladen beim ersten Öffnen, nach dem ersten Feldbild im Leerlauf vorgeladen
+let dialogs = $state<Partial<LoadedDialogs>>({});
+function needDialog(name: DialogName): void {
+  if (untrack(() => dialogs[name])) return;
+  void loadDialog(name).then(
+    (c) => (dialogs = { ...dialogs, [name]: c }),
+    () => {
+      // offline ohne Cache o. Ä.: beim nächsten Öffnen erneut versuchen
+    },
+  );
+}
+$effect(() => {
+  if (galleryOpen) {
+    needDialog("GalleryDialog");
+    void loadGallery().catch(() => {});
+  }
+  if (outlineImport) needDialog("OutlineImportDialog");
+  if (meshSlice) needDialog("MeshSliceDialog");
+  if (tracing) needDialog("TraceDialog");
+  if (optimizeOpen) needDialog("OptimizeDialog");
+  if (compareOpen) needDialog("CompareDialog");
+  if (xformOpen) needDialog("TransformAllDialog");
+  if (shareOpen) needDialog("ShareDialog");
+  if (reportOpen) needDialog("ReportDialog");
+  if (mcpOpen) needDialog("McpDialog");
+  if (consoleOpen) needDialog("ScriptConsole");
+});
 /** Bericht (Task_29): Einstellung und Logo im Browser, nicht in der Szene */
 let reportOpen = $state(false);
 /** Task_54: Bericht im Modus „Vergleich“ öffnen (aus der Vergleichsansicht) mit dieser Zielgröße */
@@ -1204,11 +1251,23 @@ function drawFieldObjects(
   };
   drawAnnotations(ctx, d, { ...base, layer: "back" });
   if (om) drawExtras(ctx, om, w, h, oy);
+  // Partikel wie im Feld (Task_67): Lage der laufenden Simulation, sonst Anfangslage des Dokuments
+  drawParticles(
+    ctx,
+    untrack(() => live.particles),
+    d,
+    exportParticleFrame(d.domain, w, h, oy),
+    style,
+    {
+      width: w,
+      height: oy + h,
+    },
+  );
   drawAnnotations(ctx, d, { ...base, layer: "front" });
   drawClock(
     ctx,
     `t = ${formatSimTime(
-      untrack(() => stats.simTime),
+      untrack(() => live.simTime),
       locale,
     )}`,
     oy,
@@ -1218,7 +1277,7 @@ function drawFieldObjects(
 /** Anzeige an Zeitpunkt `time` angekommen (Statistik nachgeführt) und gezeichnet */
 async function untilShown(time: number): Promise<void> {
   const t0 = performance.now();
-  while (untrack(() => stats.simTime) !== time && performance.now() - t0 < 3000)
+  while (untrack(() => live.simTime) !== time && performance.now() - t0 < 3000)
     await new Promise((r) => requestAnimationFrame(r));
   for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
 }
@@ -1347,17 +1406,54 @@ async function exportFile(kind: ExportKind, seconds: number): Promise<void> {
 // Lektion (Task_42): Folge von Galerieszenen mit Text; Start auch über ?lesson=<id>&step=<n>
 let lesson = $state<{ lesson: Lesson; step: number } | null>(null);
 function openLessonStep(l: Lesson, step: number) {
-  const i = lessonStepIndex(l, step, 0);
-  const s = l.steps[i];
-  const g = s ? GALLERY.find((x) => x.id === s.example) : undefined;
-  if (!s || !g) return;
-  lesson = { lesson: l, step: i };
-  loadProject(projectFromScene(parseScene(g.file)));
-  if (s.view) updateView(s.view);
+  // Galeriebeispiele sind ein eigener Chunk (Task_68): sofort, wenn geladen, sonst nach dem Laden
+  withGallery(({ GALLERY }) => {
+    const i = lessonStepIndex(l, step, 0);
+    const s = l.steps[i];
+    const g = s ? GALLERY.find((x) => x.id === s.example) : undefined;
+    if (!s || !g) return;
+    lesson = { lesson: l, step: i };
+    loadProject(projectFromScene(parseScene(g.file)));
+    if (s.view) updateView(s.view);
+  });
 }
 onMount(() => {
   const l = lessonFromUrl(globalThis.location?.href ?? "");
   if (l) openLessonStep(l.lesson, l.step);
+});
+// Dialoge und Galerie im Leerlauf nach dem ersten Feldbild vorladen (Task_68; ohne GPU spätestens nach 5 s)
+onMount(() => {
+  let done = false;
+  const preload = () => {
+    if (done) return;
+    done = true;
+    const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+      .requestIdleCallback;
+    const run = () => {
+      for (const n of DIALOG_NAMES) needDialog(n);
+      void loadGallery().catch(() => {});
+      void import("../api/report-compare").catch(() => {});
+    };
+    if (idle) idle(run, { timeout: 2000 });
+    else setTimeout(run, 0);
+  };
+  const timer = setTimeout(preload, 5000);
+  let obs: PerformanceObserver | null = null;
+  try {
+    if (performance.getEntriesByName(MARK_FIRST_FIELD, "mark").length > 0) preload();
+    else {
+      obs = new PerformanceObserver((list) => {
+        if (list.getEntriesByName(MARK_FIRST_FIELD).length > 0) preload();
+      });
+      obs.observe({ type: "mark" });
+    }
+  } catch {
+    // ohne PerformanceObserver: Zeitgeber genügt
+  }
+  return () => {
+    clearTimeout(timer);
+    obs?.disconnect();
+  };
 });
 // „Alles verschieben/skalieren“ (Task_42)
 let xformOpen = $state(false);
@@ -1515,7 +1611,13 @@ onMount(() => {
       coarseQuery?.removeEventListener("change", onCoarse);
     };
   }
-  createGpuContext(nav).then((r) => {
+  // Pipelines vorbauen (Task_68): Startsatz abwarten, Leerlaufsatz im Hintergrund – auch nach Geräteverlust
+  const prepare = (d: GPUDevice) => warmUpPipelines(d, nav?.gpu?.getPreferredCanvasFormat() ?? "bgra8unorm");
+  // früher GPU-Start (src/gpu-early.ts) nur mit dem echten Navigator (Tests übergeben eigene)
+  const early = nav === globalThis.navigator ? takeEarlyGpu() : null;
+  // Messschalter ?warmup=off: synchroner Weg wie vor Task_68 (Vergleichsmessung)
+  const opts = warmupDisabled(globalThis.location?.search ?? "") ? {} : { prepare, early };
+  createGpuContext(nav, opts).then((r) => {
     if (disposed) {
       if (r.kind === "ok") r.dispose();
       return;
@@ -1558,11 +1660,12 @@ $effect(() => {
     mode,
     historyBudget,
   }));
-  const rt = new SimRuntime(g, cv, format, opts, (s) => {
-    stats = s;
-    // gespult (Verlauf): der Planer bleibt in der Gegenwart, bis weitergerechnet wird
-    if (s.history.cursor === null) untrack(() => api.onFrame(s.simTime));
-  });
+  const rt = new SimRuntime(g, cv, format, opts, takeStats);
+  // leichte Werte je Bild (Task_67)
+  rt.onLive = (l) => {
+    live = l;
+    if (untrack(() => stats.history.cursor) === null) untrack(() => api.onFrame(l.simTime));
+  };
   rt.onHistoryRewind = onHistoryRewind;
   rt.onSceneState = onSceneState;
   rt.setTimeLimit(timeLimit);
@@ -1593,10 +1696,19 @@ $effect(() => {
   };
   runtime?.setOverlayLayout(l);
 });
-// CPU-Modus: Laufzeit mit Web Worker und Canvas 2D, sobald das Canvas bereit ist (Task_12)
+// CPU-Modus: Laufzeit mit Web Worker und Canvas 2D, sobald das Canvas bereit ist (Task_12); eigener Chunk (Task_68)
+let cpuRuntimeClass = $state.raw<typeof CpuRuntime | null>(null);
+$effect(() => {
+  if (!cpu || cpuRuntimeClass) return;
+  import("./cpu-runtime").then(
+    (m) => (cpuRuntimeClass = m.CpuRuntime),
+    (e: Error) => (simError = e.message),
+  );
+});
 $effect(() => {
   const cv = canvas;
-  if (!cpu || !cv) return;
+  const Cpu = cpuRuntimeClass;
+  if (!cpu || !cv || !Cpu) return;
   const oc = overlayCanvas;
   const opts = untrack(() => ({
     scene: shown,
@@ -1607,17 +1719,9 @@ $effect(() => {
     mode,
     historyBudget,
   }));
-  const rt = new CpuRuntime(
-    cv,
-    opts,
-    (s) => {
-      stats = s;
-      if (s.history.cursor === null) untrack(() => api.onFrame(s.simTime));
-    },
-    (e) => {
-      simError = e.message;
-    },
-  );
+  const rt = new Cpu(cv, opts, takeStats, (e) => {
+    simError = e.message;
+  });
   rt.onHistoryRewind = onHistoryRewind;
   rt.onSceneState = onSceneState;
   rt.setTimeLimit(timeLimit);
@@ -2905,7 +3009,7 @@ function openProps(id: string | null) {
           {locale}
           running={running && ready}
           {ready}
-          simTime={stats.simTime}
+          simTime={live.simTime}
           realtimeFactor={stats.realtimeFactor}
           {timing}
           history={historyControl}
@@ -2924,7 +3028,7 @@ function openProps(id: string | null) {
     running={running && ready}
     {ready}
     steadyBlocked={steadyBlockedReason}
-    simTime={stats.simTime}
+    simTime={live.simTime}
     realtimeFactor={stats.realtimeFactor}
     {timing}
     history={historyControl}
@@ -2958,7 +3062,7 @@ function openProps(id: string | null) {
         {locale}
         running={running && ready}
         {ready}
-        simTime={stats.simTime}
+        simTime={live.simTime}
         realtimeFactor={stats.realtimeFactor}
         {timing}
         history={historyControl}
@@ -3098,11 +3202,23 @@ function openProps(id: string | null) {
           onClose={() => (lesson = null)}
         />
       {/if}
-      {#if consoleOpen}
-        <ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
+      {#if consoleOpen && dialogs.ScriptConsole}
+        <dialogs.ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
       {/if}
-      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast || shapeNotice || slicesToast || (convOff && !convDismissed) || (discardToast && !embedded))}
+      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast || shapeNotice || slicesToast || (convOff && !convDismissed) || (discardToast && !embedded) || (integratedHint && !embedded))}
         <div class="ed-toasts">
+          {#if integratedHint && !embedded}
+            <div class="toast toast--warn" role="status" data-testid="integrated-gpu-toast">
+              <span><Icon name="warn" /></span>
+              <div class="t-body">
+                <span class="t-title">{t("gpu.integrated.title")}</span>
+                <span class="t-text">{t("gpu.integrated.body", { gpu: integratedHint.discrete })}</span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (integratedHint = null)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
           {#if convOff && !convDismissed}
             <div class="toast toast--warn" role="status" data-testid="convection-toast">
               <span><Icon name="warn" /></span>
@@ -3261,9 +3377,9 @@ function openProps(id: string | null) {
           selectedAnnotation={selectedAnnotationId}
           {labelText}
           {fieldGraph}
-          particles={stats.particles ?? null}
+          particles={live.particles}
           sunBeta={stats.sun?.ready ? stats.sun.beta : null}
-          simTime={stats.simTime}
+          simTime={live.simTime}
           ghosts={origin.ghosts}
         />
         <input bind:this={imageInput} type="file" accept="image/png,image/jpeg,image/svg+xml" hidden data-testid="insert-image-file" onchange={onImageFile} />
@@ -3408,7 +3524,7 @@ function openProps(id: string | null) {
       plan={stats.plan}
       dx={doc.domain.width / doc.grid.nx}
       realtimeFactor={stats.realtimeFactor}
-      stepCount={stats.stepCount}
+      stepCount={live.stepCount}
       {pointer}
       {pointerMaterial}
       pointerT={stats.pointerT !== null ? formatSensorValue("thermometer", stats.pointerT, measureUnits, locale) : ""}
@@ -3583,8 +3699,8 @@ function openProps(id: string | null) {
       </div>
     {/if}
   {/if}
-  {#if galleryOpen}
-    <GalleryDialog
+  {#if galleryOpen && dialogs.GalleryDialog}
+    <dialogs.GalleryDialog
       {t}
       {locale}
       device={gpu.kind === "ok" ? gpu.device : null}
@@ -3593,7 +3709,7 @@ function openProps(id: string | null) {
         galleryOpen = false;
         lesson = null;
         // Task_56: Projektbeispiele öffnen mit allen Varianten (wie Datei → Öffnen)
-        loadProject(galleryProject(g));
+        withGallery(({ galleryProject }) => loadProject(galleryProject(g)));
       }}
       onLesson={(l) => {
         galleryOpen = false;
@@ -3602,8 +3718,8 @@ function openProps(id: string | null) {
       onClose={() => (galleryOpen = false)}
     />
   {/if}
-  {#if outlineImport}
-    <OutlineImportDialog
+  {#if outlineImport && dialogs.OutlineImportDialog}
+    <dialogs.OutlineImportDialog
       {t}
       {locale}
       doc={history.doc}
@@ -3619,8 +3735,8 @@ function openProps(id: string | null) {
       }}
     />
   {/if}
-  {#if meshSlice}
-    <MeshSliceDialog
+  {#if meshSlice && dialogs.MeshSliceDialog}
+    <dialogs.MeshSliceDialog
       {t}
       {locale}
       mesh={meshSlice.mesh}
@@ -3631,8 +3747,8 @@ function openProps(id: string | null) {
       onClose={() => (meshSlice = null)}
     />
   {/if}
-  {#if tracing}
-    <TraceDialog
+  {#if tracing && dialogs.TraceDialog}
+    <dialogs.TraceDialog
       {t}
       {locale}
       image={tracing.image}
@@ -3641,8 +3757,8 @@ function openProps(id: string | null) {
       onClose={() => (tracing = null)}
     />
   {/if}
-  {#if optimizeOpen}
-    <OptimizeDialog
+  {#if optimizeOpen && dialogs.OptimizeDialog}
+    <dialogs.OptimizeDialog
       {t}
       {locale}
       tempUnit={units.temperature}
@@ -3657,8 +3773,8 @@ function openProps(id: string | null) {
       onClose={() => (optimizeOpen = false)}
     />
   {/if}
-  {#if compareOpen}
-    <CompareDialog
+  {#if compareOpen && dialogs.CompareDialog}
+    <dialogs.CompareDialog
       {t}
       {locale}
       tempUnit={units.temperature}
@@ -3693,8 +3809,8 @@ function openProps(id: string | null) {
       </div>
     </div>
   {/if}
-  {#if xformOpen}
-    <TransformAllDialog
+  {#if xformOpen && dialogs.TransformAllDialog}
+    <dialogs.TransformAllDialog
       {t}
       {locale}
       onApply={(p) => {
@@ -3710,8 +3826,8 @@ function openProps(id: string | null) {
       onClose={() => (xformOpen = false)}
     />
   {/if}
-  {#if shareOpen}
-    <ShareDialog
+  {#if shareOpen && dialogs.ShareDialog}
+    <dialogs.ShareDialog
       {t}
       makeUrl={makeShareUrl}
       onExport={exportFile}
@@ -3722,15 +3838,15 @@ function openProps(id: string | null) {
       activeCaseName={project.cases.length > 1 ? (project.cases.find((c) => c.id === project.active)?.name ?? null) : null}
     />
   {/if}
-  {#if reportOpen}
-    <ReportDialog
+  {#if reportOpen && dialogs.ReportDialog}
+    <dialogs.ReportDialog
       {t}
       {locale}
       sceneName={shown.name}
       settings={reportSettings}
       logo={reportLogo}
-      snapshot={() => reportInputFromHost(apiHost)}
-      render={(m, f) => renderReport(apiHost, m, f)}
+      snapshot={async () => (await import("../api/report")).reportInputFromHost(apiHost)}
+      render={async (m, f) => (await import("../api/report")).renderReport(apiHost, m, f)}
       save={(name, mime, bytes) => saveReportFile(name, mime, bytes)}
       onSettings={(s) => {
         reportSettings = s;
@@ -3741,7 +3857,8 @@ function openProps(id: string | null) {
         cases: project.cases.map((c) => ({ id: c.id, name: c.name, status: caseStatus[c.id] ?? "missing" })),
         ...(project.compare?.reference !== undefined ? { reference: project.compare.reference } : {}),
         target: reportCompare?.target ?? null,
-        snapshot: (sel) => compareReportInputFromHost(apiHost, { ...sel, target: null }),
+        snapshot: async (sel) =>
+          (await import("../api/report-compare")).compareReportInputFromHost(apiHost, { ...sel, target: null }),
         runMissing: (ids) => runCasesUi({ ids }),
       }}
       initialMode={reportCompare ? "compare" : "single"}
@@ -3751,8 +3868,8 @@ function openProps(id: string | null) {
       }}
     />
   {/if}
-  {#if mcpOpen}
-    <McpDialog
+  {#if mcpOpen && dialogs.McpDialog}
+    <dialogs.McpDialog
       {t}
       status={mcpStatus}
       error={mcpError}

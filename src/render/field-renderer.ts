@@ -1,5 +1,26 @@
+import { type RenderRecipe, renderPipeline, renderRecipe, shaderModule } from "../sim/gpu/pipelines";
 import { buildLut, COLORMAPS, type ColormapName } from "./colormap";
 import shaderCode from "./field.wgsl?raw";
+
+const recipes = new Map<GPUTextureFormat, RenderRecipe>();
+/** Pipeline der Feldfarben (Task_68: Rezept für Vorbau und Ablage) je Zielformat */
+export function fieldRendererPipelines(format: GPUTextureFormat): RenderRecipe[] {
+  let r = recipes.get(format);
+  if (!r) {
+    r = renderRecipe(`field-render|${format}`, (device) => {
+      const module = shaderModule(device, "field.wgsl", shaderCode);
+      return {
+        label: "field-render",
+        layout: "auto",
+        vertex: { module, entryPoint: "vs" },
+        fragment: { module, entryPoint: "fs", targets: [{ format }] },
+        primitive: { topology: "triangle-list" },
+      };
+    });
+    recipes.set(format, r);
+  }
+  return [r];
+}
 
 /** Feld als Ping-Pong-Paar von f32-Storage-Buffern (zeilenweise j·nx + i, j = 0 unten). */
 export interface FieldSource {
@@ -28,14 +49,7 @@ export class FieldRenderer {
 
   private constructor(device: GPUDevice, format: GPUTextureFormat, colormap: ColormapName) {
     this.device = device;
-    const module = device.createShaderModule({ label: "field.wgsl", code: shaderCode });
-    this.pipeline = device.createRenderPipeline({
-      label: "field-render",
-      layout: "auto",
-      vertex: { module, entryPoint: "vs" },
-      fragment: { module, entryPoint: "fs", targets: [{ format }] },
-      primitive: { topology: "triangle-list" },
-    });
+    this.pipeline = renderPipeline(device, fieldRendererPipelines(format)[0] as RenderRecipe);
     this.params = device.createBuffer({
       label: "field-render-params",
       size: 32,

@@ -473,16 +473,12 @@ fn raster(@builtin(global_invocation_id) gid: vec3u) {
   var kE = 0.0;
   var kS = 0.0;
   var kN = 0.0;
-  var openW = 0.0;
-  var openS = 0.0;
   let hf = f32(hl);
   for (var m = 0u; m < S; m++) {
     kW += hf / Rw[m];
     kE += hf / Re[m];
     kS += hf / Rs[m];
     kN += hf / Rn[m];
-    openW += segment_fluid(vec2f(f32(i) * P.dx, (f32(j) + (f32(m) + 0.5) / Sf) * P.dy), vec2f(0.0, 1.0), hs.y);
-    openS += segment_fluid(vec2f((f32(i) + (f32(m) + 0.5) / Sf) * P.dx, f32(j) * P.dy), vec2f(1.0, 0.0), hs.x);
   }
   let inv = 1.0 / (Sf * Sf);
   let o = (gid.y * P.ni + gid.x) * NF;
@@ -497,6 +493,28 @@ fn raster(@builtin(global_invocation_id) gid: vec3u) {
   outv[o + 8u] = heat_slot;
   outv[o + 9u] = rct0 * inv;
   outv[o + 10u] = 1.0 - fluid * inv;
+}
+
+// Offene Flächenanteile der West- und Südfläche (Werte 11 und 12). Eigener Einstiegspunkt (Task_68): FXC übersetzt
+// beide Pipelines parallel und je schneller als einen gemeinsamen Shader (≈ 0,6 s statt ≈ 1,1 s kalt); Rechnung und
+// Reihenfolge unverändert (bitgleich, tests/browser/sim/raster/raster-split-bitgleich.test.ts).
+@compute @workgroup_size(8, 8)
+fn raster_open(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= P.ni || gid.y >= P.nj) {
+    return;
+  }
+  let i = P.i0 + gid.x;
+  let j = P.j0 + gid.y;
+  let S = P.sub;
+  let Sf = f32(S);
+  let hs = vec2f(P.dx / Sf, P.dy / Sf);
+  var openW = 0.0;
+  var openS = 0.0;
+  for (var m = 0u; m < S; m++) {
+    openW += segment_fluid(vec2f(f32(i) * P.dx, (f32(j) + (f32(m) + 0.5) / Sf) * P.dy), vec2f(0.0, 1.0), hs.y);
+    openS += segment_fluid(vec2f((f32(i) + (f32(m) + 0.5) / Sf) * P.dx, f32(j) * P.dy), vec2f(1.0, 0.0), hs.x);
+  }
+  let o = (gid.y * P.ni + gid.x) * NF;
   outv[o + 11u] = openW / Sf;
   outv[o + 12u] = openS / Sf;
 }

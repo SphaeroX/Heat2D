@@ -350,6 +350,9 @@ export const en: Record<MessageKey, string> = {
   "cpu.forced.body":
     "CPU mode was selected with the address suffix ?backend=cpu: f64 reference solver in a web worker.",
   "cpu.limit": "In CPU mode the grid has at most {max} cells per side.",
+  "gpu.integrated.title": "Integrated GPU active",
+  "gpu.integrated.body":
+    "Heat2D runs on the integrated graphics although {gpu} is available. Faster: in the Windows graphics settings (System → Display → Graphics) set Heat2D to “High performance” and restart.",
   "cpu.reduced": "The scene was reduced from {from} to {to} cells.",
   "sim.errorTitle": "Simulation error",
   "gpu.lost.title": "Connection to the GPU lost",

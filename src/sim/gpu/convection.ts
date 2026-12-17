@@ -11,6 +11,8 @@ import { uIndex, vIndex } from "../ref/flow";
 import shaderCode from "./convection.wgsl?raw";
 import type { GpuFlowSolver } from "./flow";
 import type { GpuHeatSolver } from "./heat-solver";
+import { computePipeline, computeRecipe, shaderModule } from "./pipelines";
+import { beginComputePass, type GpuProfiler, markPhase } from "./profiler";
 import { type GpuScalarSpec, GpuScalars } from "./scalar";
 
 const WG2 = 16;
@@ -37,6 +39,20 @@ const USES: Record<Pipe, number[]> = {
   faceflux: [0, 1, 2, 3, 7],
   advect: [7, 8, 9, 10, 11, 12, 13],
 };
+
+// Pipelines als Rezepte (Task_68: Vorbau mit create…PipelineAsync, danach aus der Ablage)
+const RECIPES = Object.fromEntries(
+  (Object.keys(USES) as Pipe[]).map((name) => [
+    name,
+    computeRecipe(`conv-${name}`, (device) => ({
+      label: `conv-${name}`,
+      layout: "auto",
+      compute: { module: shaderModule(device, "convection.wgsl", shaderCode), entryPoint: name },
+    })),
+  ]),
+) as Record<Pipe, ReturnType<typeof computeRecipe>>;
+/** Pipelines der Kopplung Strömung ↔ Temperatur (Task_68: Vorbau) */
+export const CONVECTION_PIPELINES = Object.values(RECIPES);
 
 export class GpuConvection {
   private readonly device: GPUDevice;
@@ -68,6 +84,8 @@ export class GpuConvection {
   /** Auftriebsanteil des gebundenen Skalars (Task_61), 0 = keiner */
   private qr = 0;
   private readonly resources: (c: 0 | 1) => Record<number, GPUBuffer>;
+  /** Profiler (Task_64): null = aus (heutige Kodierung), sonst Pässe je Phase mit Zeitstempeln */
+  profiler: GpuProfiler | null = null;
 
   private constructor(
     device: GPUDevice,
@@ -95,7 +113,6 @@ export class GpuConvection {
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
     this.prm = [ub("conv-prm-1"), ub("conv-prm-2")];
-    const module = device.createShaderModule({ label: "convection.wgsl", code: shaderCode });
     const fb = flow.buffers;
     const hb = heat.couplingBuffers();
     const T = heat.buffers;
@@ -120,11 +137,7 @@ export class GpuConvection {
     this.pipes = {} as Record<Pipe, GPUComputePipeline>;
     this.groups = {} as Record<Pipe, [GPUBindGroup, GPUBindGroup]>;
     for (const name of Object.keys(USES) as Pipe[]) {
-      const pipe = device.createComputePipeline({
-        label: `conv-${name}`,
-        layout: "auto",
-        compute: { module, entryPoint: name },
-      });
+      const pipe = computePipeline(device, RECIPES[name]);
       this.pipes[name] = pipe;
       this.groups[name] = ([0, 1] as const).map((c) =>
         device.createBindGroup({
@@ -322,18 +335,20 @@ export class GpuConvection {
     const tau = this.heat.couplingBuffers().tau;
     for (let s = 0; s < n; s++) {
       const c = this.heat.currentIndex;
-      const p1 = encoder.beginComputePass({ label: "conv-flow" });
+      const p1 = beginComputePass(encoder, "conv-flow", this.profiler);
       this.flow.encodeRebuildIfPending(p1);
       this.flow.encodeSubstep(
         p1,
         (pass) => {
           if (!this.hasFans) return;
+          markPhase(pass, "kraft");
           pass.setPipeline(this.pipes.force);
           pass.setBindGroup(0, this.groups.force[c]);
           pass.setBindGroup(1, this.prmGroups.force);
           pass.dispatchWorkgroups(gx2, gy2);
         },
         (pass) => {
+          markPhase(pass, "kraft");
           pass.setPipeline(this.pipes.force_buoy);
           pass.setBindGroup(0, this.groups.force_buoy[c]);
           pass.setBindGroup(1, this.prmGroups.force_buoy);
@@ -342,12 +357,14 @@ export class GpuConvection {
       );
       p1.end();
       encoder.copyBufferToBuffer(clock, 0, tau, 0, 4);
-      const p2 = encoder.beginComputePass({ label: "conv-heat" });
+      const p2 = beginComputePass(encoder, "conv-heat", this.profiler);
+      markPhase(p2, "waerme");
       p2.setPipeline(this.pipes.faceflux);
       p2.setBindGroup(0, this.groups.faceflux[c]);
       p2.setBindGroup(1, this.prmGroups.faceflux);
       p2.dispatchWorkgroups(gx2, gy2);
       for (const stage of [1, 2] as const) {
+        markPhase(p2, "waerme");
         p2.setPipeline(this.pipes.advect);
         p2.setBindGroup(0, this.groups.advect[c]);
         p2.setBindGroup(1, this.prmGroups.advect[stage - 1]);

@@ -8,6 +8,7 @@
 import type { RadiationModel } from "../radiation/model";
 import type { GpuHeatSolver } from "./heat-solver";
 import type { StateRegion } from "./history";
+import { computePipeline, computeRecipe, shaderModule } from "./pipelines";
 import shaderCode from "./radiation.wgsl?raw";
 
 const WG = 64;
@@ -26,6 +27,20 @@ const USES: Record<Pipe, number[]> = {
   cellsrc: [0, 13, 14, 15, 17],
   combine: [0, 4, 5, 16, 17, 18, 19, 20, 21],
 };
+
+// Pipelines als Rezepte (Task_68: Vorbau mit create…PipelineAsync, danach aus der Ablage)
+const RECIPES = Object.fromEntries(
+  (Object.keys(USES) as Pipe[]).map((entryPoint) => [
+    entryPoint,
+    computeRecipe(`radiation-${entryPoint}`, (device) => ({
+      label: `radiation-${entryPoint}`,
+      layout: "auto",
+      compute: { module: shaderModule(device, "radiation.wgsl", shaderCode), entryPoint },
+    })),
+  ]),
+) as Record<Pipe, ReturnType<typeof computeRecipe>>;
+/** Pipelines der Flächenstrahlung (Task_68: Vorbau) */
+export const RADIATION_PIPELINES = Object.values(RECIPES);
 
 export class GpuRadiation {
   private readonly device: GPUDevice;
@@ -70,13 +85,7 @@ export class GpuRadiation {
   constructor(device: GPUDevice, heat: GpuHeatSolver) {
     this.device = device;
     this.heat = heat;
-    const module = device.createShaderModule({ label: "radiation.wgsl", code: shaderCode });
-    const mk = (entryPoint: Pipe) =>
-      device.createComputePipeline({
-        label: `radiation-${entryPoint}`,
-        layout: "auto",
-        compute: { module, entryPoint },
-      });
+    const mk = (entryPoint: Pipe) => computePipeline(device, RECIPES[entryPoint]);
     this.pipes = {
       gather: mk("gather"),
       jinit: mk("jinit"),

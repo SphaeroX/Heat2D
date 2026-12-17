@@ -11,11 +11,71 @@ import {
   type SensorValues,
 } from "../sensors/program";
 import faceFlux from "./face-flux.wgsl?raw";
+import {
+  bindGroupLayout,
+  computePipeline,
+  computeRecipe,
+  pipelineLayout,
+  STAGE,
+  shaderModule,
+} from "./pipelines";
 import markerCode from "./sensor-marker.wgsl?raw";
 import partsCode from "./sensor-parts.wgsl?raw";
 import sensorsCode from "./sensors.wgsl?raw";
 
 const shaderCode = `${faceFlux}\n${sensorsCode}`;
+
+const entry = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
+  binding,
+  visibility: STAGE.COMPUTE,
+  buffer: { type },
+});
+const SENSORS_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "sensors",
+  entries: [
+    entry(0, "uniform"),
+    entry(1, "read-only-storage"),
+    entry(2, "read-only-storage"),
+    entry(3, "read-only-storage"),
+    entry(4, "read-only-storage"),
+    entry(5, "read-only-storage"),
+    entry(6, "storage"),
+    entry(7, "read-only-storage"),
+    entry(8, "read-only-storage"),
+  ],
+};
+const PARTS_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "sensor-parts",
+  entries: [
+    entry(0, "uniform"),
+    ...[1, 2, 3, 4, 5, 6].map((b) => entry(b, "read-only-storage")),
+    entry(7, "storage"),
+  ],
+};
+const RECIPES = {
+  sensors: computeRecipe("sensors", (device) => ({
+    label: "sensors",
+    layout: pipelineLayout(device, [SENSORS_LAYOUT]),
+    compute: { module: shaderModule(device, "sensors.wgsl", shaderCode), entryPoint: "main" },
+  })),
+  parts: computeRecipe("sensor-parts", (device) => ({
+    label: "sensor-parts",
+    layout: pipelineLayout(device, [PARTS_LAYOUT]),
+    compute: { module: shaderModule(device, "sensor-parts.wgsl", partsCode), entryPoint: "parts" },
+  })),
+  marker: computeRecipe("sensor-marker", (device) => ({
+    label: "sensor-marker",
+    layout: "auto",
+    compute: { module: shaderModule(device, "sensor-marker.wgsl", markerCode), entryPoint: "marker" },
+  })),
+  humidity: computeRecipe("sensor-humidity", (device) => ({
+    label: "sensor-humidity",
+    layout: "auto",
+    compute: { module: shaderModule(device, "sensor-marker.wgsl", markerCode), entryPoint: "humidity" },
+  })),
+};
+/** Pipelines der Sensorauswertung (Task_68: Vorbau) */
+export const SENSOR_PIPELINES = Object.values(RECIPES);
 
 /** Eingänge der Auswertung aus dem Leitungslöser (aktueller Zustand). */
 export interface SensorSource {
@@ -103,70 +163,22 @@ export class GpuSensorProbe {
 
   constructor(device: GPUDevice) {
     this.device = device;
-    const entry = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
-      binding,
-      visibility: GPUShaderStage.COMPUTE,
-      buffer: { type },
-    });
-    this.layout = device.createBindGroupLayout({
-      label: "sensors",
-      entries: [
-        entry(0, "uniform"),
-        entry(1, "read-only-storage"),
-        entry(2, "read-only-storage"),
-        entry(3, "read-only-storage"),
-        entry(4, "read-only-storage"),
-        entry(5, "read-only-storage"),
-        entry(6, "storage"),
-        entry(7, "read-only-storage"),
-        entry(8, "read-only-storage"),
-      ],
-    });
+    this.layout = bindGroupLayout(device, SENSORS_LAYOUT);
     this.zero = device.createBuffer({
       label: "sensors-zero-velocity",
       size: 16,
       usage: GPUBufferUsage.STORAGE,
     });
-    this.pipeline = device.createComputePipeline({
-      label: "sensors",
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
-      compute: {
-        module: device.createShaderModule({ label: "sensors.wgsl", code: shaderCode }),
-        entryPoint: "main",
-      },
-    });
+    this.pipeline = computePipeline(device, RECIPES.sensors);
     this.uniform = device.createBuffer({
       label: "sensors-params",
       size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    this.partsLayout = device.createBindGroupLayout({
-      label: "sensor-parts",
-      entries: [
-        entry(0, "uniform"),
-        ...[1, 2, 3, 4, 5, 6].map((b) => entry(b, "read-only-storage")),
-        entry(7, "storage"),
-      ],
-    });
-    this.partsPipeline = device.createComputePipeline({
-      label: "sensor-parts",
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.partsLayout] }),
-      compute: {
-        module: device.createShaderModule({ label: "sensor-parts.wgsl", code: partsCode }),
-        entryPoint: "parts",
-      },
-    });
-    const markerModule = device.createShaderModule({ label: "sensor-marker.wgsl", code: markerCode });
-    this.markerPipeline = device.createComputePipeline({
-      label: "sensor-marker",
-      layout: "auto",
-      compute: { module: markerModule, entryPoint: "marker" },
-    });
-    this.humidityPipeline = device.createComputePipeline({
-      label: "sensor-humidity",
-      layout: "auto",
-      compute: { module: markerModule, entryPoint: "humidity" },
-    });
+    this.partsLayout = bindGroupLayout(device, PARTS_LAYOUT);
+    this.partsPipeline = computePipeline(device, RECIPES.parts);
+    this.markerPipeline = computePipeline(device, RECIPES.marker);
+    this.humidityPipeline = computePipeline(device, RECIPES.humidity);
     this.partsUniform = device.createBuffer({
       label: "sensor-parts-params",
       size: 48,

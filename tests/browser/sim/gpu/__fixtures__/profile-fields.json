@@ -1,0 +1,18 @@
+{
+  "nvidia/lovelace/": {
+    "leitung-interactive": "e9412e4f71e2d012f04e0c5d4d7bea43a8d8a0b19d0cda62fa918111237adde4",
+    "implizit-interactive": "25dff09e95c21b0e44317c4736f066e7407ddbf56812d2d7248f80389dc80fb8",
+    "stroemung-interactive": "f7372108e67a90434e3ef604e1be839ac192df214825a1e8948cf2fb6d77506d",
+    "kanal-accurate": "5cb70cc4e7b3f23383c0cc8409e624c1541cae35e10906d0e082b733ae9c503f",
+    "gekoppelt-interactive": "14ed93a50bfe469f6e40673fa3b422a197b28e08b1eaaaa795136cf17a4dc96c",
+    "skalare-accurate": "afe764dcaba1b7f41e094ccffab587e8b29e18a3567cd3eb7d56fae50d69a188"
+  },
+  "google/swiftshader/": {
+    "leitung-interactive": "e9412e4f71e2d012f04e0c5d4d7bea43a8d8a0b19d0cda62fa918111237adde4",
+    "implizit-interactive": "bd3722718bee3d14b4c61af8639deb960ada6fd9234125efc96ae16eca3dede7",
+    "stroemung-interactive": "8c6838405d22d1ee315f0114d38ad715f2c7a666b7ec7600551c57b55abc0d4c",
+    "kanal-accurate": "2c740856a0ee5e31cb6227e902f50b8d79a7b48fb2e24720e3afca0f04591344",
+    "gekoppelt-interactive": "fb259aa092877cecf3964e8f63ec3f5882dd15b0297dc963afbc9ceb951af2b5",
+    "skalare-accurate": "7e85ecac817d0bac24fdb96167ec31496ff7ad56cad617dc9108bbfd2730de97"
+  }
+}

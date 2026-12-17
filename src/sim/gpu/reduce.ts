@@ -1,4 +1,30 @@
+import {
+  bindGroupLayout,
+  computePipeline,
+  computeRecipe,
+  pipelineLayout,
+  STAGE,
+  shaderModule,
+} from "./pipelines";
 import shaderCode from "./reduce.wgsl?raw";
+
+const LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "reduce",
+  entries: [
+    { binding: 0, visibility: STAGE.COMPUTE, buffer: { type: "uniform", hasDynamicOffset: true } },
+    { binding: 1, visibility: STAGE.COMPUTE, buffer: { type: "read-only-storage" } },
+    { binding: 2, visibility: STAGE.COMPUTE, buffer: { type: "read-only-storage" } },
+    { binding: 3, visibility: STAGE.COMPUTE, buffer: { type: "storage" } },
+    { binding: 4, visibility: STAGE.COMPUTE, buffer: { type: "read-only-storage" } },
+  ],
+};
+const RECIPE = computeRecipe("reduce", (device) => ({
+  label: "reduce",
+  layout: pipelineLayout(device, [LAYOUT]),
+  compute: { module: shaderModule(device, "reduce.wgsl", shaderCode) },
+}));
+/** Pipeline der Reduktionen (Task_68: Vorbau) */
+export const REDUCE_PIPELINES = [RECIPE];
 
 /** Quelle einer Summe (Elementanzahl `length`, ab Element `offset`). */
 export type ReduceSource =
@@ -32,25 +58,8 @@ export class GpuReducer {
 
   constructor(device: GPUDevice) {
     this.device = device;
-    this.layout = device.createBindGroupLayout({
-      label: "reduce",
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: "uniform", hasDynamicOffset: true },
-        },
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
-        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-      ],
-    });
-    this.pipeline = device.createComputePipeline({
-      label: "reduce",
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
-      compute: { module: device.createShaderModule({ label: "reduce.wgsl", code: shaderCode }) },
-    });
+    this.layout = bindGroupLayout(device, LAYOUT);
+    this.pipeline = computePipeline(device, RECIPE);
     this.dummyF32 = device.createBuffer({
       label: "reduce-dummy-f32",
       size: 16,

@@ -4,10 +4,94 @@
 // asynchron gelesen (kein Readback je Schritt, kein Stocken). Kein DOM.
 
 import faceFlux from "../sim/gpu/face-flux.wgsl?raw";
+import {
+  bindGroupLayout,
+  type ComputeRecipe,
+  computePipeline,
+  computeRecipe,
+  pipelineLayout,
+  type RenderRecipe,
+  renderPipeline,
+  renderRecipe,
+  STAGE,
+  shaderModule,
+} from "../sim/gpu/pipelines";
 import type { SensorSource } from "../sim/gpu/sensor-probe";
 import renderCode from "./overlay.wgsl?raw";
 import computeCode from "./overlay-compute.wgsl?raw";
 import { ARROW_DECADES, type ArrowMode, type ArrowWindow, arrowMaxCssPx, arrowWindow } from "./scale";
+
+const e = (binding: number, type: GPUBufferBindingType, vis: number = STAGE.COMPUTE) => ({
+  binding,
+  visibility: vis,
+  buffer: { type },
+});
+const COMPUTE_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "overlay-compute",
+  entries: [
+    e(0, "uniform"),
+    e(1, "read-only-storage"),
+    e(2, "read-only-storage"),
+    e(3, "read-only-storage"),
+    e(4, "read-only-storage"),
+    e(5, "storage"),
+    e(6, "storage"),
+  ],
+};
+const VF = STAGE.VERTEX | STAGE.FRAGMENT;
+const RENDER_LAYOUT: GPUBindGroupLayoutDescriptor = {
+  label: "overlay-render",
+  entries: [e(0, "uniform", VF), e(1, "read-only-storage", VF), e(2, "read-only-storage", VF)],
+};
+
+interface OverlayRecipes {
+  minmax: ComputeRecipe;
+  arrows: ComputeRecipe;
+  iso: RenderRecipe;
+  arrow: RenderRecipe;
+}
+const recipeCache = new Map<GPUTextureFormat, OverlayRecipes>();
+function overlayRecipes(format: GPUTextureFormat): OverlayRecipes {
+  let r = recipeCache.get(format);
+  if (r) return r;
+  const comp = (key: string, entryPoint: string) =>
+    computeRecipe(key, (device) => ({
+      label: key,
+      layout: pipelineLayout(device, [COMPUTE_LAYOUT]),
+      compute: {
+        module: shaderModule(device, "overlay-compute.wgsl", `${faceFlux}\n${computeCode}`),
+        entryPoint,
+      },
+    }));
+  const blend: GPUBlendState = {
+    color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+    alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+  };
+  const render = (key: string, vs: string, fs: string) =>
+    renderRecipe(`${key}|${format}`, (device) => {
+      const module = shaderModule(device, "overlay.wgsl", renderCode);
+      return {
+        label: key,
+        layout: pipelineLayout(device, [RENDER_LAYOUT]),
+        vertex: { module, entryPoint: vs },
+        fragment: { module, entryPoint: fs, targets: [{ format, blend }] },
+        primitive: { topology: "triangle-list" },
+      };
+    });
+  r = {
+    minmax: comp("overlay-minmax", "minmax"),
+    arrows: comp("overlay-arrows", "arrows_main"),
+    iso: render("overlay-iso", "vs_full", "fs_iso"),
+    arrow: render("overlay-arrows", "vs_arrow", "fs_arrow"),
+  };
+  recipeCache.set(format, r);
+  return r;
+}
+
+/** Pipelines der Feld-Overlays (Task_68: Vorbau) je Zielformat */
+export function overlayPipelines(format: GPUTextureFormat): (ComputeRecipe | RenderRecipe)[] {
+  return Object.values(overlayRecipes(format));
+}
 
 /** Eingänge aus dem Leitungslöser (gleich der Sensorquelle). */
 export type OverlaySource = SensorSource;
@@ -84,63 +168,13 @@ export class FieldOverlay {
 
   constructor(device: GPUDevice, format: GPUTextureFormat) {
     this.device = device;
-    const e = (binding: number, type: GPUBufferBindingType, vis = GPUShaderStage.COMPUTE) => ({
-      binding,
-      visibility: vis,
-      buffer: { type },
-    });
-    this.computeLayout = device.createBindGroupLayout({
-      label: "overlay-compute",
-      entries: [
-        e(0, "uniform"),
-        e(1, "read-only-storage"),
-        e(2, "read-only-storage"),
-        e(3, "read-only-storage"),
-        e(4, "read-only-storage"),
-        e(5, "storage"),
-        e(6, "storage"),
-      ],
-    });
-    const cmod = device.createShaderModule({
-      label: "overlay-compute.wgsl",
-      code: `${faceFlux}\n${computeCode}`,
-    });
-    const clayout = device.createPipelineLayout({ bindGroupLayouts: [this.computeLayout] });
-    this.minmaxPipe = device.createComputePipeline({
-      label: "overlay-minmax",
-      layout: clayout,
-      compute: { module: cmod, entryPoint: "minmax" },
-    });
-    this.arrowsPipe = device.createComputePipeline({
-      label: "overlay-arrows",
-      layout: clayout,
-      compute: { module: cmod, entryPoint: "arrows_main" },
-    });
-    const vf = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
-    this.renderLayout = device.createBindGroupLayout({
-      label: "overlay-render",
-      entries: [e(0, "uniform", vf), e(1, "read-only-storage", vf), e(2, "read-only-storage", vf)],
-    });
-    const rmod = device.createShaderModule({ label: "overlay.wgsl", code: renderCode });
-    const rlayout = device.createPipelineLayout({ bindGroupLayouts: [this.renderLayout] });
-    const blend: GPUBlendState = {
-      color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-      alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-    };
-    this.isoPipe = device.createRenderPipeline({
-      label: "overlay-iso",
-      layout: rlayout,
-      vertex: { module: rmod, entryPoint: "vs_full" },
-      fragment: { module: rmod, entryPoint: "fs_iso", targets: [{ format, blend }] },
-      primitive: { topology: "triangle-list" },
-    });
-    this.arrowPipe = device.createRenderPipeline({
-      label: "overlay-arrows",
-      layout: rlayout,
-      vertex: { module: rmod, entryPoint: "vs_arrow" },
-      fragment: { module: rmod, entryPoint: "fs_arrow", targets: [{ format, blend }] },
-      primitive: { topology: "triangle-list" },
-    });
+    this.computeLayout = bindGroupLayout(device, COMPUTE_LAYOUT);
+    this.renderLayout = bindGroupLayout(device, RENDER_LAYOUT);
+    const r = overlayRecipes(format);
+    this.minmaxPipe = computePipeline(device, r.minmax);
+    this.arrowsPipe = computePipeline(device, r.arrows);
+    this.isoPipe = renderPipeline(device, r.iso);
+    this.arrowPipe = renderPipeline(device, r.arrow);
     this.cparams = device.createBuffer({
       label: "overlay-cparams",
       size: 48,
@@ -261,19 +295,20 @@ export class FieldOverlay {
   }
 
   /**
-   * Kodiert Rechnung und (mit `target`) Zeichnung. @returns Auftrag zur Statistik (oder null, wenn keine
-   * angefordert ist bzw. der Ring voll ist)
+   * Kodiert Rechnung und (mit `target`) Zeichnung. `stats: false` lässt die Min/Max-Statistik in diesem Auftrag
+   * aus, obwohl sie eingeschaltet ist (Task_67: die Laufzeit fordert sie im Lauf nur mit 15 Hz an).
+   * @returns Auftrag zur Statistik (oder null, wenn keine angefordert ist bzw. der Ring voll ist)
    */
   encode(
     enc: GPUCommandEncoder,
     target: GPUTextureView | null,
-    opts: { load?: boolean } = {},
+    opts: { load?: boolean; stats?: boolean } = {},
   ): OverlayTicket | null {
     const src = this.src;
     if (!src || this.destroyed) return null;
     const o = this.opts;
     const arrowsOn = !!o.arrows && this.view !== null && this.arrowCount > 0;
-    const slotIdx = o.stats ? this.ring.findIndex((s) => !s.busy) : -1;
+    const slotIdx = o.stats && opts.stats !== false ? this.ring.findIndex((s) => !s.busy) : -1;
     const wantStats = slotIdx >= 0;
     if (arrowsOn && this.arrowCount > this.arrowCap) {
       this.arrowBuf.destroy();

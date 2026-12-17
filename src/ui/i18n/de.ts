@@ -353,6 +353,9 @@ export const de = {
   "cpu.forced.body":
     "Der CPU-Modus ist über den Adresszusatz ?backend=cpu gewählt: f64-Referenzlöser in einem Web Worker.",
   "cpu.limit": "Im CPU-Modus hat das Gitter höchstens {max} Zellen je Seite.",
+  "gpu.integrated.title": "Integrierte GPU aktiv",
+  "gpu.integrated.body":
+    "Heat2D rechnet auf der integrierten Grafik, obwohl {gpu} vorhanden ist. Schneller: in den Windows-Grafikeinstellungen (System → Anzeige → Grafik) Heat2D „Hohe Leistung“ zuweisen und neu starten.",
   "cpu.reduced": "Die Szene wurde von {from} auf {to} Zellen heruntergerechnet.",
   "sim.errorTitle": "Fehler in der Simulation",
   "gpu.lost.title": "Verbindung zur GPU verloren",

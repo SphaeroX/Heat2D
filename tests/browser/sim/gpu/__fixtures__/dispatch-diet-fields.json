@@ -1,0 +1,17 @@
+{
+  "nvidia/lovelace/": {
+    "zuluft-interactive-80x64": "e0719cd99fd20699fee7d1bde57b0f197907dded4d9c97d1162e7890c499abad",
+    "zuluft-accurate-144x72": "ddb83096bdbb34f5825f6fc8e024fd617c0248023e6a914518490ae1ace6727f",
+    "stroemung-interactive-128x128": "9d9cd38a781e9c8ee0fc20b15104fcb0f5976a579bb65e4f0ee51e51c5d4bdb8",
+    "kanal-interactive-144x72": "970c3102823e0b03187daa6897e7cf3b524676f0735ad3f67c8877bdc6f5244c",
+    "skalare-interactive-128x96": "b98ad4dd83268f828013385a3deab0534020d8dea16c91ecda2260502dee08f6",
+    "stationaer-96x80": "467186d97c122a6bc8c39b225227a8f0cd2f1c12334be4419db5c07fca55ac24"
+  },
+  "google/swiftshader/": {
+    "zuluft-interactive-80x64": "19ba38db34f4a146697777cab890089c71014fbd8e5b3cfb4b0a13296a37fb06",
+    "zuluft-accurate-144x72": "c824c69a9b7e2f8d83dd4ae6d8002e1d6b98fecb2af40db59941cafc722e8b0f",
+    "stroemung-interactive-128x128": "a8ff08ccb2d697232d642c8679c80a672dd4e413bc002d0971c771449fbbf345",
+    "kanal-interactive-144x72": "a58807d885769b346c55936feeea515e8cad9286e3e294a2de787f02cf72f608",
+    "stationaer-96x80": "eb989c2e813e89633b64da6113e848688cfe6497f69a2971213ccf83c60b5770"
+  }
+}

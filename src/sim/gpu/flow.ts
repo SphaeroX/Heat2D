@@ -8,6 +8,9 @@ import { buildFlowGeometry, type FlowGeometry, type FlowProblem, VISCOUS_DT_FACT
 import shaderCode from "./flow.wgsl?raw";
 import type { StateRegion } from "./history";
 import { GpuMultigrid, type MgStats } from "./multigrid";
+import { computePipeline, computeRecipe, shaderModule } from "./pipelines";
+import { beginComputePass, type GpuProfiler, markPhase } from "./profiler";
+import { StagingPool } from "./staging";
 
 const WG2 = 16;
 const WG1 = 256;
@@ -119,6 +122,20 @@ function packNodes(
   return d;
 }
 
+// Pipelines als Rezepte (Task_68: Vorbau mit create…PipelineAsync, danach aus der Ablage)
+const RECIPES = Object.fromEntries(
+  (Object.keys(USES) as Pipe[]).map((name) => [
+    name,
+    computeRecipe(`flow-${name}`, (device) => ({
+      label: `flow-${name}`,
+      layout: "auto",
+      compute: { module: shaderModule(device, "flow.wgsl", shaderCode), entryPoint: name },
+    })),
+  ]),
+) as Record<Pipe, ReturnType<typeof computeRecipe>>;
+/** Pipelines des Strömungslösers ohne Mehrgitter (Task_68: Vorbau) */
+export const FLOW_PIPELINES = Object.values(RECIPES);
+
 export class GpuFlowSolver {
   readonly nx: number;
   readonly ny: number;
@@ -142,9 +159,12 @@ export class GpuFlowSolver {
   private tEnd = Number.POSITIVE_INFINITY;
   private pressure: PressureSolverConfig = { ...DEFAULT_PRESSURE };
   private rebuildPending = true;
-  private staging: GPUBuffer[] = [];
+  /** fester Ring der Staging-Puffer für Rücklesungen (Task_66) */
+  private readonly staging: StagingPool;
   /** Feld des Geschwindigkeitsbetrags (Zellmitten, m/s) für den Renderer; nach `encodeSpeed` aktuell */
   readonly speedSource: FieldSource;
+  /** Profiler (Task_64): null = aus (heutige Kodierung), sonst Pässe je Phase mit Zeitstempeln */
+  profiler: GpuProfiler | null = null;
 
   private constructor(device: GPUDevice, problem: FlowProblem, opts: FlowSolverOptions) {
     this.device = device;
@@ -153,6 +173,7 @@ export class GpuFlowSolver {
     this.ny = ny;
     this._problem = problem;
     this._geo = buildFlowGeometry(problem);
+    this.staging = new StagingPool(device, "flow-read");
     const n = nx * ny;
     const nU = (nx + 1) * ny;
     const nV = nx * (ny + 1);
@@ -175,7 +196,6 @@ export class GpuFlowSolver {
     this.spd = mk("flow-speed", n * 4);
     this.prm = mk("flow-params", 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.mg = new GpuMultigrid(device, nx, ny, { sweeps: opts.sweeps ?? PRESSURE_SWEEPS });
-    const module = device.createShaderModule({ label: "flow.wgsl", code: shaderCode });
     const resources: Record<number, GPUBuffer> = {
       0: this.u,
       1: this.v,
@@ -193,11 +213,7 @@ export class GpuFlowSolver {
     this.pipes = {} as Record<Pipe, GPUComputePipeline>;
     this.groups = {} as Record<Pipe, [GPUBindGroup, GPUBindGroup]>;
     for (const name of names) {
-      const pipe = device.createComputePipeline({
-        label: `flow-${name}`,
-        layout: "auto",
-        compute: { module, entryPoint: name },
-      });
+      const pipe = computePipeline(device, RECIPES[name]);
       this.pipes[name] = pipe;
       this.groups[name] = [
         device.createBindGroup({
@@ -364,7 +380,7 @@ export class GpuFlowSolver {
   /** `n` Teilschritte in einem Compute-Pass (Δt je Teilschritt auf der GPU). */
   encodeSteps(encoder: GPUCommandEncoder, n: number): void {
     if (n <= 0 && !this.rebuildPending) return;
-    const pass = encoder.beginComputePass({ label: "flow-steps" });
+    const pass = beginComputePass(encoder, "flow-steps", this.profiler);
     this.encodeRebuildIfPending(pass);
     for (let s = 0; s < n; s++) this.encodeSubstep(pass);
     pass.end();
@@ -395,11 +411,14 @@ export class GpuFlowSolver {
     const n1 = Math.ceil((this.nx * this.ny) / WG1);
     const singular = this._geo.singular;
     beforeDt?.(pass);
+    markPhase(pass, "dt");
     this.disp(pass, "cfl_partial", this.nGroups);
     this.disp(pass, "cfl_final", 1);
     afterDt?.(pass);
+    markPhase(pass, "stufen");
     this.disp(pass, "stage1", gx2, gy2);
     this.disp(pass, "stage2", gx2, gy2);
+    markPhase(pass, "divergenz");
     this.disp(pass, "divergence", cx, cy);
     if (singular) {
       this.disp(pass, "sum_b", this.nGroups);
@@ -407,6 +426,7 @@ export class GpuFlowSolver {
       this.disp(pass, "sub_b", n1);
     }
     this.mg.encodeSolve(pass, 0, this.pressure.iterations);
+    markPhase(pass, "korrektur");
     if (singular) {
       this.disp(pass, "sum_x", this.nGroups);
       this.disp(pass, "mean_final", 1);
@@ -477,19 +497,11 @@ export class GpuFlowSolver {
     };
   }
 
-  private async read(src: GPUBuffer, floats: number, offset = 0): Promise<Float32Array> {
-    const st = this.device.createBuffer({
-      size: floats * 4,
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    });
-    const enc = this.device.createCommandEncoder({ label: "flow-read" });
-    enc.copyBufferToBuffer(src, offset * 4, st, 0, floats * 4);
-    this.device.queue.submit([enc.finish()]);
-    await st.mapAsync(GPUMapMode.READ);
-    const d = new Float32Array(st.getMappedRange().slice(0));
-    st.unmap();
-    st.destroy();
-    return d;
+  private read(src: GPUBuffer, floats: number, offset = 0): Promise<Float32Array> {
+    return this.staging.read(
+      [{ src, offset: offset * 4, bytes: floats * 4 }],
+      (d) => new Float32Array(d.slice(0, floats * 4)),
+    );
   }
 
   async readClock(): Promise<FlowClock> {
@@ -509,6 +521,29 @@ export class GpuFlowSolver {
   }
 
   /**
+   * u und v (MAC-Flächen) in f32 für die Partikel (Task_66): ein Auftrag, ein Staging-Puffer aus dem festen Ring,
+   * ohne Druck und ohne f64-Kopie. `out` (passende Länge) wird gefüllt statt neu angelegt.
+   */
+  readVelocity(out?: { u: Float32Array; v: Float32Array }): Promise<{ u: Float32Array; v: Float32Array }> {
+    const nU = (this.nx + 1) * this.ny;
+    const nV = this.nx * (this.ny + 1);
+    this.staging.reserve((nU + nV) * 4, 2);
+    return this.staging.read(
+      [
+        { src: this.u, bytes: nU * 4 },
+        { src: this.v, bytes: nV * 4 },
+      ],
+      (d, o) => {
+        const u = out?.u.length === nU ? out.u : new Float32Array(nU);
+        const v = out?.v.length === nV ? out.v : new Float32Array(nV);
+        u.set(new Float32Array(d, o[0], nU));
+        v.set(new Float32Array(d, o[1], nV));
+        return { u, v };
+      },
+    );
+  }
+
+  /**
    * Zeilen [j0, j1) von u (Knoten j), v (Knoten j0…j1) und p als f64 (Kraftauswertung ohne Volltransfer).
    * Rückgabe in Gitterindizes relativ zu j0.
    */
@@ -524,23 +559,23 @@ export class GpuFlowSolver {
 
   /** Statistik des Druckmehrgitters seit dem letzten Aufruf (liest asynchron). */
   async readPressureStats(): Promise<MgStats> {
-    const st = this.device.createBuffer({
-      size: 32,
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    });
+    const st = this.staging.acquire(32);
     const enc = this.device.createCommandEncoder({ label: "flow-mgstats" });
     this.mg.copyAndClearStats(enc, st, 0);
     this.device.queue.submit([enc.finish()]);
-    await st.mapAsync(GPUMapMode.READ);
-    const d = new Float32Array(st.getMappedRange().slice(0));
-    st.unmap();
-    st.destroy();
-    return GpuMultigrid.parseStats(d, 0);
+    try {
+      await st.mapAsync(GPUMapMode.READ);
+      const d = new Float32Array(st.getMappedRange().slice(0));
+      st.unmap();
+      return GpuMultigrid.parseStats(d, 0);
+    } finally {
+      this.staging.release(st);
+    }
   }
 
   destroy(): void {
     for (const b of this.bufs) b.destroy();
-    for (const b of this.staging) b.destroy();
+    this.staging.destroy();
     this.mg.destroy();
   }
 }

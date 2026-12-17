@@ -65,7 +65,8 @@ struct Lv {
   n: u32,
   /// Zielplatz in sc (Reduktion)
   slot: u32,
-  _p0: u32,
+  /// 1 = Dispatch innerhalb einer CG-Iteration: nach S_DONE sofort zurück (Task_65, wirkungslos)
+  skip: u32,
   _p1: u32,
   _p2: u32,
 }
@@ -88,6 +89,22 @@ struct Params {
 @group(1) @binding(1) var<uniform> prm: Params;
 
 var<workgroup> sh: array<f32, WG1>;
+/// S_DONE für Kernel mit Barrieren (gleichförmig über workgroupUniformLoad gelesen)
+var<workgroup> wdone: f32;
+
+/// Dispatch in einer CG-Iteration nach Konvergenz: Ergebnis würde nicht verwendet (α = β = 0, Task_65).
+fn skipped() -> bool {
+  return lv.skip != 0u && sc[S_DONE] != 0.0;
+}
+
+/// wie `skipped`, gleichförmig für Kernel mit Barrieren (alle Threads rufen auf)
+fn skipped_uniform(t: u32) -> bool {
+  if (t == 0u) {
+    wdone = sc[S_DONE];
+  }
+  let d = workgroupUniformLoad(&wdone);
+  return lv.skip != 0u && d != 0.0;
+}
 
 fn is_active(o: vec4f) -> bool {
   return o.y >= 0.0;
@@ -211,68 +228,203 @@ fn zero(@builtin(global_invocation_id) gid: vec3u) {
   }
 }
 
-/// Halbdurchlauf Rot-Schwarz-Gauß-Seidel (Farbe lv.mode), in place.
-@compute @workgroup_size(WG2, WG2)
-fn rbgs(@builtin(global_invocation_id) gid: vec3u) {
-  let i = gid.x;
-  let j = gid.y;
-  if (i >= lv.nx || j >= lv.ny || ((i + j) & 1u) != lv.mode) {
-    return;
-  }
-  let p = j * lv.nx + i;
-  if (!is_active(ops[lv.op + p])) {
-    v[lv.x + p] = 0.0;
-    return;
-  }
-  let d = diag_at(lv.op, lv.nx, i, j);
+/// Halbdurchlauf Rot-Schwarz-Gauß-Seidel an der Zelle (i, j) einer Ebene, in place. `first`: erster Halbschritt
+/// nach Startwert x = 0 – die Nachbarn (andere Farbe) sind 0, x wird nicht gelesen (ersetzt `zero`, Task_65).
+fn rbgs_cell(op: u32, b: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32, first: bool) {
+  let p = j * nx + i;
   var xn = 0.0;
-  if (d > 0.0) {
-    xn = (v[lv.b + p] + off_sum(lv.op, lv.x, lv.nx, lv.ny, i, j)) / d;
+  if (is_active(ops[op + p])) {
+    let d = diag_at(op, nx, i, j);
+    if (d > 0.0) {
+      if (first) {
+        xn = (v[b + p] + 0.0) / d;
+      } else {
+        xn = (v[b + p] + off_sum(op, x, nx, ny, i, j)) / d;
+      }
+    }
   }
-  v[lv.x + p] = xn;
+  v[x + p] = xn;
 }
 
-/// b_c = Pᵀ (b − A x) über das Aggregat; x_c = 0 (Startwert der gröberen Ebene).
+/// Spalte der Farbe lv.mode in Zeile j zum kompakten Index gx (halbe Workgroup-Zahl, Task_65)
+fn color_col(gx: u32, j: u32) -> u32 {
+  return 2u * gx + ((j + lv.mode) & 1u);
+}
+
+/// Halbdurchlauf Rot-Schwarz-Gauß-Seidel (Farbe lv.mode), in place; ein Thread je Zelle dieser Farbe.
+@compute @workgroup_size(WG2, WG2)
+fn rbgs(@builtin(global_invocation_id) gid: vec3u) {
+  if (skipped()) {
+    return;
+  }
+  let j = gid.y;
+  let i = color_col(gid.x, j);
+  if (i >= lv.nx || j >= lv.ny) {
+    return;
+  }
+  rbgs_cell(lv.op, lv.b, lv.x, lv.nx, lv.ny, i, j, false);
+}
+
+/// erster Halbschritt des V-Zyklus auf einer Ebene (Startwert x = 0, Farbe lv.mode)
+@compute @workgroup_size(WG2, WG2)
+fn rbgs_first(@builtin(global_invocation_id) gid: vec3u) {
+  if (skipped()) {
+    return;
+  }
+  let j = gid.y;
+  let i = color_col(gid.x, j);
+  if (i >= lv.nx || j >= lv.ny) {
+    return;
+  }
+  rbgs_cell(lv.op, lv.b, lv.x, lv.nx, lv.ny, i, j, true);
+}
+
+/// b_c = Pᵀ (b − A x) über das Aggregat (I, J). x_c wird nicht genullt: der erste Halbschritt der gröberen Ebene
+/// liest x nicht (Task_65).
+fn restrict_cell(op: u32, b: u32, x: u32, nx: u32, ny: u32, bc: u32, nxc: u32, I: u32, J: u32) {
+  var s = 0.0;
+  for (var bb = 0u; bb < 2u; bb = bb + 1u) {
+    let j = 2u * J + bb;
+    if (j >= ny) {
+      continue;
+    }
+    for (var a = 0u; a < 2u; a = a + 1u) {
+      let i = 2u * I + a;
+      if (i >= nx) {
+        continue;
+      }
+      let p = j * nx + i;
+      if (is_active(ops[op + p])) {
+        s = s + (v[b + p] - apply_at(op, x, nx, ny, i, j));
+      }
+    }
+  }
+  v[bc + J * nxc + I] = s;
+}
+
 @compute @workgroup_size(WG2, WG2)
 fn restrict_res(@builtin(global_invocation_id) gid: vec3u) {
+  if (skipped()) {
+    return;
+  }
   let I = gid.x;
   let J = gid.y;
   if (I >= lv.nxc || J >= lv.nyc) {
     return;
   }
-  var s = 0.0;
-  for (var b = 0u; b < 2u; b = b + 1u) {
-    let j = 2u * J + b;
-    if (j >= lv.ny) {
-      continue;
-    }
-    for (var a = 0u; a < 2u; a = a + 1u) {
-      let i = 2u * I + a;
-      if (i >= lv.nx) {
-        continue;
-      }
-      let p = j * lv.nx + i;
-      if (is_active(ops[lv.op + p])) {
-        s = s + (v[lv.b + p] - apply_at(lv.op, lv.x, lv.nx, lv.ny, i, j));
-      }
-    }
-  }
-  let P = J * lv.nxc + I;
-  v[lv.bc + P] = s;
-  v[lv.xc + P] = 0.0;
+  restrict_cell(lv.op, lv.b, lv.x, lv.nx, lv.ny, lv.bc, lv.nxc, I, J);
 }
 
-/// x += P x_c (stückweise konstant, nur aktive Zellen).
+/// x += P x_c (stückweise konstant, nur aktive Zellen) an der Zelle (i, j).
+fn prolong_cell(op: u32, x: u32, nx: u32, xc: u32, nxc: u32, i: u32, j: u32) {
+  let p = j * nx + i;
+  if (is_active(ops[op + p])) {
+    v[x + p] = v[x + p] + v[xc + (j >> 1u) * nxc + (i >> 1u)];
+  }
+}
+
 @compute @workgroup_size(WG2, WG2)
 fn prolong(@builtin(global_invocation_id) gid: vec3u) {
+  if (skipped()) {
+    return;
+  }
   let i = gid.x;
   let j = gid.y;
   if (i >= lv.nx || j >= lv.ny) {
     return;
   }
-  let p = j * lv.nx + i;
-  if (is_active(ops[lv.op + p])) {
-    v[lv.x + p] = v[lv.x + p] + v[lv.xc + (j >> 1u) * lv.nxc + (i >> 1u)];
+  prolong_cell(lv.op, lv.x, lv.nx, lv.xc, lv.nxc, i, j);
+}
+
+/// Höchstzahl der Grobebenen im Grobkernel (Seiten ≤ 32: 32, 16, 8, 4, 2, 1)
+const MAX_COARSE: u32 = 8u;
+
+/// Halbschritt einer Farbe auf einer Grobebene im Grobkernel: Thread t rechnet die Zellen t, t + 256, …
+fn coarse_half(op: u32, b: u32, x: u32, nx: u32, ny: u32, t: u32, color: u32, first: bool) {
+  for (var c = t; c < nx * ny; c = c + WG1) {
+    let i = c % nx;
+    let j = c / nx;
+    if (((i + j) & 1u) == color) {
+      rbgs_cell(op, b, x, nx, ny, i, j, first);
+    }
+  }
+}
+
+/// V-Zyklus aller Ebenen ab lv (Seiten ≤ COARSE in multigrid.ts) in einer Workgroup 16 × 16 (Task_65): dieselben
+/// Halbschritte, Restriktionen und Prolongationen in derselben Reihenfolge wie die Einzelkernel, getrennt durch
+/// storageBarrier(). lv.n = Glättungsdurchläufe je Seite. Ebenenfolge wie in multigrid.ts: Seiten ⌈·/2⌉,
+/// Operator direkt hinter der feineren Ebene, b_c = x + m, x_c = b_c + m_c.
+@compute @workgroup_size(WG2, WG2)
+fn coarse_vcycle(@builtin(local_invocation_index) t: u32) {
+  if (skipped_uniform(t)) {
+    return;
+  }
+  var lnx: array<u32, MAX_COARSE>;
+  var lny: array<u32, MAX_COARSE>;
+  var lop: array<u32, MAX_COARSE>;
+  var lb: array<u32, MAX_COARSE>;
+  var lx: array<u32, MAX_COARSE>;
+  var cnt = 0u;
+  var cnx = lv.nx;
+  var cny = lv.ny;
+  var cop = lv.op;
+  var cb = lv.b;
+  var cx = lv.x;
+  loop {
+    lnx[cnt] = cnx;
+    lny[cnt] = cny;
+    lop[cnt] = cop;
+    lb[cnt] = cb;
+    lx[cnt] = cx;
+    cnt = cnt + 1u;
+    if ((cnx <= 1u && cny <= 1u) || cnt >= MAX_COARSE) {
+      break;
+    }
+    let m = cnx * cny;
+    cop = cop + m;
+    cb = cx + m;
+    cnx = (cnx + 1u) / 2u;
+    cny = (cny + 1u) / 2u;
+    cx = cb + cnx * cny;
+  }
+  let sweeps = lv.n;
+  // abwärts: Vorglättung (erster Halbschritt ohne Lesen von x), Restriktion
+  for (var l = 0u; l < cnt; l = l + 1u) {
+    // erster Durchlauf getrennt: `first` als Konstante je Aufrufstelle (FXC scheitert an einem Laufzeitwert hier)
+    coarse_half(lop[l], lb[l], lx[l], lnx[l], lny[l], t, 0u, true);
+    storageBarrier();
+    coarse_half(lop[l], lb[l], lx[l], lnx[l], lny[l], t, 1u, false);
+    storageBarrier();
+    for (var k = 1u; k < sweeps; k = k + 1u) {
+      coarse_half(lop[l], lb[l], lx[l], lnx[l], lny[l], t, 0u, false);
+      storageBarrier();
+      coarse_half(lop[l], lb[l], lx[l], lnx[l], lny[l], t, 1u, false);
+      storageBarrier();
+    }
+    if (l + 1u < cnt) {
+      let ncx = lnx[l + 1u];
+      for (var c = t; c < ncx * lny[l + 1u]; c = c + WG1) {
+        restrict_cell(lop[l], lb[l], lx[l], lnx[l], lny[l], lb[l + 1u], ncx, c % ncx, c / ncx);
+      }
+      storageBarrier();
+    }
+  }
+  // aufwärts: Prolongation, Nachglättung (Farben umgekehrt)
+  for (var u = cnt; u > 0u; u = u - 1u) {
+    let l = u - 1u;
+    if (l + 1u < cnt) {
+      let nxl = lnx[l];
+      for (var c = t; c < nxl * lny[l]; c = c + WG1) {
+        prolong_cell(lop[l], lx[l], nxl, lx[l + 1u], lnx[l + 1u], c % nxl, c / nxl);
+      }
+      storageBarrier();
+    }
+    for (var k = 0u; k < sweeps; k = k + 1u) {
+      coarse_half(lop[l], lb[l], lx[l], lnx[l], lny[l], t, 1u, false);
+      storageBarrier();
+      coarse_half(lop[l], lb[l], lx[l], lnx[l], lny[l], t, 0u, false);
+      storageBarrier();
+    }
   }
 }
 
@@ -282,6 +434,9 @@ fn prolong(@builtin(global_invocation_id) gid: vec3u) {
 /// q = A p (lv.b = Quelle, lv.x = Ziel)
 @compute @workgroup_size(WG2, WG2)
 fn cg_apply(@builtin(global_invocation_id) gid: vec3u) {
+  if (skipped()) {
+    return;
+  }
   let i = gid.x;
   let j = gid.y;
   if (i >= lv.nx || j >= lv.ny) {
@@ -311,6 +466,9 @@ fn cg_residual(@builtin(global_invocation_id) gid: vec3u) {
 /// x += α p, r −= α q
 @compute @workgroup_size(WG1)
 fn cg_xr(@builtin(global_invocation_id) gid: vec3u) {
+  if (skipped()) {
+    return;
+  }
   let n = lv.n;
   let p = gid.x;
   if (p >= n) {
@@ -324,6 +482,9 @@ fn cg_xr(@builtin(global_invocation_id) gid: vec3u) {
 /// p = z + β p
 @compute @workgroup_size(WG1)
 fn cg_p(@builtin(global_invocation_id) gid: vec3u) {
+  if (skipped()) {
+    return;
+  }
   let n = lv.n;
   let p = gid.x;
   if (p >= n) {
@@ -395,6 +556,9 @@ fn combine(a: f32, b: f32) -> f32 {
 
 @compute @workgroup_size(WG1)
 fn red_partial(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u) {
+  if (skipped_uniform(t)) {
+    return;
+  }
   let base = wg.x * (2u * WG1);
   sh[t] = combine(red_load(base + t), red_load(base + t + WG1));
   workgroupBarrier();
@@ -412,6 +576,9 @@ fn red_partial(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) w
 /// Eine Workgroup reduziert lv.n Teilsummen nach sc[lv.slot].
 @compute @workgroup_size(WG1)
 fn red_final(@builtin(local_invocation_index) t: u32) {
+  if (skipped_uniform(t)) {
+    return;
+  }
   var acc = 0.0;
   for (var k = t; k < lv.n; k = k + WG1) {
     acc = combine(acc, sc[PART + k]);

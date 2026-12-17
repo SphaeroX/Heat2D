@@ -3,13 +3,23 @@
 // das Ergebnis zurück; die App beendet sich danach.
 
 import type { HeatApi } from "../api/api";
-import { judge, VALIDATION_CASES } from "../validation/cases";
 
 export const isTauri = (): boolean => "__TAURI_INTERNALS__" in globalThis;
 
 export interface SmokeInfo {
   device: GPUDevice | null;
   adapter: string | null;
+}
+
+/** Grafikkarten des Systems (Desktop, Task_68); null im Browser oder wenn die Abfrage scheitert */
+export async function systemGpus(): Promise<string[] | null> {
+  if (!isTauri()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<string[]>("system_gpus");
+  } catch {
+    return null;
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -35,9 +45,14 @@ export async function desktopSmoke(api: HeatApi, info: () => SmokeInfo): Promise
       steps: st.stepCount,
       simTime: st.simTime,
       adapter: info().adapter,
+      // Task_68: Grafikkarten des Systems – zeigt mit `adapter`, ob WebView2 auf Zwei-GPU-Systemen die
+      // Hochleistungs-GPU wählt (powerPreference "high-performance")
+      systemGpus: await systemGpus(),
     });
     ok = st.stepCount >= 50 && st.simTime > 0;
     const dev = info().device;
+    // Validierungsfälle als eigener Chunk (Task_68): nur im Rauchtest gebraucht
+    const { judge, VALIDATION_CASES } = await import("../validation/cases");
     const iso = VALIDATION_CASES.find((c) => c.id === "iso-1");
     if (dev && iso) {
       const r = await iso.run({ device: dev, mode: "accurate" });
