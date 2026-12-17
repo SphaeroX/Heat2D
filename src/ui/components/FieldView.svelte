@@ -764,7 +764,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
         {/each}
         <rect
           class="ol-vertex ol-node"
-          class:is-active={overlay.nodes.active === i}
+          class:is-active={overlay.nodes.active === i || overlay.nodes.selected.includes(i)}
           class:is-seg={overlay.nodes.activeSegment === i}
           x={n.at[0] - 4}
           y={n.at[1] - 4}

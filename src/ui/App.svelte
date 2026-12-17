@@ -37,6 +37,7 @@ import { sceneAnnotations, shareableScene } from "../core/scene/annotations";
 import { BooleanError, booleanShapes, splitShape } from "../core/scene/boolean";
 import { applyCommand, type Command } from "../core/scene/commands";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
+import type { FilletMode } from "../core/scene/fillet";
 import {
   type ImportOptions,
   type ImportPlan,
@@ -1977,6 +1978,14 @@ const nodeSelection = $derived.by(() => {
   void nodeTick;
   return controller.nodeSelection;
 });
+/** Ecken abrunden aus dem Inspector (Task_74): Vorschau beim Scrubben, sonst ein Kommando über den Controller. */
+function filletAction(size: number | null, mode: FilletMode, pv: boolean) {
+  if (size === null) {
+    preview = null;
+    return;
+  }
+  controller.fillet(size, mode, pv);
+}
 /** Sperre der Auswahl umschalten (Strg+L, Menü; Task_27): eine gesperrte → alle entsperren, sonst Größe. */
 function toggleLockSelection() {
   const d = history.doc;
@@ -3521,6 +3530,7 @@ function openProps(id: string | null) {
       {nodeMode}
       {nodeSelection}
       onShapeAction={shapeAction}
+      onFillet={filletAction}
       {outletPicking}
       onOutletPick={(on) => controller.setOutletPick(on)}
       brush={tool === "heat" ? { radius: brushRadius(), power: brushSettings.power } : null}
@@ -3702,6 +3712,7 @@ function openProps(id: string | null) {
               {nodeMode}
               {nodeSelection}
               onShapeAction={shapeAction}
+              onFillet={filletAction}
               {outletPicking}
               onOutletPick={(on) => controller.setOutletPick(on)}
               brush={tool === "heat" ? { radius: brushRadius(), power: brushSettings.power } : null}

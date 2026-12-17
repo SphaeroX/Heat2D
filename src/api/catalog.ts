@@ -40,6 +40,7 @@ import {
 } from "../core/scene/commands";
 import { dissolveContainer } from "../core/scene/container";
 import { nextShapeId, pathFromWorldContours, polygonFromPoints } from "../core/scene/create";
+import { FilletError, type FilletMode, filletGeometry } from "../core/scene/fillet";
 import { GRAVITY_PRESETS, sceneGravity } from "../core/scene/gravity";
 import {
   type GroupOptions,
@@ -1981,6 +1982,52 @@ export const COMMANDS: readonly CommandDef[] = [
       if (!p.force && shapeLock(s).size) throw lockedError(s, "size");
       place(ctx, s, flipShape(s, p.axis as "h" | "v", [s.transform.x, s.transform.y]), p.force === true);
       return true;
+    },
+  },
+  {
+    name: "shape.fillet",
+    group: "shape",
+    edit: true,
+    summary:
+      "Rundet Ecken zwischen zwei geraden Kanten ab (Task_74): Verrundung mit Radius (Kreisbogen tangential an beide Kanten) oder Fase mit Abstand. Rechteck und Polygon werden zur Pfadform. Zu große Werte werden auf die halbe kürzere Kante begrenzt (limited), Ecken an Kurven übersprungen (skipped).",
+    params: {
+      id: { type: "string", description: "ID der Form" },
+      radius: L("Radius (Verrundung) bzw. Abstand von der Ecke (Fase), > 0"),
+      nodes: {
+        type: "array",
+        optional: true,
+        items: { type: "number", integer: true, min: 0, description: "Knotenindex" },
+        description:
+          "Knotenindizes, fortlaufend über alle Konturen (Rechteck: 0 unten links, 1 unten rechts, 2 oben rechts, 3 oben links vor der Drehung; Polygon: Punktreihenfolge); ohne: alle Ecken",
+      },
+      mode: {
+        type: "string",
+        enum: ["round", "chamfer"],
+        optional: true,
+        description: "round = Verrundung (Standard), chamfer = Fase",
+      },
+      force: FORCE,
+    },
+    returns: "{ id, applied, skipped: [{ node, reason: curve|straight }], limited: [{ node, radius }] }",
+    example: { id: "rect-1", radius: "5 mm" },
+    run: (ctx, p) => {
+      const s = findShape(ctx.host.doc(), p.id as string);
+      if (!p.force && shapeLock(s).size) throw lockedError(s, "size");
+      const size = p.radius as number;
+      if (!(size > 0)) throw reject("radius muss größer als null sein");
+      let res: ReturnType<typeof filletGeometry>;
+      try {
+        res = filletGeometry(
+          s.geometry,
+          (p.nodes as number[] | undefined) ?? null,
+          size,
+          ((p.mode as FilletMode | undefined) ?? "round") as FilletMode,
+        );
+      } catch (e) {
+        throw e instanceof FilletError ? reject(e.message) : e;
+      }
+      exec(ctx, { type: "updateShape", id: s.id, changes: { geometry: res.geometry } });
+      return { id: s.id, applied: res.applied, skipped: res.skipped, limited: res.limited };
     },
   },
   {

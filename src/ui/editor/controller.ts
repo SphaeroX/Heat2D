@@ -8,6 +8,7 @@ import { MAX_ARC_SWEEP } from "../../core/scene/arc";
 import { BooleanError, knifeShapes } from "../../core/scene/boolean";
 import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
 import { pathFromWorldContours } from "../../core/scene/create";
+import { FilletError, type FilletMode, type FilletReport, filletGeometry } from "../../core/scene/fillet";
 import { strokeToPath } from "../../core/scene/fit";
 import type { FitPoint } from "../../core/scene/fit-spline";
 import { isSimplePolygon, localToWorld, type Point } from "../../core/scene/geometry";
@@ -211,7 +212,13 @@ export interface EditorOverlay {
   /** Messer (Task_48): Schnittlinie während des Ziehens (Bildschirm) */
   knife: { a: [number, number]; b: [number, number] } | null;
   /** Knotenmodus: Knoten der Form (Bildschirm), aktiver Knoten bzw. aktive Kante */
-  nodes: { points: OverlayNode[]; active: number | null; activeSegment: number | null } | null;
+  nodes: {
+    points: OverlayNode[];
+    active: number | null;
+    activeSegment: number | null;
+    /** Mehrfachauswahl (Task_74): fortlaufende Indizes in `points` */
+    selected: number[];
+  } | null;
   /** Drehpunkt der Auswahl (Bildschirm); null, wenn nichts drehbar ausgewählt ist (Task_27) */
   pivot: [number, number] | null;
   /** Winkel-Chip beim Drehen: resultierende Drehung der primären Form (°) an der Zeigerposition */
@@ -359,6 +366,8 @@ export class EditorController {
   private nodeId: string | null = null;
   private activeNode: [number, number] | null = null;
   private activeSeg: [number, number] | null = null;
+  /** gewählte Knoten im Knotenmodus (Umschalt-Klick, Task_74); enthält den aktiven Knoten */
+  private nodeSel: [number, number][] = [];
   /** eigener Drehpunkt (Welt) der ausgewählten Form; gilt, solange sie allein ausgewählt ist */
   private pivotAt: { id: string; at: Point } | null = null;
   /** Winkel-Chip während einer Drehgeste */
@@ -1453,6 +1462,7 @@ export class EditorController {
     this.nodeId = null;
     this.activeNode = null;
     this.activeSeg = null;
+    this.nodeSel = [];
     this.pointers.clear();
     this.pinchStart = null;
     if (had) this.changed();
@@ -1501,6 +1511,7 @@ export class EditorController {
         const g = insertFitNode(toPath(s.geometry), seg.ci, seg.si, seg.t);
         this.commitNodeGeometry(s, g);
         this.activeNode = [seg.ci, seg.si + 1];
+        this.nodeSel = [[seg.ci, seg.si + 1]];
         this.activeSeg = null;
         this.changed();
         return this.nodeId;
@@ -2276,6 +2287,7 @@ export class EditorController {
     this.nodeId = id;
     this.activeNode = null;
     this.activeSeg = null;
+    this.nodeSel = [];
     if (this.host.selected() !== id) this.host.select(id);
     this.changed();
     return true;
@@ -2303,15 +2315,17 @@ export class EditorController {
     const points: OverlayNode[] = [];
     let active: number | null = null;
     let activeSegment: number | null = null;
+    const selected: number[] = [];
     pg.contours.forEach((c, ci) => {
       c.forEach((n, ni) => {
         if (this.activeNode?.[0] === ci && this.activeNode[1] === ni) active = points.length;
+        if (this.nodeSel.some((q) => q[0] === ci && q[1] === ni)) selected.push(points.length);
         if (this.activeSeg?.[0] === ci && this.activeSeg[1] === ni) activeSegment = points.length;
         const ov = overlayNode(n, toS);
         points.push(this.handlesShown(s0.geometry, ci, ni) ? ov : { ...ov, in: null, out: null });
       });
     });
-    return { points, active, activeSegment };
+    return { points, active, activeSegment, selected };
   }
 
   /** Knoten bzw. Griff unter dem Zeiger (Griffe zuerst). */
@@ -2366,8 +2380,22 @@ export class EditorController {
   private nodeDown(p: PointerInput): boolean {
     const start: [number, number] = [p.x, p.y];
     const t = this.nodeTargetAt(p);
+    if (t && t.part === "node" && p.shift) {
+      // Umschalt-Klick (Task_74): Knoten zur Auswahl hinzufügen bzw. herausnehmen, ohne Ziehen
+      const i = this.nodeSel.findIndex((q) => q[0] === t.ci && q[1] === t.ni);
+      if (i >= 0) this.nodeSel.splice(i, 1);
+      else this.nodeSel.push([t.ci, t.ni]);
+      this.nodeSel.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      this.activeNode = i >= 0 ? (this.nodeSel[this.nodeSel.length - 1] ?? null) : [t.ci, t.ni];
+      this.activeSeg = null;
+      this.gesture = null;
+      this.changed();
+      return true;
+    }
     if (t) {
       this.activeNode = [t.ci, t.ni];
+      if (!this.nodeSel.some((q) => q[0] === t.ci && q[1] === t.ni) || t.part === "node")
+        this.nodeSel = [[t.ci, t.ni]];
       this.activeSeg = null;
       this.gesture = { kind: "nodePending", start, target: t };
       this.changed();
@@ -2377,6 +2405,7 @@ export class EditorController {
     if (seg) {
       this.activeSeg = [seg.ci, seg.si];
       this.activeNode = null;
+      this.nodeSel = [];
       this.gesture = null;
       this.changed();
       return true;
@@ -2385,12 +2414,14 @@ export class EditorController {
     if (s && containsPoint(s, screenToWorld(this.host.view(), start))) {
       this.activeNode = null;
       this.activeSeg = null;
+      this.nodeSel = [];
       return false;
     }
     // Klick daneben beendet den Knotenmodus
     this.nodeId = null;
     this.activeNode = null;
     this.activeSeg = null;
+    this.nodeSel = [];
     this.changed();
     return false;
   }
@@ -2434,6 +2465,7 @@ export class EditorController {
     const g = deleteFitNode(toPath(s.geometry), a[0], a[1]);
     if (!g || !this.commitNodeGeometry(s, g)) return false;
     this.activeNode = null;
+    this.nodeSel = [];
     this.changed();
     return true;
   }
@@ -2474,8 +2506,68 @@ export class EditorController {
   }
 
   /** Aktiver Knoten bzw. aktive Kante im Knotenmodus (für den Inspector). */
-  get nodeSelection(): { node: [number, number] | null; segment: [number, number] | null } {
-    return { node: this.activeNode, segment: this.activeSeg };
+  get nodeSelection(): {
+    node: [number, number] | null;
+    segment: [number, number] | null;
+    /** alle gewählten Knoten (Mehrfachauswahl, Task_74) */
+    nodes: [number, number][];
+  } {
+    return { node: this.activeNode, segment: this.activeSeg, nodes: this.nodeSel.map((q) => [q[0], q[1]]) };
+  }
+
+  /**
+   * Ecken abrunden bzw. fasen (Task_74): im Knotenmodus die gewählten Knoten (ohne Auswahl alle Ecken), sonst
+   * alle Ecken der gewählten Form. `preview`: nur Vorschau ohne Historie (Inspector-Scrubben), Fehler still.
+   * Sonst genau ein Kommando, Hinweise `fillet.limited`/`fillet.skipped`/`fillet.none`/`lock.locked`.
+   * @returns Bericht oder null, wenn nichts geändert wurde
+   */
+  fillet(size: number, mode: FilletMode, preview = false): FilletReport | null {
+    const d = this.host.doc();
+    const s = this.nodeId ? this.nodeShape() : d.shapes.find((x) => x.id === this.host.selected());
+    if (!s) return null;
+    const lock = shapeLock(s);
+    if (lock.size || lock.position) {
+      if (preview) this.host.preview(null);
+      else this.host.notify?.("lock.locked");
+      return null;
+    }
+    let nodes: number[] | null = null;
+    if (this.nodeId === s.id && this.nodeSel.length > 0) {
+      const lens = toPath(s.geometry).contours.map((c) => c.length);
+      nodes = this.nodeSel.map(([ci, ni]) => lens.slice(0, ci).reduce((a, b) => a + b, 0) + ni);
+    }
+    let res: ReturnType<typeof filletGeometry>;
+    try {
+      res = filletGeometry(s.geometry, nodes, size, mode);
+    } catch (e) {
+      if (!(e instanceof FilletError)) throw e;
+      if (preview) this.host.preview(null);
+      else this.host.notify?.(e.code === "invalid" ? "fillet.invalid" : "fillet.none");
+      return null;
+    }
+    const cmd: Command = { type: "updateShape", id: s.id, changes: { geometry: res.geometry } };
+    let next: SceneDocument;
+    try {
+      next = applyCommand(d, cmd).doc;
+    } catch {
+      if (preview) this.host.preview(null);
+      else this.host.notify?.("fillet.invalid");
+      return null;
+    }
+    const report: FilletReport = { applied: res.applied, skipped: res.skipped, limited: res.limited };
+    if (preview) {
+      this.host.preview(next);
+      return report;
+    }
+    this.host.preview(null);
+    this.host.commit(cmd);
+    this.activeNode = null;
+    this.activeSeg = null;
+    this.nodeSel = [];
+    if (report.limited.length > 0) this.host.notify?.("fillet.limited");
+    else if (report.skipped.length > 0) this.host.notify?.("fillet.skipped");
+    this.changed();
+    return report;
   }
 
   /** Zeigertyp des offenen Polygons (für Trefferradien in der Darstellung). */

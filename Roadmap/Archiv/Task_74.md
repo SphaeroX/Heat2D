@@ -44,11 +44,19 @@ Kein eigener Research nötig: Verrundung zwischen zwei Geraden (Tangentenlänge 
 
 - Unit: Quadrat Kantenlänge a mit Radius r an allen Ecken → Fläche a² − (4 − π) r² (relativ ≤ 1e-6, Bézier-Fehler beachten), Tangentenpunkte genau auf den Kanten; Fase → Fläche a² − 2 d²; Radius zu groß → begrenzt auf a/2, Ergebnis Kreis-ähnlich, Meldung; Ecke Strecke/Kurve übersprungen; spitzer und stumpfer Winkel gegen t = r/tan(α/2).
 - Kommando-Test: `shape.fillet` am Rechteck ergibt Pfad, Undo stellt Rechteck wieder her.
-- Task-Testbefehl: neue Testdateien einzeln; beim Anlegen hier eintragen.
+- Task-Testbefehl: `npx vitest run tests/unit/core/scene/fillet.test.ts tests/unit/ui/editor tests/unit/ui/theme tests/unit/ui/i18n tests/unit/api/fillet-api.test.ts tests/unit/api/api.test.ts tests/unit/api/api-doc.test.ts tests/unit/mcp/server.test.ts` sowie `npx playwright test tests/e2e/fillet.spec.ts tests/e2e/path-tool.spec.ts tests/e2e/fit-spline.spec.ts`.
+- Ergebnis (2026-12-17): Vitest 54 Dateien / 478 Tests grün, Playwright 3/3 grün; `npm run check` 0 Fehler; Biome auf den geänderten Dateien sauber (CRLF-Dateien mit `--line-ending=crlf`).
 
 ## Entscheidungen per Delegation
 
-(beim Abarbeiten eintragen)
+- **Nur Ecken gerade/gerade** (Empfehlung übernommen): Ecken mit einer gekrümmten Kante (Spline, Bogen, auch Übergangsknoten Linie ↔ Spline aus Task_72/73) werden übersprungen. Bei „alle Ecken“ werden nur echte Knicke zwischen Strecke und Kurve als `skipped: curve` gemeldet; glatte Knoten, Knoten zwischen zwei Kurven und gerade durchlaufende Knoten bleiben still. Bei ausdrücklich gewählten Knoten wird jeder nicht bearbeitete gemeldet (`curve` bzw. `straight`).
+- **Begrenzung:** Tangentenlänge höchstens die halbe Länge der kürzeren anliegenden Kante – unabhängig davon, ob der Nachbar mitverrundet wird (einfach, nie Kanten der Länge null). Treffen sich zwei Tangentenpunkte in der Kantenmitte, werden sie zu einem glatten Knoten (Quadrat mit r ≥ a/2 → vierteiliger Kreis). Gemeldet wird der wirksame Radius bzw. Abstand (`limited`).
+- **Fase:** Abstand d entlang beider Kanten von der Ecke (Fläche je Ecke d²/2 bei 90°).
+- **Format:** kein `cornerRadius` am Rechteck (Empfehlung übernommen); Ergebnis ist immer eine Pfadform, auch bei Fase am Polygon. Kein neues Formatfeld, `docs/scene-format.md` unverändert.
+- **Bedienung:** Inspector-Abschnitt „Form“ (nicht bei Ellipsen): Umschalter **Verrundung | Fase**, Längenfeld mit Präfix „R“ bzw. „d“ (Standard 5 mm), Knopf „Alle Ecken abrunden“ bzw. im Knotenmodus mit Auswahl „n Ecken abrunden“. **Vorschau:** Scrubben am Präfix zeigt das Ergebnis live (Inspector-Vorschau ohne Historie); Enter/Verlassen bzw. Loslassen speichert nur den Wert und nimmt die Vorschau zurück – angewendet wird erst mit dem Knopf (eine Undo-Stufe). So wendet ein getippter Radius nicht versehentlich an.
+- **Knoten-Mehrfachauswahl:** Umschalt-Klick auf einen Knoten nimmt ihn hinzu bzw. heraus (ohne Ziehen); gewählte Knoten werden wie der aktive Knoten gezeichnet (keine neue CSS-Regel). Klick ohne Umschalt wählt nur einen; Klick auf eine Kante, in die Form oder Anwenden leert die Auswahl. Löschen/Glatt ↔ Ecke wirken weiter nur auf den aktiven Knoten.
+- **Sperre:** wie die anderen Formoperationen im Inspector: Größe oder Lage gesperrt → Hinweis `lock.locked`; API nur Größe (wie `shape.flip`), mit `force` übergehbar.
+- **API:** `shape.fillet { id, radius, nodes?, mode?: "round" | "chamfer", force? }` → `{ id, applied, skipped, limited }`; Knotenindizes fortlaufend über alle Konturen (Rechteck 0 unten links … 3 oben links, Polygon in Punktreihenfolge). Keine bearbeitbare Ecke, unbekannter Knoten, Ellipse oder ungültiges Ergebnis → `rejected`.
 
 ## Offene Fragen
 
@@ -56,4 +64,7 @@ Kein eigener Research nötig: Verrundung zwischen zwei Geraden (Tangentenlänge 
 
 ## Erkenntnisse für Folge-Agenten
 
-(beim Abschluss eintragen)
+- **Kern:** `src/core/scene/fillet.ts` – `filletContour(contour, corners | null, size, mode)` (Knotenindizes der Kontur), `filletPath` (fortlaufende Indizes, `unknown`), `filletGeometry` (Rechteck/Polygon → Pfad, wirft `FilletError` mit `code` `noCorners`/`unknownNode`/`invalid`). Der Bogen kommt aus `tangentArc(T1, Ankunftsrichtung, T2)` + `arcCubics` (Task_73) – Bogenknoten sind glatte Knoten, die `classifyContour` als fest erkennt.
+- **Orakel zweistufig** wie Task_73: Quadrat a, Radius r → Pfadfläche gegen unabhängige Green-Quadratur ≤ 1e-6 relativ, gegen a² − (4 − π) r² mit 0 ≤ A − exakt ≤ 2,9·10⁻⁴·π r² (ein 90°-Stück je Ecke, Fehler nur nach außen). Fase exakt.
+- **Editor:** `EditorController.fillet(size, mode, preview?)` (Knotenmodus: gewählte Knoten `nodeSel`, sonst alle Ecken der gewählten Form); `nodeSelection.nodes` und `overlay().nodes.selected` (fortlaufende Indizes) für die Mehrfachauswahl. Neue Knoten-Aktionen, die die Knotenzahl ändern, müssen `nodeSel` leeren.
+- Knotenklicks laufen in `down()` vor der Bildauswahl (`nodeDown` vor `annotationAt`) – Knotenbearbeitung und Umschalt-Klick funktionieren auch über Bildvorlagen; die Verrundung selbst geht über den Inspector und ist vom Bild unabhängig (für Task_76 noch mit Bild vorn/hinten im Controller-Test absichern).

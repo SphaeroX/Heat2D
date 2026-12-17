@@ -417,6 +417,15 @@ export const en: Record<MessageKey, string> = {
   "shape.toggleSegment": "Edge straight ↔ curved",
   "shape.toggleNode": "Node smooth ↔ corner",
   "shape.autoSmooth": "Smooth automatically",
+  "shape.fillet": "Round corners",
+  "shape.filletRound": "Fillet",
+  "shape.filletChamfer": "Chamfer",
+  "shape.filletRadius": "Radius",
+  "shape.filletDistance": "Distance",
+  "shape.filletAll": "Round all corners",
+  "shape.filletNodes": "Round {n} corners",
+  "shape.filletHint":
+    "Applies to corners between two straight edges. In node mode, Shift-click selects several nodes; without a selection, all corners. Drag “R” to preview.",
   "shape.split": "Split",
   "shape.nodeCount": "Nodes",
   "shape.contourCount": "Contours",
@@ -436,6 +445,11 @@ export const en: Record<MessageKey, string> = {
   "notice.arc.straight": "The points lie on a straight line – added as a straight segment.",
   "notice.arc.tooLarge":
     "The arc would be almost a full circle (over 359°) – place the end point further from the start.",
+  "notice.fillet.limited": "Radius too large – limited to half the edge length at some corners.",
+  "notice.fillet.skipped":
+    "Corners at curves were skipped – only corners between two straight edges are rounded.",
+  "notice.fillet.none": "No corner between two straight edges found – nothing changed.",
+  "notice.fillet.invalid": "The result would be invalid (self-intersection) – choose a smaller radius.",
   "notice.lock.locked": "The shape is locked – unlock it in the Inspector under “Lock” or with Ctrl+L.",
   "notice.boolean.empty": "The result is empty – nothing changed.",
   "notice.boolean.tooFew": "Select at least two bodies for this (Shift-click).",

@@ -750,6 +750,25 @@ Spiegelt eine Form an einer Achse durch ihre Lage (Task_27): „h“ links ↔ r
 await heat.call("shape.flip", {"id":"rect-1","axis":"h"});
 ```
 
+### `shape.fillet`
+
+Rundet Ecken zwischen zwei geraden Kanten ab (Task_74): Verrundung mit Radius (Kreisbogen tangential an beide Kanten) oder Fase mit Abstand. Rechteck und Polygon werden zur Pfadform. Zu große Werte werden auf die halbe kürzere Kante begrenzt (limited), Ecken an Kurven übersprungen (skipped).
+
+- Bearbeitung: ja
+- Rückgabe: { id, applied, skipped: [{ node, reason: curve|straight }], limited: [{ node, radius }] }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+| `radius` | Zahl \| Text mit Einheit | ja | Radius (Verrundung) bzw. Abstand von der Ecke (Fase), > 0 [m oder Text mit Einheit] |
+| `nodes` | Liste von Ganzzahl | nein | Knotenindizes, fortlaufend über alle Konturen (Rechteck: 0 unten links, 1 unten rechts, 2 oben rechts, 3 oben links vor der Drehung; Polygon: Punktreihenfolge); ohne: alle Ecken |
+| `mode` | `round` \\| `chamfer` | nein | round = Verrundung (Standard), chamfer = Fase |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
+
+```js
+await heat.call("shape.fillet", {"id":"rect-1","radius":"5 mm"});
+```
+
 ### `shape.lock`
 
 Sperrt oder entsperrt Größe, Lage und Drehung einer Form (Task_27; nicht genannte Sperren bleiben). Gesperrte Formen weisen Änderungen ab, außer mit force.
