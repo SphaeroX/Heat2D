@@ -18,6 +18,11 @@ export interface FitPoint {
   tangent?: readonly [number, number];
   /** fester Knoten: Griffe [ix, iy, ox, oy] unverändert (Knotenbearbeitung) */
   handles?: readonly [number, number, number, number];
+  /**
+   * vorgegebene Laufrichtung, Grifflängen nach Hobby (Task_72): tangentialer Anschluss einer Kette an eine
+   * Strecke; gilt auch an Kettenenden (dort sonst gespiegelte Kreistangente)
+   */
+  dir?: readonly [number, number];
 }
 
 const SQRT5 = Math.sqrt(5);
@@ -76,6 +81,13 @@ export function fitSpline(points: readonly FitPoint[], closed: boolean): PathNod
   const fixedH = (i: number) => points[i]?.handles;
   // Kettenende: Ecke oder Ende der offenen Kurve (fest gilt nicht als Ende, liefert eigene Richtungen)
   const isEnd = (i: number) => !fixedH(i) && (points[i]?.corner === true || prev(i) < 0 || next(i) < 0);
+  // vorgegebene Richtung (Task_72), auch an Kettenenden
+  const dirOf = (i: number): V | null => {
+    const d = points[i]?.dir;
+    return d && !fixedH(i) ? unit([d[0], d[1]]) : null;
+  };
+  /** Kettenende ohne eigene Richtung */
+  const free = (i: number) => isEnd(i) && !dirOf(i);
 
   // 1. Richtungen glatter Knoten (automatisch, Vorgabe, fest)
   const dIn: (V | null)[] = new Array(n).fill(null);
@@ -85,6 +97,12 @@ export function fitSpline(points: readonly FitPoint[], closed: boolean): PathNod
     if (h) {
       dIn[i] = unit([-h[0], -h[1]]);
       dOut[i] = unit([h[2], h[3]]);
+      continue;
+    }
+    const dv = dirOf(i);
+    if (dv) {
+      dIn[i] = dv;
+      dOut[i] = dv;
       continue;
     }
     if (isEnd(i)) continue;
@@ -103,8 +121,8 @@ export function fitSpline(points: readonly FitPoint[], closed: boolean): PathNod
       straight[i] = true;
       continue;
     }
-    const a = isEnd(i) ? null : dOut[i];
-    const b = isEnd(j) ? null : dIn[j];
+    const a = free(i) ? null : dOut[i];
+    const b = free(j) ? null : dIn[j];
     if (!a && !b) {
       straight[i] = true;
       continue;

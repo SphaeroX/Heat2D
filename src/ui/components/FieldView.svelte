@@ -685,6 +685,23 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
         {/each}
       </g>
     {/if}
+  </svg>
+  <svg class="ed-annot" aria-hidden="true" data-testid="annot-front">
+    {#each frontAnnots as d (d.a.id)}
+      {#if d.text !== null}
+        <text class="ol-annot-text" x={d.tx} y={d.ty} font-size={d.fontPx} text-anchor={d.anchor} dominant-baseline="central" data-annotation={d.a.id} data-kind={d.a.kind}>{d.text}</text>
+      {:else}
+        {@render annotImage(d)}
+      {/if}
+    {/each}
+    {#each annots as d (d.a.id)}
+      {#if d.a.id === selectedAnnotation}
+        <rect class="ol-annot-sel" x={d.left - 3} y={d.top - 3} width={d.w + 6} height={d.h + 6} data-testid="annot-selected" />
+      {/if}
+    {/each}
+  </svg>
+  <!-- Entwürfe, Fang und Knoten über den Bildern der Ebene „vorn“ (Nachzeichnen, Task_72) -->
+  <svg class="ed-overlay ed-overlay--draft" aria-hidden="true" data-testid="overlay-draft">
     {#if overlay.polygon}
       {@const pl = [...overlay.polygon.points, ...(overlay.polygon.rubber ? [overlay.polygon.rubber] : [])]
         .map(([x, y]) => `${x},${y}`)
@@ -754,20 +771,6 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
         />
       {/each}
     {/if}
-  </svg>
-  <svg class="ed-annot" aria-hidden="true" data-testid="annot-front">
-    {#each frontAnnots as d (d.a.id)}
-      {#if d.text !== null}
-        <text class="ol-annot-text" x={d.tx} y={d.ty} font-size={d.fontPx} text-anchor={d.anchor} dominant-baseline="central" data-annotation={d.a.id} data-kind={d.a.kind}>{d.text}</text>
-      {:else}
-        {@render annotImage(d)}
-      {/if}
-    {/each}
-    {#each annots as d (d.a.id)}
-      {#if d.a.id === selectedAnnotation}
-        <rect class="ol-annot-sel" x={d.left - 3} y={d.top - 3} width={d.w + 6} height={d.h + 6} data-testid="annot-selected" />
-      {/if}
-    {/each}
   </svg>
   {#if fieldGraph}
     {#each graphAnnots as d (d.a.id)}

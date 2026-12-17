@@ -60,10 +60,19 @@ export const de = {
   "toolbar.select.tooltip": "Auswahl (V)",
   "toolbar.rect.tooltip": "Rechteck (R)",
   "toolbar.ellipse.tooltip": "Ellipse (E)",
-  "toolbar.polygon.tooltip": "Polygon (P)",
-  "toolbar.spline.tooltip": "Spline (B): Klick = Passpunkt, Umschalt+Klick = Ecke, Ziehen = Tangente",
+  "toolbar.polygon.tooltip": "Pfad (P): Linien und Splines mischen – startet mit Linie, L/S wechseln",
+  "toolbar.spline.tooltip":
+    "Spline (B): Klick = Passpunkt, Umschalt+Klick = Ecke, Ziehen = Tangente; L/S wechseln Linie/Spline",
   "spline.hint":
-    "Klick: Passpunkt · Umschalt+Klick: Ecke · Ziehen: Tangente · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Klick: Passpunkt · Umschalt+Klick: Ecke · Ziehen: Tangente · L/S/Tab: Linie/Spline · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+  "path.hint":
+    "Klick: Punkt · Umschalt: 15° · L/S/Tab: Linie/Spline (Umschalt+S: mit Knick) · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+  "path.mode": "Nächster Abschnitt",
+  "path.mode.line": "Linie",
+  "path.mode.spline": "Spline",
+  "path.mode.line.tooltip": "Nächster Abschnitt gerade (L)",
+  "path.mode.spline.tooltip":
+    "Nächster Abschnitt als Spline (S); schließt tangential an die Linie an, Umschalt = Knick",
   "toolbar.freehand.tooltip": "Freihand (F)",
   "toolbar.knife.tooltip":
     "Messer (K): Linie über Körper ziehen schneidet sie durch, Umschalt rastet auf 15°",

@@ -102,3 +102,16 @@ export function shortcutFor(e: KeyLike): Shortcut | null {
   }
   return PLAIN_KEYS[key] ?? null;
 }
+
+/**
+ * Moduswechsel des Pfad-Werkzeugs (Task_72), nur solange ein Umriss offen ist (die App fragt das vor
+ * `shortcutFor`): L = Linie, S = Spline, Umschalt+S = Spline mit Knick am Übergang, Tab = umschalten.
+ */
+export function pathModeKey(e: KeyLike): { mode: "line" | "spline" | "toggle"; kink: boolean } | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === "Tab") return e.shiftKey ? null : { mode: "toggle", kink: false };
+  const key = e.key.toLowerCase();
+  if (key === "l") return { mode: "line", kink: false };
+  if (key === "s") return { mode: "spline", kink: e.shiftKey };
+  return null;
+}

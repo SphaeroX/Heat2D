@@ -31,6 +31,7 @@ Heute gibt es Polygon (P, nur Strecken) und Spline (B, Passpunkte; gerade Kante 
 3. **Ergebnis:** reine Linienumrisse bleiben ein `polygon` (wie heute), sobald ein Spline-Abschnitt vorkommt eine `path`-Form. Ungültige Umrisse (Selbstüberschneidung) werden wie heute gemeldet und nicht übernommen.
 4. **Knotenbearbeitung** danach wie bisher (Linienkanten bleiben gerade, Spline-Knoten glatt; `classifyContour` muss die Mischung korrekt erkennen).
 5. **API/MCP:** ein Kommando bzw. eine Erweiterung, mit der ein Skript einen gemischten Umriss anlegen kann (Empfehlung: `shape.add` mit Geometrie `path` aus einer Segmentliste, z. B. Hilfsfunktion `pathFromSegments`), in `src/api/catalog.ts` dokumentieren; `docs/api.md` neu erzeugen.
+6. **Nachzeichnen über einer Bildvorlage** (Zusatzanforderung des Nutzers, 2026-12-17): Der Nutzer lädt ein Bild (Bild-Anmerkung, z. B. Seitenansicht eines Autos, Ebene „back“ oder „front“) und zeichnet die Form mit dem Pfad-Werkzeug darüber nach. Mit aktivem Pfad-/Polygon-/Spline-Werkzeug setzt jeder Klick bzw. Doppelklick über einem Bild (vorn oder hinten) einen Punkt bzw. schließt – nie das Bild auswählen oder verschieben. Vorschau und Knotenmarker liegen sichtbar über dem Bild, auch über einem Bild auf Ebene „front“. Objektfang rastet nicht an Bildrändern (nur Körper/Gebiet wie bisher). Controller-Test: Bild-Anmerkung im Dokument, Klickfolge darüber → Form entsteht, Bild unverändert und nicht ausgewählt. Bildvorlage-Komfort (Sperren, Deckkraft, Maßstab über zwei Punkte) → Task_76, nicht hier.
 
 ## Research vorab
 
@@ -50,11 +51,26 @@ Kein eigener Research-Abschnitt nötig (Geometrie aus Task_23/57 vorhanden). Vor
 - Unit Controller (Muster bestehender Controller-Tests in `tests/unit/ui/editor/`): Klickfolge Linie → S → Spline-Punkte → Klick auf Start ergibt eine `path`-Form mit erwarteter Knotenzahl; nur Linien → `polygon`; Rücktaste über Moduswechsel; P→B-Wechsel behält Punkte; Esc verwirft.
 - API: Skript legt gemischten Umriss an, Fläche gegen analytischen Wert (z. B. Rechteck mit Halbkreis-ähnlicher Spline-Kappe: Fläche zwischen Schranken prüfen; reiner Linienumriss: Fläche exakt).
 - E2E (Playwright, eine Datei): Pfad zeichnen mit Moduswechsel, Form entsteht.
-- Task-Testbefehl: `npx vitest run tests/unit/core/scene/mixed-path.test.ts tests/unit/ui/editor` sowie die neue E2E-Datei einzeln (`npx playwright test tests/e2e/<datei>`); Pfade beim Anlegen der Tests hier eintragen.
+- Task-Testbefehl: `npx vitest run tests/unit/core/scene/mixed-path.test.ts tests/unit/core/scene/fit-spline.test.ts tests/unit/ui/editor tests/unit/ui/theme tests/unit/ui/i18n tests/unit/api/path-segments-api.test.ts tests/unit/api/api.test.ts tests/unit/api/api-doc.test.ts tests/unit/mcp/server.test.ts` sowie `npx vitest run --project browser tests/browser/ui/fit-spline.test.ts` und `npx playwright test tests/e2e/path-tool.spec.ts tests/e2e/fit-spline.spec.ts tests/e2e/object-snap.spec.ts`.
+- Neue Testdateien: `tests/unit/core/scene/mixed-path.test.ts`, `tests/unit/ui/editor/path-tool.test.ts` (inkl. Nachzeichnen über Bild vorn/hinten, kein Fang an Bildrändern), `tests/unit/ui/editor/path-shortcuts.test.ts`, `tests/unit/api/path-segments-api.test.ts`, `tests/e2e/path-tool.spec.ts`.
+
+### Testergebnis (2026-12-17)
+
+- Vitest (Unit, Befehl oben): 42 Dateien + MCP, 302 + 4 Tests grün; Theme-Kopie 169/169 grün; Browser `fit-spline.test.ts` 1/1 grün.
+- Playwright: `path-tool.spec.ts`, `fit-spline.spec.ts`, `object-snap.spec.ts` 3/3 grün.
+- `npx biome check` auf alle geänderten Dateien ohne Befund, `npm run check` 0 Fehler/0 Warnungen.
+- Angepasste bestehende Tests: keine.
 
 ## Entscheidungen per Delegation
 
-(beim Abarbeiten eintragen)
+- **Werkzeuge:** P bleibt das Polygon-Werkzeug (intern `polygon`, Tooltip „Pfad (P)“), startet im Modus Linie; B startet im Modus Spline. Beide teilen den offenen Umriss; P ↔ B während des Zeichnens behält ihn und setzt nur den Modus. Kein neues Symbol.
+- **Moduswechsel:** L = Linie, S = Spline, Tab = umschalten – nur solange ein Umriss offen ist (sonst bleibt S das Sensor-Kürzel). Umschalter `.segmented` **Linie | Spline** unten mittig über dem Werkzeughinweis (auch Touch), sichtbar bei aktivem P/B.
+- **Übergang:** Standard tangential an beiden Übergängen (Linie → Spline und Spline → Linie, symmetrisch). Knick: Umschalt+S bzw. Umschalt-Klick auf „Spline“ macht den letzten Punkt zum Eckpunkt; im Spline-Modus macht Umschalt+Klick wie bisher den gesetzten Punkt zum Eckpunkt (damit auch Spline → Linie mit Knick). Umschalt im Linienmodus bleibt die 15°-Rastung.
+- **Schließkante** hat den aktuellen Modus (Startpunkt, Enter, Doppelklick). Rücktaste nimmt Punkt für Punkt zurück, der Modus bleibt der gewählte. Esc oder ein anderes Werkzeug verwirft.
+- **Ergebnis:** nur Linien (inkl. Schließkante) → `polygon` (bisheriger Weg inkl. Einfachheitsprüfung beim Setzen), sonst `path`; < 3 Punkte → Hinweis `spline.tooFew`, Selbstüberschneidung → `spline.invalid`.
+- **Vorschau:** rein linear wie bisher (Polygon-Entwurf + Füllvorschau), sonst Kurve mit Quadraten an Punkten neben einer Linie und Kreisen an reinen Spline-Punkten. Entwürfe/Fang/Knoten in eigener SVG-Ebene über den Bildern „vorn“ (Nachzeichnen).
+- **Knotenbearbeitung:** `classifyContour` erkennt Übergangsknoten als feste Knoten (eine Seite ohne Griff) – Linien bleiben gerade, Spline-Knoten glatt; kein neues Dateifeld.
+- **API:** `shape.add` mit `kind: "path"` und `segments: [{ type: line|spline, points, kink?, corners? }]` (statt `contours`, beides zugleich abgelehnt), Koordinaten auch mit Einheit. Erster Punkt = Start, endet der letzte Abschnitt auf dem Start, schließt er; sonst schließt eine Linie. Ergebnis immer `path`. Nur `shape.add` (nicht `shape.addAirMass`).
 
 ## Offene Fragen
 
@@ -62,4 +78,10 @@ Kein eigener Research-Abschnitt nötig (Geometrie aus Task_23/57 vorhanden). Vor
 
 ## Erkenntnisse für Folge-Agenten
 
-(beim Abschluss eintragen)
+- **Kern:** `src/core/scene/mixed-path.ts` (`buildMixedContour`, `outlineFromSegments`, `pathFromSegments`, `segmentDir` als Erweiterungspunkt für neue Abschnittstypen). `fitSpline` hat das neue Feld `FitPoint.dir` (Richtung vorgegeben, Grifflänge nach Hobby, auch an Kettenenden) – ohne `dir` bitgleich wie vorher. Ein reiner Spline-Umriss geht direkt an `fitSpline(points, closed)` (Verhalten Task_57 unverändert).
+- **Controller:** `poly`/`spl` sind ersetzt durch `pts: FitPoint[]`, `segs: SegmentKind[]` (Kante i → i+1), `segMode`, `pathPointer` (Welt). Öffentlich: `segmentMode`, `drawingPath`, `setSegmentMode(mode, kink?)`, `toggleSegmentMode()`. `setTool` zwischen P/B behält den Umriss. Klickverhalten hängt am Modus, nicht am Werkzeug.
+- **Bildvorlagen:** In den Pfad-Werkzeugen gehen Klicks nie an `annotationAt`/`pickAnnotation` (Werkzeug-Zweige in `down()` kommen vor „select“), `doubleClick` endet vorher; Objektfang (`snapTargets`) kennt nur Körper und Gebiet. Der Entwurf lag vorher unter den Bildern „vorn“ – jetzt `.ed-overlay--draft` (Testid `overlay-draft`) nach `annot-front` in `FieldView.svelte`.
+- **E2E:** Während die Simulation läuft, ändert sich die Feldbreite um einige px (Kopfzeile/Zeitanzeige wächst) – Bildschirmlagen von gesetzten Punkten frisch vom Marker lesen (`[data-fit-point]`), nicht aus einer früh gemessenen Feldhülle.
+- **CSS-Design-Kopien:** `tests/unit/ui/theme/design-copy-*.test.ts` vergleichen Blöcke zwischen `/* === … */`-Marken wörtlich mit `docs/design/haupt-editor.html` – neue Regeln nie in einen fremden Block schreiben, sondern einen eigenen Block mit eigener Marke anlegen.
+- **Zeilenenden:** Arbeitskopie ist CRLF (autocrlf); Python-Skripte, die Dateien umschreiben, müssen das Zeilenende erhalten.
+- Offen: Sichtprüfung der Bedienung durch den Nutzer (tangential als Standard an beiden Übergängen).

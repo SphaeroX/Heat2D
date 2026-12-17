@@ -159,7 +159,7 @@ import type { MaterialTarget } from "./editor/materials";
 import { autoSmooth } from "./editor/node-ops";
 import { type OriginMode, originOverlay } from "./editor/origin-overlay";
 import { hitShape, nextShapeId, type ShapeAction, type ShapeKind } from "./editor/shape-ops";
-import { shortcutFor } from "./editor/shortcuts";
+import { pathModeKey, shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
 import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
 import { fieldPng, fieldPngWithLegend } from "./field-image";
@@ -1545,9 +1545,12 @@ function pickChange(r: ChangeRow) {
 }
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
 let sensorKind = $state<SensorKind>("thermometer");
+/** Modus des nächsten Abschnitts des Pfad-Werkzeugs (Task_72) */
+let segMode = $state<"line" | "spline">("line");
 controller.subscribe(() => {
   const was = tool;
   tool = controller.tool;
+  segMode = controller.segmentMode;
   if (isSensorTool(tool)) sensorKind = tool;
   // Werkzeug „Wärme“ (Task_35): Einstellungen im Objekt-Tab zeigen
   if (tool === "heat" && was !== "heat") tab = "object";
@@ -2128,6 +2131,16 @@ function onKeydown(e: KeyboardEvent) {
     )
   )
     return;
+  // Pfad-Werkzeug mit offenem Umriss: L/S/Tab wählen den Modus des nächsten Abschnitts (Task_72)
+  if (controller.drawingPath) {
+    const pm = pathModeKey(e);
+    if (pm) {
+      e.preventDefault();
+      if (pm.mode === "toggle") controller.toggleSegmentMode();
+      else controller.setSegmentMode(pm.mode, pm.kink);
+      return;
+    }
+  }
   const sc = shortcutFor(e);
   if (!sc) return;
   // Leertaste/Enter auf einem fokussierten Knopf lösen den Knopf aus, nicht das Kürzel
@@ -3406,8 +3419,22 @@ function openProps(id: string | null) {
         {#if visual.materialLayer === "full" && shown.shapes.length > 0}
           <MaterialLegend {t} doc={shown} />
         {/if}
-        {#if tool === "spline" && !embedded}
-          <div class="ed-tool-hint" role="status" data-testid="spline-hint">{t("spline.hint")}</div>
+        {#if (tool === "spline" || tool === "polygon") && !embedded}
+          <div class="ed-path-bar">
+            <div class="segmented ed-path-mode" role="group" aria-label={t("path.mode")} data-testid="path-mode">
+              <button type="button" aria-pressed={segMode === "line"} title={t("path.mode.line.tooltip")} data-testid="path-mode-line" onclick={() => controller.setSegmentMode("line")}>
+                <Icon name="polygon" />{t("path.mode.line")}
+              </button>
+              <button type="button" aria-pressed={segMode === "spline"} title={t("path.mode.spline.tooltip")} data-testid="path-mode-spline" onclick={(e) => controller.setSegmentMode("spline", e.shiftKey)}>
+                <Icon name="spline" />{t("path.mode.spline")}
+              </button>
+            </div>
+            {#if tool === "spline"}
+              <div class="ed-tool-hint" role="status" data-testid="spline-hint">{t("spline.hint")}</div>
+            {:else}
+              <div class="ed-tool-hint" role="status" data-testid="path-hint">{t("path.hint")}</div>
+            {/if}
+          </div>
         {/if}
         {#if shown.shapes.length === 0 && ready && !embedded}
           {#if !emptyHintClosed}

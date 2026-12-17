@@ -61,10 +61,18 @@ export const en: Record<MessageKey, string> = {
   "toolbar.select.tooltip": "Select (V)",
   "toolbar.rect.tooltip": "Rectangle (R)",
   "toolbar.ellipse.tooltip": "Ellipse (E)",
-  "toolbar.polygon.tooltip": "Polygon (P)",
-  "toolbar.spline.tooltip": "Spline (B): click = fit point, Shift+click = corner, drag = tangent",
+  "toolbar.polygon.tooltip": "Path (P): mix lines and splines – starts with line, L/S switch",
+  "toolbar.spline.tooltip":
+    "Spline (B): click = fit point, Shift+click = corner, drag = tangent; L/S switch line/spline",
   "spline.hint":
-    "Click: fit point · Shift+click: corner · Drag: tangent · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+    "Click: fit point · Shift+click: corner · Drag: tangent · L/S/Tab: line/spline · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+  "path.hint":
+    "Click: point · Shift: 15° · L/S/Tab: line/spline (Shift+S: with kink) · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+  "path.mode": "Next segment",
+  "path.mode.line": "Line",
+  "path.mode.spline": "Spline",
+  "path.mode.line.tooltip": "Next segment straight (L)",
+  "path.mode.spline.tooltip": "Next segment as spline (S); joins the line tangentially, Shift = kink",
   "toolbar.freehand.tooltip": "Freehand (F)",
   "toolbar.knife.tooltip": "Knife (K): drag a line across bodies to cut them, Shift snaps to 15°",
   "toolbar.airMass.tooltip":

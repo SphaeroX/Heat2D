@@ -55,6 +55,7 @@ import {
 } from "../core/scene/import/outlines";
 import { readSvg, SvgError } from "../core/scene/import/svg";
 import { LOCK_KINDS, lockViolation, normalizeLock, shapeLock } from "../core/scene/lock";
+import { type OutlineSegment, pathFromSegments } from "../core/scene/mixed-path";
 import { DEFAULT_PARTICLE, nextParticleId } from "../core/scene/particles";
 import { segmentsOf, toPath, validatePath } from "../core/scene/path";
 import { flipShape, type Placement, rotateAbout } from "../core/scene/rotate";
@@ -298,6 +299,19 @@ const geometryOf = (
   d: SceneDocument,
 ): { geometry: Geometry; x: number; y: number } => {
   const kind = p.kind as "rect" | "ellipse" | "polygon" | "path";
+  if (kind === "path" && p.segments !== undefined) {
+    if (p.contours !== undefined)
+      throw new ApiError("invalid_params", "contours und segments nicht zugleich angeben", "segments");
+    const pl = pathFromWorldContours([segmentsContour(p.segments, d)]);
+    const err = validatePath(pl.geometry);
+    if (err)
+      throw new ApiError(
+        "invalid_params",
+        `segments: ${err.split(": ").slice(1).join(": ") || err}`,
+        "segments",
+      );
+    return { geometry: pl.geometry, x: pl.transform.x, y: pl.transform.y };
+  }
   if (kind === "path") {
     const cs = p.contours as PathNode[][] | undefined;
     if (!cs || cs.length === 0)
@@ -342,6 +356,50 @@ const geometryOf = (
     y: (p.y as number | undefined) ?? d.domain.height / 2,
   };
 };
+
+/** Kontur aus einer Segmentliste (Task_72): Linien- und Spline-Abschnitte, Koordinaten auch mit Einheit. */
+function segmentsContour(raw: unknown, d: SceneDocument): PathNode[] {
+  if (!Array.isArray(raw) || raw.length === 0)
+    throw new ApiError("invalid_params", "segments: nicht leere Liste von Abschnitten erwartet", "segments");
+  const depth = d.depth ?? 1;
+  const segs: OutlineSegment[] = raw.map((r, si) => {
+    const path = `segments[${si}]`;
+    if (typeof r !== "object" || r === null || Array.isArray(r))
+      throw new ApiError("invalid_params", `${path}: Objekt erwartet`, path);
+    const o = r as Record<string, unknown>;
+    for (const k of Object.keys(o))
+      if (!["type", "points", "kink", "corners"].includes(k))
+        throw new ApiError("invalid_params", `${path}.${k}: unbekannt`, `${path}.${k}`);
+    if (o.type !== "line" && o.type !== "spline")
+      throw new ApiError("invalid_params", `${path}.type: line oder spline erwartet`, `${path}.type`);
+    if (!Array.isArray(o.points) || o.points.length === 0)
+      throw new ApiError("invalid_params", `${path}.points: mindestens ein Punkt`, `${path}.points`);
+    const points = o.points.map((q, pi): [number, number] => {
+      const pp = `${path}.points[${pi}]`;
+      if (!Array.isArray(q) || q.length !== 2)
+        throw new ApiError("invalid_params", `${pp}: [x, y] erwartet`, pp);
+      return [
+        quantityParam(q[0], "length", `${pp}[0]`, { depth }),
+        quantityParam(q[1], "length", `${pp}[1]`, { depth }),
+      ];
+    });
+    if (o.kink !== undefined && typeof o.kink !== "boolean")
+      throw new ApiError("invalid_params", `${path}.kink: true/false erwartet`, `${path}.kink`);
+    if (o.corners !== undefined && (!Array.isArray(o.corners) || o.corners.some((c) => !Number.isInteger(c))))
+      throw new ApiError("invalid_params", `${path}.corners: Liste von Indizes erwartet`, `${path}.corners`);
+    return {
+      type: o.type,
+      points,
+      ...(o.kink ? { kink: true } : {}),
+      ...(o.corners ? { corners: o.corners as number[] } : {}),
+    };
+  });
+  try {
+    return pathFromSegments(segs);
+  } catch (e) {
+    throw new ApiError("invalid_params", (e as Error).message, "segments");
+  }
+}
 
 const LOCK_TEXT = { size: "Größe", position: "Lage", rotation: "Drehung" } as const;
 
@@ -1550,7 +1608,7 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "shape",
     edit: true,
     summary:
-      "Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen; Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.",
+      "Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen bzw. aus Linien- und Spline-Abschnitten (segments); Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.",
     params: {
       kind: { type: "string", enum: ["rect", "ellipse", "polygon", "path"], description: "Formtyp" },
       x: L("Mittelpunkt x (Rechteck, Ellipse; Standard Gebietsmitte)", true),
@@ -1577,6 +1635,12 @@ export const COMMANDS: readonly CommandDef[] = [
         },
         description:
           "Pfadform: Konturen aus Knoten in Weltkoordinaten; Griffe (ix, iy, ox, oy) relativ zum Knoten, Kante i → i+1 ist die kubische Bézierkurve p_i, p_i + out_i, p_i+1 + in_i+1, p_i+1. Füllregel gerade-ungerade (innere Konturen = Löcher), keine Überschneidungen",
+      },
+      segments: {
+        type: "json",
+        optional: true,
+        description:
+          "Pfadform aus Abschnitten (Task_72, statt contours): [{ type: line | spline, points: [[x, y], …], kink?, corners? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline schließt die Kurve tangential an, kink: true macht den Anfangspunkt des Abschnitts zum Knick; corners = Indizes in points für Eckpunkte. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit",
       },
       rotation: {
         type: "number",

@@ -8,9 +8,10 @@ import { BooleanError, knifeShapes } from "../../core/scene/boolean";
 import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
 import { pathFromWorldContours } from "../../core/scene/create";
 import { strokeToPath } from "../../core/scene/fit";
-import { type FitPoint, fitSpline } from "../../core/scene/fit-spline";
+import type { FitPoint } from "../../core/scene/fit-spline";
 import { isSimplePolygon, localToWorld, type Point } from "../../core/scene/geometry";
 import { lockViolation, shapeLock } from "../../core/scene/lock";
+import { buildMixedContour, type SegmentKind } from "../../core/scene/mixed-path";
 import { edgeSegment, fanDirection, pickOutlet } from "../../core/scene/outlet";
 import { cubicPoint, type PathGeometry, segmentsOf, toPath, validatePath } from "../../core/scene/path";
 import { flipShape, pivotSnapPoints, rotateAbout, selectionPivot, snapAngle } from "../../core/scene/rotate";
@@ -291,13 +292,24 @@ const TEXT_DEFAULT_PX = 16;
 const ANNOT_PX = { mouse: 2, pen: 4, touch: 12 } as const;
 const CLICK_ZOOM = 2;
 
+/** Werkzeuge mit offenem Umriss (Pfad-Werkzeug: Polygon P und Spline B, Task_72). */
+const isPathTool = (t: Tool) => t === "polygon" || t === "spline";
+
 const dist = (a: readonly number[], b: readonly number[]) =>
   Math.hypot((a[0] as number) - (b[0] as number), (a[1] as number) - (b[1] as number));
 
 export class EditorController {
   private _tool: Tool = "select";
   private gesture: Gesture | null = null;
-  private poly: Point[] = [];
+  /**
+   * offener Umriss des Pfad-Werkzeugs (Polygon P / Spline B, Task_72): Punkte in Welt, Typ je Abschnitt
+   * (`segs[i]`: Kante i → i + 1) und Modus des nächsten Abschnitts
+   */
+  private pts: FitPoint[] = [];
+  private segs: SegmentKind[] = [];
+  private segMode: SegmentKind = "line";
+  /** Zeiger als nächster Punkt (Welt; Linie: mit 15°-Rastung, Spline: Fang) */
+  private pathPointer: Point | null = null;
   private polyPointer: [number, number] | null = null;
   private polyType: PointerInput["type"] = "mouse";
   private dims: EditorOverlay["dims"] = null;
@@ -308,10 +320,6 @@ export class EditorController {
   private selectedAtFirstDown: string | null = null;
   private pinchStart: { d: number; mid: [number, number]; view: View } | null = null;
   private readonly listeners = new Set<() => void>();
-  /** offener Spline: Passpunkte in Welt (Task_57) */
-  private spl: FitPoint[] = [];
-  private splPointer: Point | null = null;
-  private splType: PointerInput["type"] = "mouse";
   /** Knotenmodus: Form-ID, aktiver Knoten bzw. aktive Kante (Kontur, Index) */
   private nodeId: string | null = null;
   private activeNode: [number, number] | null = null;
@@ -354,9 +362,49 @@ export class EditorController {
   }
 
   setTool(t: Tool): void {
+    // P ↔ B während des Zeichnens: Umriss behalten, nur den Modus des nächsten Abschnitts wechseln (Task_72)
+    if (this.pts.length > 0 && isPathTool(this._tool) && isPathTool(t)) {
+      this._tool = t;
+      this.segMode = t === "spline" ? "spline" : "line";
+      this.pathPointer = null;
+      this.polyPointer = null;
+      this.changed();
+      return;
+    }
     this.cancel();
     this._tool = t;
+    this.segMode = t === "spline" ? "spline" : "line";
     this.changed();
+  }
+
+  /** Modus des nächsten Abschnitts (Pfad-Werkzeug, Task_72). */
+  get segmentMode(): SegmentKind {
+    return this.segMode;
+  }
+
+  /** Ist gerade ein Umriss des Pfad-Werkzeugs offen? */
+  get drawingPath(): boolean {
+    return this.pts.length > 0;
+  }
+
+  /**
+   * Setzt den Modus des nächsten Abschnitts (L/S, Umschalter). `kink` beim Wechsel Linie → Spline: der letzte
+   * Punkt wird ein Knick statt eines tangentialen Übergangs.
+   */
+  setSegmentMode(mode: SegmentKind, kink = false): void {
+    if (!isPathTool(this._tool)) return;
+    const lastP = this.pts[this.pts.length - 1];
+    if (kink && lastP) this.pts[this.pts.length - 1] = { ...lastP, corner: true };
+    if (mode === this.segMode && !kink) return;
+    this.segMode = mode;
+    this.polyPointer = null;
+    this.pathPointer = null;
+    this.changed();
+  }
+
+  /** Tab: Modus des nächsten Abschnitts umschalten. */
+  toggleSegmentMode(): void {
+    this.setSegmentMode(this.segMode === "line" ? "spline" : "line");
   }
 
   /** Benachrichtigung bei Änderungen des Overlays bzw. Werkzeugs. */
@@ -372,11 +420,11 @@ export class EditorController {
   overlay(): EditorOverlay {
     const v = this.host.view();
     const polygon =
-      this.poly.length > 0
+      this.pts.length > 0 && this.linesOnly()
         ? {
-            points: this.poly.map((p) => worldToScreen(v, p)),
+            points: this.pts.map((p) => worldToScreen(v, [p.x, p.y])),
             rubber: this.polyPointer,
-            canClose: this.poly.length >= 3,
+            canClose: this.pts.length >= 3,
           }
         : null;
     const g = this.gesture;
@@ -719,13 +767,7 @@ export class EditorController {
 
   /** Läuft gerade eine Geste, ein offenes Polygon/Spline oder der Knotenmodus? */
   get busy(): boolean {
-    return (
-      this.gesture !== null ||
-      this.poly.length > 0 ||
-      this.spl.length > 0 ||
-      this.nodeId !== null ||
-      this.outletId !== null
-    );
+    return this.gesture !== null || this.pts.length > 0 || this.nodeId !== null || this.outletId !== null;
   }
 
   private world(p: { x: number; y: number }, snapOn: boolean): [number, number] {
@@ -868,11 +910,14 @@ export class EditorController {
         this.gesture = { kind: "pending", start, target: "draw" };
         return;
       case "polygon":
-        this.polygonClick(p);
-        return;
       case "spline": {
+        // Modus des nächsten Abschnitts entscheidet (Task_72): Linie = Klick setzt Punkt, Spline = Passpunkt-Geste
+        if (this.segMode === "line") {
+          this.polygonClick(p);
+          return;
+        }
         const at = this.snapAt(p).point;
-        this.splType = p.type;
+        this.polyType = p.type;
         this.gesture = { kind: "splineNode", at, start, out: null, corner: !!p.shift };
         return;
       }
@@ -981,19 +1026,20 @@ export class EditorController {
       this.outletHoverAt(p);
       return;
     }
-    if (this._tool === "polygon" && !g) {
+    if (isPathTool(this._tool) && !g && this.segMode === "line") {
       this.polyType = p.type;
       const w = this.polyPoint(p);
       // Gummiband zum gefangenen bzw. eingerasteten Punkt, sonst zum Zeiger
       this.polyPointer =
-        this.snapShown || (p.shift && this.poly.length > 0) ? worldToScreen(this.host.view(), w) : [p.x, p.y];
-      this.polygonPreview(w);
+        this.snapShown || (p.shift && this.pts.length > 0) ? worldToScreen(this.host.view(), w) : [p.x, p.y];
+      this.pathPointer = w;
+      if (this.linesOnly()) this.polygonPreview(w);
       this.changed();
       return;
     }
-    if (this._tool === "spline" && !g) {
-      this.splType = p.type;
-      this.splPointer = this.snapAt(p).point;
+    if (isPathTool(this._tool) && !g) {
+      this.polyType = p.type;
+      this.pathPointer = this.snapAt(p).point;
       this.changed();
       return;
     }
@@ -1020,7 +1066,7 @@ export class EditorController {
       if (!g.out && dist(g.start, [p.x, p.y]) < DRAG_PX[p.type]) return;
       const w = this.world(p, false);
       g.out = [w[0] - g.at[0], w[1] - g.at[1]];
-      this.splPointer = null;
+      this.pathPointer = null;
       this.changed();
       return;
     }
@@ -1341,10 +1387,11 @@ export class EditorController {
     this.outletId = null;
     this.outletHover = { edge: null, at: null, dir: null };
     this.abortGesture();
-    this.poly = [];
+    this.pts = [];
+    this.segs = [];
+    this.pathPointer = null;
     this.polyPointer = null;
-    this.spl = [];
-    this.splPointer = null;
+    if (isPathTool(this._tool)) this.segMode = this._tool === "spline" ? "spline" : "line";
     this.nodeId = null;
     this.activeNode = null;
     this.activeSeg = null;
@@ -1364,7 +1411,7 @@ export class EditorController {
     this.offsetChip = null;
     if (
       this.lastDoc ||
-      this.poly.length > 0 ||
+      this.pts.length > 0 ||
       (g &&
         g.kind !== "pending" &&
         g.kind !== "pan" &&
@@ -1384,7 +1431,7 @@ export class EditorController {
 
   /** Doppelklick/Doppeltipp: Polygon schließen bzw. Form auswählen. @returns ID der Form unter dem Zeiger */
   doubleClick(p: PointerInput): string | null {
-    if (this._tool === "polygon" || this._tool === "spline") {
+    if (isPathTool(this._tool)) {
       this.finishPolygon();
       return null;
     }
@@ -1410,15 +1457,33 @@ export class EditorController {
     return id;
   }
 
-  /** Schließt das offene Polygon bzw. den offenen Spline (Enter). @returns true, wenn eine Form entstanden ist */
+  /**
+   * Schließt den offenen Umriss (Enter); die Schließkante hat den aktuellen Modus. Nur Linien → Polygon, sonst
+   * Pfadform (Task_72). @returns true, wenn eine Form entstanden ist
+   */
   finishPolygon(): boolean {
-    if (this._tool === "spline") return this.finishSpline();
-    const pts = this.poly;
+    if (!isPathTool(this._tool)) return false;
+    const segs = [...this.segs, this.segMode];
+    if (segs.every((k) => k === "line")) return this.finishLines();
+    const pts = this.pts;
+    if (pts.length < 3) {
+      this.host.notify?.("spline.tooFew");
+      return false;
+    }
+    const pl = pathFromWorldContours([buildMixedContour(pts, segs, true)]);
+    if (validatePath(pl.geometry as PathGeometry) !== null) {
+      this.host.notify?.("spline.invalid");
+      return false;
+    }
+    return this.commitNewShape("path", pl, () => this.clearOutline());
+  }
+
+  private finishLines(): boolean {
+    const pts = this.pts.map((p): Point => [p.x, p.y]);
     if (pts.length < 3 || !isSimplePolygon(pts)) return false;
     const pl = polygonFromPoints(pts);
     const cmd = this.addCommand("polygon", pl);
-    this.poly = [];
-    this.polyPointer = null;
+    this.clearOutline();
     this.host.preview(null);
     try {
       applyCommand(this.host.doc(), cmd);
@@ -1433,16 +1498,24 @@ export class EditorController {
     return true;
   }
 
-  /** Entfernt den letzten Polygonpunkt bzw. Splineknoten (Rücktaste). @returns true, wenn eines offen war */
+  private clearOutline(): void {
+    this.pts = [];
+    this.segs = [];
+    this.pathPointer = null;
+    this.polyPointer = null;
+  }
+
+  /** Nur Linienabschnitte und Modus Linie (Darstellung und Vorschau wie das Polygon)? */
+  private linesOnly(): boolean {
+    return this.segMode === "line" && this.segs.every((k) => k === "line");
+  }
+
+  /** Entfernt den letzten Punkt des offenen Umrisses (Rücktaste), auch über einen Moduswechsel hinweg. */
   removeLastPoint(): boolean {
-    if (this.spl.length > 0) {
-      this.spl = this.spl.slice(0, -1);
-      this.changed();
-      return true;
-    }
-    if (this.poly.length === 0) return false;
-    this.poly = this.poly.slice(0, -1);
-    if (this.poly.length === 0) this.host.preview(null);
+    if (this.pts.length === 0) return false;
+    this.pts = this.pts.slice(0, -1);
+    this.segs = this.segs.slice(0, Math.max(0, this.pts.length - 1));
+    if (this.pts.length === 0) this.host.preview(null);
     this.changed();
     return true;
   }
@@ -1452,7 +1525,8 @@ export class EditorController {
    * Task_49), sonst Objektfang und Fangraster.
    */
   private polyPoint(p: PointerInput): Point {
-    const last = this.poly[this.poly.length - 1];
+    const lp = this.pts[this.pts.length - 1];
+    const last: Point | undefined = lp ? [lp.x, lp.y] : undefined;
     if (!p.shift || !last) return this.snapAt(p).point;
     this.snapShown = null;
     const v = this.host.view();
@@ -1468,9 +1542,11 @@ export class EditorController {
     const w = this.polyPoint(p);
     const v = this.host.view();
     const r = CLOSE_PX[p.type];
-    const first = this.poly[0];
-    const last = this.poly[this.poly.length - 1];
-    if (this.poly.length >= 3) {
+    const f0 = this.pts[0];
+    const l0 = this.pts[this.pts.length - 1];
+    const first: Point | undefined = f0 ? [f0.x, f0.y] : undefined;
+    const last: Point | undefined = l0 ? [l0.x, l0.y] : undefined;
+    if (this.pts.length >= 3) {
       if (
         (first && dist(worldToScreen(v, first), [p.x, p.y]) <= r) ||
         (last && dist(worldToScreen(v, last), [p.x, p.y]) <= r)
@@ -1479,12 +1555,14 @@ export class EditorController {
       }
     }
     if (last && dist(worldToScreen(v, last), worldToScreen(v, w)) < 1) return;
-    const next = [...this.poly, w];
+    const lines = this.linesOnly();
+    const next: Point[] = [...this.pts.map((q): Point => [q.x, q.y]), w];
     // nur Punkte zulassen, die das Polygon einfach lassen (Kanten kreuzen sich nicht)
-    if (next.length >= 3 && !isSimplePolygon(next) && !this.openChainOk(next)) return;
-    this.poly = next;
+    if (lines && next.length >= 3 && !isSimplePolygon(next) && !this.openChainOk(next)) return;
+    this.pushPoint({ x: w[0], y: w[1] }, "line");
     this.polyPointer = [p.x, p.y];
-    this.polygonPreview(w);
+    this.pathPointer = null;
+    if (lines) this.polygonPreview(w);
     this.changed();
   }
 
@@ -1499,9 +1577,15 @@ export class EditorController {
     return true;
   }
 
+  /** Hängt einen Punkt an; der Abschnitt dorthin hat den Typ `kind`. */
+  private pushPoint(q: FitPoint, kind: SegmentKind): void {
+    if (this.pts.length > 0) this.segs = [...this.segs, kind];
+    this.pts = [...this.pts, q];
+  }
+
   private polygonPreview(cur: Point): void {
-    if (this.poly.length < 2) return;
-    const pts = [...this.poly, cur];
+    if (this.pts.length < 2) return;
+    const pts: Point[] = [...this.pts.map((q): Point => [q.x, q.y]), cur];
     if (!isSimplePolygon(pts)) return;
     this.showPreview(this.addCommand("polygon", polygonFromPoints(pts), "preview"));
   }
@@ -1831,18 +1915,18 @@ export class EditorController {
   private splineUp(g: Extract<Gesture, { kind: "splineNode" }>, p: PointerInput): void {
     const v = this.host.view();
     if (!g.out && this.nearSplineStart([p.x, p.y], p.type)) {
-      if (this.spl.length >= 3) {
-        if (this.finishSpline()) return;
-      } else if (this.spl.length > 0) {
+      if (this.pts.length >= 3) {
+        if (this.finishPolygon()) return;
+      } else if (this.pts.length > 0) {
         this.host.notify?.("spline.tooFew");
         this.changed();
         return;
       }
     }
-    const lastN = this.spl[this.spl.length - 1];
+    const lastN = this.pts[this.pts.length - 1];
     if (!g.out && lastN && dist(worldToScreen(v, [lastN.x, lastN.y]), worldToScreen(v, g.at)) < 1) return;
-    this.spl = [...this.spl, this.splinePoint(g)];
-    this.splPointer = null;
+    this.pushPoint(this.splinePoint(g), "spline");
+    this.pathPointer = null;
     this.changed();
   }
 
@@ -1855,25 +1939,8 @@ export class EditorController {
 
   /** Liegt der Bildschirmpunkt auf dem Startpunkt des offenen Splines? */
   private nearSplineStart(at: [number, number], type: PointerInput["type"]): boolean {
-    const first = this.spl[0];
+    const first = this.pts[0];
     return !!first && dist(worldToScreen(this.host.view(), [first.x, first.y]), at) <= CLOSE_PX[type];
-  }
-
-  private finishSpline(): boolean {
-    const pts = this.spl;
-    if (pts.length < 3) {
-      this.host.notify?.("spline.tooFew");
-      return false;
-    }
-    const pl = pathFromWorldContours([fitSpline(pts, true)]);
-    if (validatePath(pl.geometry as PathGeometry) !== null) {
-      this.host.notify?.("spline.invalid");
-      return false;
-    }
-    return this.commitNewShape("path", pl, () => {
-      this.spl = [];
-      this.splPointer = null;
-    });
   }
 
   private commitNewShape(kind: ShapeKind, pl: Placement, reset: () => void): boolean {
@@ -1892,19 +1959,27 @@ export class EditorController {
     return true;
   }
 
+  /** Entwurf des Umrisses als Kurve (sobald Spline-Abschnitte oder der Modus Spline im Spiel sind, Task_72). */
   private splineOverlay(): EditorOverlay["spline"] {
-    if (this.spl.length === 0) return null;
+    if (this.pts.length === 0 || this.linesOnly()) return null;
     const v = this.host.view();
     const g = this.gesture;
-    const pts = this.spl.slice();
+    const pts = this.pts.slice();
+    const segs = this.segs.slice();
     let closed = false;
-    if (g?.kind === "splineNode") pts.push(this.splinePoint(g));
-    else if (this.splPointer) {
-      const ps = worldToScreen(v, this.splPointer);
-      closed = this.spl.length >= 3 && this.nearSplineStart(ps, this.splType);
-      if (!closed) pts.push({ x: this.splPointer[0], y: this.splPointer[1] });
+    if (g?.kind === "splineNode") {
+      pts.push(this.splinePoint(g));
+      segs.push("spline");
+    } else if (this.pathPointer) {
+      const ps = worldToScreen(v, this.pathPointer);
+      closed = this.pts.length >= 3 && this.nearSplineStart(ps, this.polyType);
+      if (closed) segs.push(this.segMode);
+      else {
+        pts.push({ x: this.pathPointer[0], y: this.pathPointer[1] });
+        segs.push(this.segMode);
+      }
     }
-    const nodes = fitSpline(pts, closed);
+    const nodes = buildMixedContour(pts, segs, closed);
     const toS = (x: number, y: number) => worldToScreen(v, [x, y]);
     let d = "";
     const m = nodes.length;
@@ -1921,18 +1996,20 @@ export class EditorController {
       d += ` C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x} ${y}`;
     }
     if (closed) d += " Z";
-    const shown = g?.kind === "splineNode" ? pts.length : this.spl.length;
-    const ov = pts.slice(0, shown).map((q): OverlayNode => {
+    const shown = g?.kind === "splineNode" ? pts.length : this.pts.length;
+    // Linienpunkte (an eine Strecke grenzend) eckig, reine Spline-Punkte rund
+    const lineAt = (i: number) => segs[i - 1] === "line" || (i < this.pts.length - 1 && segs[i] === "line");
+    const ov = pts.slice(0, shown).map((q, i): OverlayNode => {
       const at = toS(q.x, q.y);
       const t = q.tangent;
       return {
         at,
         in: t ? toS(q.x - t[0], q.y - t[1]) : null,
         out: t ? toS(q.x + t[0], q.y + t[1]) : null,
-        corner: q.corner === true,
+        corner: q.corner === true || lineAt(i),
       };
     });
-    return { d, nodes: ov, canClose: this.spl.length >= 3, closed };
+    return { d, nodes: ov, canClose: this.pts.length >= 3, closed };
   }
 
   // ---------- Freihand ----------

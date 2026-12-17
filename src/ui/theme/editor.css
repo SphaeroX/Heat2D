@@ -531,5 +531,9 @@
 .ed-overlay .ol-fit { stroke-width: 1; }
 .ed-overlay .ol-draft.is-closed { stroke-dasharray: none; }
 .ed-tool-hint { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); max-width: calc(100% - 2 * var(--space-3)); padding: var(--space-1) var(--space-3); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-1); color: var(--text-secondary); font-size: var(--fs-sm); line-height: var(--lh-sm); text-align: center; pointer-events: none; z-index: var(--z-overlay); }
+/* === Pfad-Werkzeug (Task_72, per Delegation; nur Tokens): Umschalter Linie | Spline über dem Werkzeughinweis, unten mittig === */
+.ed-path-bar { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); max-width: calc(100% - 2 * var(--space-3)); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); pointer-events: none; z-index: var(--z-overlay); }
+.ed-path-bar .ed-path-mode { pointer-events: auto; align-self: center; box-shadow: var(--shadow-1); background: var(--bg-raised); }
+.ed-path-bar .ed-tool-hint { position: static; transform: none; max-width: none; }
 /* === Partikel-Canvas (Task_67, per Delegation ergänzt; nur Tokens) === */
 .ed-particles { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-overlay); }
