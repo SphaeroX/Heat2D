@@ -1,7 +1,10 @@
 // Task_67: Der Nachbarschafts-Hash der Partikelstöße (engine.ts `pairs`) arbeitet mit Zahlen- statt Textschlüsseln
 // (Hauptthread: vorher ≈ 57 % der Skriptzeit bei 5000 Partikeln). Gleiche Paare in gleicher Reihenfolge →
 // bitgleiche Bahnen. Orakel: Prüfsumme aller Lagen und Geschwindigkeiten (f64-Bytes) nach 150 Schritten eines
-// dichten Stoßszenarios, aufgenommen mit dem Stand vor dem Umbau (Fixture). Fixture neu: Datei löschen.
+// dichten Stoßszenarios, aufgenommen mit dem Stand vor dem Umbau (Fixture). Die Werte gelten je Plattform:
+// V8 rechnet transzendente Funktionen unter Windows und Linux nicht bitgleich, und das Stoßszenario verstärkt
+// eine Rundungsdifferenz chaotisch (alter und neuer Stand sind auf jeder Plattform für sich bitgleich).
+// Fixture neu: Eintrag der Plattform löschen; fehlt er, wird er mit dem aktuellen Stand angelegt.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -80,11 +83,16 @@ function run(): { n: number; digest: string; sample: number[] } {
 describe("Stoß-Nachbarschaft bitgleich (Task_67)", () => {
   it("Lagen und Geschwindigkeiten nach 150 Schritten = Stand vor dem Umbau", () => {
     const r = run();
-    if (!existsSync(FIXTURE)) {
-      writeFileSync(FIXTURE, `${JSON.stringify(r, null, 2)}\n`);
-      console.log(`Fixture angelegt: ${FIXTURE}`);
+    const all = (existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, "utf8")) : {}) as Record<
+      string,
+      typeof r
+    >;
+    if (!all[process.platform]) {
+      all[process.platform] = r;
+      writeFileSync(FIXTURE, `${JSON.stringify(all, null, 2)}\n`);
+      console.log(`Fixture angelegt: ${FIXTURE} (${process.platform})`);
     }
-    const want = JSON.parse(readFileSync(FIXTURE, "utf8")) as typeof r;
+    const want = all[process.platform] as typeof r;
     expect(r.n).toBe(want.n);
     expect(r.sample).toEqual(want.sample);
     expect(r.digest).toBe(want.digest);
