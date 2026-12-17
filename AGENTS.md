@@ -7,7 +7,7 @@ Interaktiver 2D-Simulator für Wärmeleitung, Konvektion und Wärmestrahlung im 
 1. **Test-Driven Development ist Pflicht.** Immer zuerst einen fehlschlagenden Test mit Vitest schreiben, dann den minimalen Code, dann refaktorieren (Red, Green, Refactor). Kein Produktivcode ohne vorher fehlschlagenden Test. Bugfixes beginnen mit einem Test, der den Fehler reproduziert.
    - Bestehende Tests nie ändern, löschen oder abschwächen, um Grün zu erreichen. Schlägt ein Test fehl, wird die Implementierung korrigiert. Ist der Test selbst falsch, begründen und Freigabe einholen.
    - Reparaturbudget: höchstens 3 Versuche pro fehlschlagendem Test, danach anhalten und berichten (welche Tests, was versucht, Vermutung zur Ursache).
-   - Führe zuerst die Tests aus, die zur Änderung gehören (Befehle in `docs/testing.md`); die komplette Suite nur bei Änderungen an gemeinsam genutztem Code.
+   - **Zwei Teststufen.** Nach einer Aufgabe bzw. einem Task nur die Tests ausführen, die zu dieser Änderung gehören (gezielter Befehl, siehe `docs/testing.md`), nie die komplette Suite. Die **Gesamt-Suite** läuft nur vor `git push`, vor einem Merge in `main`, vor einem Release und am Ende der Roadmap; der `pre-push`-Hook (`.githooks/pre-push`) erzwingt das. Ist sie rot, wird nicht gepusht, sondern die Regression zuerst behoben.
    - Physik- und Numerik-Tests prüfen gegen analytische Lösungen, veröffentlichte Benchmarks oder den f64-Referenzlöser – nie gegen die eigene GPU-Ausgabe.
 2. **Dokumentation aktuell halten.** Ändert sich Tech-Stack, Architektur, Konventionen, Code-Style oder Testing, aktualisiere sofort im selben Arbeitsschritt die passende Datei in `docs/`. Eine Aufgabe ist erst erledigt, wenn `docs/` stimmt.
 3. **Nur npm.** Abhängigkeiten ausschließlich mit `npm install` (Lockfile `package-lock.json`), Node ≥ 24. Keine anderen Paketmanager.
@@ -30,9 +30,10 @@ npm run build               # Produktions-Build
 npm run build:mcp           # MCP-Server bauen (dist-mcp/main.js, Einrichtung docs/mcp.md)
 npm run tauri build         # Windows-Desktop-App + Installer (Rust nötig), danach npm run test:desktop
 npm run licenses            # THIRD_PARTY_LICENSES.md neu erzeugen (nach Abhängigkeitsänderungen)
-npm test                    # alle Vitest-Tests (unit + browser; desktop übersprungen ohne Build)
-npm run test:e2e            # Playwright: App (Dev-Server) und PWA (Produktions-Build)
-npx vitest run tests/unit/foo.test.ts   # einzelne Datei
+npx vitest run tests/unit/foo.test.ts   # Task-Tests: einzelne Datei (nach jeder Aufgabe)
+npx vitest run tests/unit/sim/ref       # Task-Tests: Ordner
+npm test                    # Gesamt-Suite Teil 1: alle Vitest-Tests (nur vor Push/Merge/Release)
+npm run test:e2e            # Gesamt-Suite Teil 2: Playwright App + PWA (nur vor Push/Merge/Release)
 npm run lint                # Biome Lint
 npm run format              # Biome Format
 npm run check               # Typprüfung inkl. Svelte

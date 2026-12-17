@@ -1,0 +1,11 @@
+#!/bin/sh
+# Gesamt-Suite vor jedem Push (siehe docs/testing.md, "Vor dem Push").
+# Nach einzelnen Aufgaben laufen nur die gezielten Task-Tests; die komplette Suite erst hier.
+# Aktivierung: npm install (Skript "prepare") oder git config core.hooksPath .githooks
+set -e
+echo "pre-push: Gesamt-Suite laeuft (Lint, Typpruefung, Vitest, E2E) ..."
+npm run lint
+npm run check
+npm test
+npm run test:e2e
+echo "pre-push: alles gruen."

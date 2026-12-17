@@ -24,7 +24,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test:desktop": "vitest run --project desktop",
     "tauri": "tauri",
-    "licenses": "node scripts/third-party-licenses.mjs"
+    "licenses": "node scripts/third-party-licenses.mjs",
+    "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

@@ -16,25 +16,45 @@
 ## Befehle
 
 ```bash
-npm test                                   # alle Vitest-Projekte
-npm run test:unit                          # nur Node-Tests
-npm run test:browser                       # nur Browser-/GPU-Tests
+# Task-Tests (nach jeder Aufgabe / jedem Task)
 npx vitest run tests/unit/foo.test.ts      # einzelne Datei
+npx vitest run tests/unit/sim/ref          # Ordner
+npx vitest run --project browser tests/browser/sim/gpu/foo.test.ts   # einzelne Browser-/GPU-Datei
 npx vitest run -t "Name des Tests"         # einzelner Test
+npx playwright test tests/e2e/foo.spec.ts  # einzelne E2E-Datei
+npx biome check <geänderte Dateien>        # Lint/Format nur für die Änderung
 npm run test:watch                         # Watch-Modus (unit)
-npm run test:e2e                           # Playwright-E2E
+
+# Gesamt-Suite (nur vor Push, Merge, Release, Roadmap-Ende)
+npm run lint                               # Biome, ganzes Projekt
+npm run check                              # Typprüfung inkl. Svelte
+npm test                                   # alle Vitest-Projekte (unit + browser, inkl. *.bench)
+npm run test:e2e                           # Playwright-E2E (App und PWA)
 ```
+
+Teilmengen ohne gezielte Auswahl (`npm run test:unit`, `npm run test:browser`) sind ganze Projekte und gehören zur Gesamt-Suite, nicht zu den Task-Tests.
+
+## Teststufen (verbindlich)
+
+- **Task-Tests:** Nach jeder Aufgabe bzw. jedem Roadmap-Task laufen nur die Tests, die zur Änderung gehören (Datei, Ordner oder Testname), dazu Lint für die geänderten Dateien. Die komplette Suite wird dafür nicht gestartet.
+- **Gesamt-Suite:** Läuft nur vor `git push`, vor einem Merge in `main`, vor einem Release und am Ende der Roadmap. Der Hook `.githooks/pre-push` führt Lint, Typprüfung, `npm test` und `npm run test:e2e` automatisch aus und bricht den Push bei Fehlern ab (Dauer mit Benchmarks ≈ 15 min auf der Entwicklungs-GPU). Aktiviert wird er über das npm-Skript `prepare` bei `npm install`/`npm ci` (`git config core.hooksPath .githooks`); von Hand: `git config core.hooksPath .githooks`. Den Hook nie mit `--no-verify` umgehen, außer der Nutzer verlangt es ausdrücklich.
+- **Gesamt-Suite rot:** Nicht pushen. Regression mit einem reproduzierenden Test belegen, Implementierung korrigieren; komplexe Korrekturen als Roadmap-Task anlegen.
+- **CI** (`.github/workflows/ci.yml`) prüft je Push nur Lint, Typprüfung, `test:unit` und Build (kein GPU auf dem Runner); Browser-, GPU- und E2E-Tests deckt der lokale `pre-push`-Hook ab.
 
 ## Welche Tests wann ausführen
 
 - Änderungen in `src/core/` oder am Referenzlöser (`src/sim/ref/`) → `npm run test:unit` (bzw. `npx vitest run tests/unit/sim/ref`).
 - Änderungen an WGSL, GPU-Orchestrierung oder Rendering → `npm run test:browser`.
-- Änderungen an gemeinsam genutzten Schnittstellen (Löserschnittstelle, Dokumentmodell) → `npm test`.
+- Änderungen an gemeinsam genutzten Schnittstellen (Löserschnittstelle, Dokumentmodell) → gezielt die Testordner der direkt betroffenen Module (z. B. `npx vitest run tests/unit/core/scene tests/unit/sim/raster`); die komplette Suite läuft erst vor dem Push.
+
+Die Einträge oben nennen die Bereiche; nach einem Task wird daraus immer der engste Befehl gewählt (Datei vor Ordner vor Projekt).
 
 ## Fertig-Kriterien
 
-1. `npm test` grün.
-2. `npm run lint` und `npm run check` ohne Fehler.
+Eine Aufgabe bzw. ein Task ist fertig, wenn gilt:
+
+1. Die Task-Tests der Änderung sind grün (gezielter Befehl, siehe oben).
+2. `npx biome check <geänderte Dateien>` ohne Fehler; bei Änderungen an Typen oder Svelte-Komponenten zusätzlich `npm run check`.
 3. Kein bestehender Test wurde geändert, gelöscht oder abgeschwächt (außer ausdrücklich beauftragt).
 
 ## GPU-Tests: Browser-Konfiguration (Stand Task_03)
@@ -66,6 +86,16 @@ npx vitest run --project browser tests/browser/sim/gpu/step-rate.bench.test.ts -
 Beide Modi müssen grün sein. Ein fehlender Adapter ist ein Fehler, kein Skip.
 
 Seit Task_11 laufen die Browser-Testdateien **nacheinander** (`fileParallelism: false` im Projekt `browser`): Parallele GPU-Last (z. B. Mehrgitter bei 1024²) verfälschte sonst die Zeitmessungen der `*.bench`-Tests.
+
+## Vor dem Push
+
+Ein Push (bzw. Merge in `main`, Release) ist erlaubt, wenn gilt:
+
+1. `npm run lint` und `npm run check` ohne Fehler.
+2. `npm test` grün (Hardware-Adapter; GPU-Änderungen zusätzlich `HEAT2D_WEBGPU=swiftshader npm run test:browser`).
+3. `npm run test:e2e` grün.
+
+Der Hook `.githooks/pre-push` prüft 1–3 automatisch.
 
 ## Harte Regeln
 
