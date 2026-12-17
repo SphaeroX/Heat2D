@@ -1,5 +1,6 @@
 // Auflösungsbegrenzung des CPU-Modus (Task_12). Der f64-Referenzlöser läuft einsträngig in einem Worker:
-// Ein RKL2-Superschritt kostet bei 128² ≈ 4 ms, bei 256² ≈ 14 ms (Messung in docs/architecture.md).
+// Ein RKL2-Superschritt kostet bei 128² ≈ 1,4 ms, bei 256² ≈ 5,3 ms (seit Task_71; vorher ≈ 4 bzw. 14 ms,
+// Messung in docs/architecture.md).
 // Geladene Szenen werden deshalb auf 128 Zellen (längere Seite) heruntergerechnet; bewusst wählbar sind
 // bis 256. Kein DOM.
 

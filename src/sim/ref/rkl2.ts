@@ -3,9 +3,9 @@
 // Abschnitte 2 und 3.1. Die Stufen arbeiten in Zuwachsform d_j = Y_j − Y_0 (wie der GPU-Kernel).
 
 import type { Coefficients } from "./coefficients";
-import { powerTerms } from "./energy";
+import { powerTermsPlan } from "./energy";
 import { maxStableDt, StabilityError, stepExplicit } from "./explicit";
-import { netHeatInflow } from "./operator";
+import { scaledInflow } from "./operator";
 import type { Side } from "./problem";
 
 export interface Rkl2Coefficients {
@@ -93,6 +93,35 @@ export interface SuppliedEnergy extends Record<Side, number> {
 
 const DT_SLACK = 1e-12;
 
+/**
+ * Arbeitsfelder der Stufen (Task_71): einmal je Feldlänge angelegt und wiederverwendet statt je Schritt sieben
+ * neue `Float64Array`. Der Kern ist nicht wiedereintrittsfähig (`onStage` rechnet nur Bilanzen); Worker und
+ * Tests laufen einsträngig.
+ */
+interface Workspace {
+  m0: Float64Array;
+  dA: Float64Array;
+  dB: Float64Array;
+  dC: Float64Array;
+  Y: Float64Array;
+  mY: Float64Array;
+}
+let workspace: Workspace | null = null;
+
+function getWorkspace(n: number): Workspace {
+  if (workspace?.m0.length !== n) {
+    workspace = {
+      m0: new Float64Array(n),
+      dA: new Float64Array(n),
+      dB: new Float64Array(n),
+      dC: new Float64Array(n),
+      Y: new Float64Array(n),
+      mY: new Float64Array(n),
+    };
+  }
+  return workspace;
+}
+
 function rkl2Core(
   c: Coefficients,
   T: Float64Array,
@@ -110,45 +139,48 @@ function rkl2Core(
     return stepExplicit(c, T, tau);
   }
   const n = T.length;
-  const { cap, fixed } = c;
-  const R = new Float64Array(n);
-  const applyM = (Y: Float64Array, out: Float64Array): void => {
-    netHeatInflow(c, Y, R);
-    for (let p = 0; p < n; p++) out[p] = fixed[p] === 1 ? 0 : (R[p] as number) / (cap[p] as number);
-  };
-  const m0 = new Float64Array(n);
-  applyM(T, m0);
+  const { fixed } = c;
+  const ws = getWorkspace(n);
+  const { m0, Y, mY } = ws;
+  // M·Y = R(Y)/Cap (fest: 0) in einem Durchlauf (vorher netHeatInflow + Division, gleiche Werte)
+  scaledInflow(c, T, m0);
   onStage?.(T, (k.beta[0] as number) * tau);
-  let dPrev2 = new Float64Array(n);
-  let dPrev = new Float64Array(n);
+  let dPrev2 = ws.dA;
+  let dPrev = ws.dB;
+  let d = ws.dC;
+  dPrev2.fill(0); // d_0 = 0
   const mt1 = (k.muTilde[1] as number) * tau;
-  for (let p = 0; p < n; p++) dPrev[p] = mt1 * (m0[p] as number);
-  let d = new Float64Array(n);
-  const Y = new Float64Array(n);
-  const mY = new Float64Array(n);
+  // d_1 und gleich Y_1 = T + d_1 für die erste Stufe
+  for (let p = 0; p < n; p++) {
+    const v = mt1 * (m0[p] as number);
+    dPrev[p] = v;
+    Y[p] = (T[p] as number) + v;
+  }
   for (let j = 2; j <= s; j++) {
-    for (let p = 0; p < n; p++) Y[p] = (T[p] as number) + (dPrev[p] as number);
-    applyM(Y, mY);
+    scaledInflow(c, Y, mY);
     onStage?.(Y, (k.beta[j - 1] as number) * tau);
     const mu = k.mu[j] as number;
     const nu = j === 2 ? 0 : (k.nu[j] as number); // d_0 = 0
     const mt = (k.muTilde[j] as number) * tau;
     const gt = (k.gammaTilde[j] as number) * tau;
+    // d_j und gleich Y_{j} = T + d_j für die nächste Stufe (nach der letzten Stufe ungenutzt)
     for (let p = 0; p < n; p++) {
-      d[p] =
+      const v =
         fixed[p] === 1
           ? 0
           : mu * (dPrev[p] as number) +
             nu * (dPrev2[p] as number) +
             mt * (mY[p] as number) +
             gt * (m0[p] as number);
+      d[p] = v;
+      Y[p] = (T[p] as number) + v;
     }
     [dPrev2, dPrev, d] = [dPrev, d, dPrev2];
   }
+  // nach der letzten Stufe ist Y = T + d_s; feste Zellen erhalten T_fix
   const out = new Float64Array(n);
-  for (let p = 0; p < n; p++) {
-    out[p] = fixed[p] === 1 ? (c.fixedT[p] as number) : (T[p] as number) + (dPrev[p] as number);
-  }
+  const { fixedT } = c;
+  for (let p = 0; p < n; p++) out[p] = fixed[p] === 1 ? (fixedT[p] as number) : (Y[p] as number);
   return out;
 }
 
@@ -183,8 +215,10 @@ export function stepRkl2Balanced(
     ...(c.depth ? { depth: 0 } : {}),
     total: 0,
   };
+  // Teile der Leistungsterme, die nicht von Y abhängen, einmal je Schritt (Task_71, bitgleich)
+  const terms = powerTermsPlan(c);
   const out = rkl2Core(c, T, tau, s, (Y, w) => {
-    const p = powerTerms(c, Y);
+    const p = terms(Y);
     sup.west += w * p.west;
     sup.east += w * p.east;
     sup.south += w * p.south;

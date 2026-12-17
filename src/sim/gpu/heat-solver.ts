@@ -43,7 +43,18 @@ import { beginComputePass, type GpuProfiler, markPhase } from "./profiler";
 import { GpuReducer, type ReduceJob } from "./reduce";
 import type { SensorSource } from "./sensor-probe";
 
+/** GPU-spezifische Optionen (Task_70: Experiment f16-Gewichte im Mehrgitter, Standard aus) */
+export interface GpuHeatSolverOptions extends HeatSolverOptions {
+  multigridF16?: boolean;
+}
+
 const WG = 16;
+/**
+ * Workgroup des Stufenkerns (`stage` in heat.wgsl, WG_X × WG_Y). Gemessen (Task_70, RTX 4080 Laptop, RKL2-Schritt
+ * Leitung): 1024² 16 × 16 0,288 ms, 32 × 8 0,265 ms, 64 × 4 0,258 ms; 512² 0,080 → 0,078 ms; 2048² unverändert.
+ */
+const STAGE_WGX = 64;
+const STAGE_WGY = 4;
 const UNIFORM_STRIDE = 256;
 /** Obergrenze der Stufenzahl je Superschritt (Genauigkeit, Aufarbeitung Abschnitt 7). */
 export const MAX_STAGES = 1000;
@@ -256,6 +267,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
 
   // implizit/stationär (Task_11): Mehrgitter wird erst bei Bedarf angelegt
   private mg: GpuMultigrid | null = null;
+  /** Experiment Task_70: f16-Gewichte im V-Zyklus (Standard aus) */
+  private readonly multigridF16: boolean;
   private mgDirty = true;
   private imp: {
     layout: GPUBindGroupLayout;
@@ -269,8 +282,9 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
   private stats: MgStats = { worstEta: 0, failed: 0, maxDelta: 0, iterations: 0, solves: 0 };
   private steadyRunning = false;
 
-  private constructor(device: GPUDevice, problem: ConductionProblem, opts: HeatSolverOptions) {
+  private constructor(device: GPUDevice, problem: ConductionProblem, opts: GpuHeatSolverOptions) {
     this.device = device;
+    this.multigridF16 = opts.multigridF16 ?? false;
     this.tRef = opts.tRef ?? DEFAULT_T_REF;
     this.staticLayout = bindGroupLayout(device, STATIC_LAYOUT);
     this.stateLayout = bindGroupLayout(device, STATE_LAYOUT);
@@ -300,7 +314,11 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     this.resetBalance();
   }
 
-  static create(device: GPUDevice, problem: ConductionProblem, opts: HeatSolverOptions = {}): GpuHeatSolver {
+  static create(
+    device: GPUDevice,
+    problem: ConductionProblem,
+    opts: GpuHeatSolverOptions = {},
+  ): GpuHeatSolver {
     return new GpuHeatSolver(device, problem, opts);
   }
 
@@ -833,7 +851,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     if (this.mg && this.impGroups) return this.mg;
     const imp = this.ensureImp();
     const { nx, ny } = this.c.grid;
-    const mg = new GpuMultigrid(this.device, nx, ny);
+    const mg = new GpuMultigrid(this.device, nx, ny, { f16Weights: this.multigridF16 });
     const r = this.res;
     this.impGroups = [0, 1].map((k) =>
       this.device.createBindGroup({
@@ -938,8 +956,8 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     markPhase(pass, "waerme");
     pass.setPipeline(this.stagePipeline);
     pass.setBindGroup(0, staticGroup);
-    const gx = Math.ceil(nx / WG);
-    const gy = Math.ceil(ny / WG);
+    const gx = Math.ceil(nx / STAGE_WGX);
+    const gy = Math.ceil(ny / STAGE_WGY);
     const s = plan.stages;
     const ug = this.uniformGroup as GPUBindGroup;
     for (let n = 0; n < count; n++) {
@@ -994,7 +1012,7 @@ export class GpuHeatSolver implements HeatSolver, FieldSource {
     pass.setBindGroup(0, staticGroup);
     pass.setBindGroup(1, coupledGroups[this.cur]?.[stage - 1] as GPUBindGroup);
     pass.setBindGroup(2, this.coupledUniformGroup, [(stage - 1) * UNIFORM_STRIDE]);
-    pass.dispatchWorkgroups(Math.ceil(nx / WG), Math.ceil(ny / WG));
+    pass.dispatchWorkgroups(Math.ceil(nx / STAGE_WGX), Math.ceil(ny / STAGE_WGY));
   }
 
   private writeCoupledUniforms(): void {

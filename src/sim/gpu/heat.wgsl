@@ -3,8 +3,9 @@
 // Stufen in Zuwachsform: docs/research/Task_05-gpu-waermeleitung-rkl2.md, Abschnitte 2–4.
 // Zustand θ = T − T_ref in f32, zeilenweise j·nx + i, j = 0 unten, ohne Halo.
 
-const WG_X: u32 = 16u;
-const WG_Y: u32 = 16u;
+/// Workgroup des Stufenkerns, gleich STAGE_WGX × STAGE_WGY in heat-solver.ts (Task_70: 64 × 4 schneller als 16 × 16)
+const WG_X: u32 = 64u;
+const WG_Y: u32 = 4u;
 const MODE_FIRST: u32 = 1u;
 const MODE_LAST: u32 = 2u;
 /// Kopplung (Task_14): dp2 trägt die advektive Netto-Zufuhr A_p (W/m) statt Y_{j−2}; ν wird nicht benutzt

@@ -69,11 +69,9 @@ type Pipe =
   | "apply_bc"
   | "divergence"
   | "correct"
-  | "sum_b"
   | "sum_x"
   | "mean_final"
   | "sub_b"
-  | "sub_x"
   | "speed"
   | "vorticity"
   | "fmax_partial"
@@ -87,13 +85,11 @@ const USES: Record<Pipe, number[]> = {
   stage1: [0, 1, 2, 3, 4, 5, 6, 7],
   stage2: [0, 1, 2, 3, 4, 5, 6, 7],
   apply_bc: [0, 1, 5, 6],
-  divergence: [0, 1, 4, 5, 6, 7, 8],
-  correct: [0, 1, 4, 5, 6, 7, 8],
-  sum_b: [7, 8, 10],
+  divergence: [0, 1, 4, 5, 6, 7, 8, 10],
+  correct: [0, 1, 4, 5, 6, 7, 8, 10],
   sum_x: [7, 8, 10],
   mean_final: [7],
   sub_b: [7, 8, 10],
-  sub_x: [7, 8, 10],
   speed: [0, 1, 9],
   vorticity: [0, 1, 9],
   fmax_partial: [7, 9],
@@ -143,6 +139,8 @@ export class GpuFlowSolver {
   private _problem: FlowProblem;
   private _geo: FlowGeometry;
   private readonly mg: GpuMultigrid;
+  /** Aktivität der Druckzellen (s0 bzw. −1) für den Mittelwertabzug (Task_70) */
+  private readonly act: GPUBuffer;
   private readonly bufs: GPUBuffer[] = [];
   private readonly u: GPUBuffer;
   private readonly v: GPUBuffer;
@@ -194,6 +192,7 @@ export class GpuFlowSolver {
     this.gv = mk("flow-gv", nV * NODE_FLOATS * 4);
     this.clk = mk("flow-clock", (C_PART + this.nGroups + 4) * 4);
     this.spd = mk("flow-speed", n * 4);
+    this.act = mk("flow-active", n * 4);
     this.prm = mk("flow-params", 80, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.mg = new GpuMultigrid(device, nx, ny, { sweeps: opts.sweeps ?? PRESSURE_SWEEPS });
     const resources: Record<number, GPUBuffer> = {
@@ -207,7 +206,7 @@ export class GpuFlowSolver {
       7: this.clk,
       8: this.mg.vBuffer,
       9: this.spd,
-      10: this.mg.opsBuffer,
+      10: this.act,
     };
     const names = Object.keys(USES) as Pipe[];
     this.pipes = {} as Record<Pipe, GPUComputePipeline>;
@@ -265,6 +264,9 @@ export class GpuFlowSolver {
       else ops.set([0, -1, 0, 0], 4 * p);
     }
     q.writeBuffer(this.mg.opsBuffer, 0, ops);
+    const act = new Float32Array(n);
+    for (let p = 0; p < n; p++) act[p] = ops[4 * p + 1] as number;
+    q.writeBuffer(this.act, 0, act);
     this.rebuildPending = true;
   }
 
@@ -406,8 +408,6 @@ export class GpuFlowSolver {
   ): void {
     const gx2 = Math.ceil((this.nx + 1) / WG2);
     const gy2 = Math.ceil((this.ny + 1) / WG2);
-    const cx = Math.ceil(this.nx / WG2);
-    const cy = Math.ceil(this.ny / WG2);
     const n1 = Math.ceil((this.nx * this.ny) / WG1);
     const singular = this._geo.singular;
     beforeDt?.(pass);
@@ -419,9 +419,9 @@ export class GpuFlowSolver {
     this.disp(pass, "stage1", gx2, gy2);
     this.disp(pass, "stage2", gx2, gy2);
     markPhase(pass, "divergenz");
-    this.disp(pass, "divergence", cx, cy);
+    // b samt Teilsummen über aktive Zellen (singulär) in einem Dispatch, 512 Zellen je Workgroup (Task_70)
+    this.disp(pass, "divergence", this.nGroups);
     if (singular) {
-      this.disp(pass, "sum_b", this.nGroups);
       this.disp(pass, "mean_final", 1);
       this.disp(pass, "sub_b", n1);
     }
@@ -430,7 +430,7 @@ export class GpuFlowSolver {
     if (singular) {
       this.disp(pass, "sum_x", this.nGroups);
       this.disp(pass, "mean_final", 1);
-      this.disp(pass, "sub_x", n1);
+      // φ − φ̄ rechnet `correct` selbst (Task_70)
     }
     this.disp(pass, "correct", gx2, gy2);
     this.disp(pass, "clock", 1);

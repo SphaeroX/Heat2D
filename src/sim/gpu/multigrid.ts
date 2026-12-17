@@ -19,10 +19,12 @@ import {
 } from "./pipelines";
 import { markPhase } from "./profiler";
 
-const WG2 = 16;
+/** Workgroup der 2D-Zellkerne (wie WGX/WGY in multigrid.wgsl; Task_70: 32 × 8, 64 × 4 nicht schneller, 8 × 8 langsamer) */
+const WGX = 16;
+const WGY = 16;
 const WG1 = 256;
 /**
- * Ebenen mit beiden Seiten ≤ COARSE rechnet ein einziger Dispatch (eine Workgroup WG2 × WG2, Task_65). Gemessen
+ * Ebenen mit beiden Seiten ≤ COARSE rechnet ein einziger Dispatch (eine Workgroup 16 × 16, Task_65). Gemessen
  * (RTX 4080, Hohlraum Interaktiv): 32 schneller als 16 (512²: GPU 1,14 → 1,11 ms je Teilschritt) und als 64
  * (1,31 ms – die serielle Arbeit der 64²-Ebene in einer Workgroup überwiegt die gesparten Dispatches).
  */
@@ -49,6 +51,11 @@ export interface MultigridOptions {
   sweeps?: number;
   /** Überkorrektur der groben Flächengewichte (Standard ½) */
   weightScale?: number;
+  /**
+   * Experiment (Task_70, Standard aus): Flächengewichte des V-Zyklus in f16 (Feature `shader-f16`), Diagonale aus den
+   * gerundeten Gewichten, CG-Residuum und A p mit dem genauen f32-Operator. Ohne Feature wirkungslos.
+   */
+  f16Weights?: boolean;
 }
 
 /** Zustand des laufenden Lösevorgangs (aus `readStatus`). */
@@ -103,17 +110,30 @@ interface LvData {
   slot?: number;
   /** 1 = Dispatch einer CG-Iteration, nach Konvergenz wirkungslos übersprungen (Task_65) */
   skip?: number;
+  /** red_final: anschließend CG-Skalarschritt smode − 1 (0 = keiner, Task_70) */
+  smode?: number;
 }
+
+type Red = "rz" | "pq" | "dx" | "sumr" | "sink" | "maxx" | "bb";
+/** Reduktionen, denen ein Skalarschritt folgt (Task_70: im selben Dispatch): [Reduktion, skip, Schritt] */
+const RED_SCALARS: [Red, 0 | 1, number][] = [
+  ["rz", 0, 0],
+  ["pq", 1, 1],
+  ["rz", 1, 3],
+  ["dx", 0, 4],
+  ["sink", 0, 5],
+  ["maxx", 0, 7],
+];
 
 type Pipe =
   | "coarsen"
-  | "zero"
+  | "prep"
   | "rbgs"
   | "rbgs_first"
   | "coarse_vcycle"
   | "restrict_res"
   | "prolong"
-  | "cg_apply"
+  | "cg_apply_pq"
   | "cg_residual"
   | "cg_xr"
   | "cg_p"
@@ -128,7 +148,7 @@ export type ParamSlot = 0 | 1;
 // Pipelines als Rezepte (Task_68: Vorbau mit create…PipelineAsync, danach aus der Ablage)
 const MAIN_LAYOUT: GPUBindGroupLayoutDescriptor = {
   label: "mg-main",
-  entries: [0, 1, 2].map((binding) => ({
+  entries: [0, 1, 2, 3, 4, 5].map((binding) => ({
     binding,
     visibility: STAGE.COMPUTE,
     buffer: { type: "storage" as const },
@@ -144,13 +164,13 @@ const UNI_LAYOUT: GPUBindGroupLayoutDescriptor = {
 };
 const PIPE_NAMES: readonly Pipe[] = [
   "coarsen",
-  "zero",
+  "prep",
   "rbgs",
   "rbgs_first",
   "coarse_vcycle",
   "restrict_res",
   "prolong",
-  "cg_apply",
+  "cg_apply_pq",
   "cg_residual",
   "cg_xr",
   "cg_p",
@@ -159,18 +179,42 @@ const PIPE_NAMES: readonly Pipe[] = [
   "red_final",
   "scalars",
 ];
-const RECIPES = Object.fromEntries(
-  PIPE_NAMES.map((entryPoint) => [
-    entryPoint,
-    computeRecipe(`mg-${entryPoint}`, (device) => ({
-      label: `mg-${entryPoint}`,
-      layout: pipelineLayout(device, [MAIN_LAYOUT, UNI_LAYOUT]),
-      compute: { module: shaderModule(device, "multigrid.wgsl", shaderCode), entryPoint },
-    })),
-  ]),
-) as Record<Pipe, ReturnType<typeof computeRecipe>>;
+const recipes = (suffix: string, file: string, code: string) =>
+  Object.fromEntries(
+    PIPE_NAMES.map((entryPoint) => [
+      entryPoint,
+      computeRecipe(`mg-${entryPoint}${suffix}`, (device) => ({
+        label: `mg-${entryPoint}${suffix}`,
+        layout: pipelineLayout(device, [MAIN_LAYOUT, UNI_LAYOUT]),
+        compute: { module: shaderModule(device, file, code), entryPoint },
+      })),
+    ]),
+  ) as Record<Pipe, ReturnType<typeof computeRecipe>>;
+const RECIPES = recipes("", "multigrid.wgsl", shaderCode);
 /** Pipelines des Mehrgitter-PCG (Task_68: Vorbau) */
 export const MULTIGRID_PIPELINES = Object.values(RECIPES);
+
+/**
+ * Experiment f16 (Task_70): Variante des Moduls mit Gewichten als vec2<f16> (Diagonale aus den gerundeten Gewichten,
+ * oberhalb 65504 begrenzt) und genauem f32-Operator im CG. Nicht im Vorbau (Standard aus).
+ */
+export function f16WeightsVariant(code: string): string {
+  const out = code
+    .replace(/(var<storage, read_write> cw: )array<vec2f>;/, "$1array<vec2<f16>>;")
+    .replace(
+      /fn rnd\(x: f32\) -> f32 \{\s*return x;\s*\}/,
+      "fn rnd(x: f32) -> f32 { return f32(f16(min(x, 65504.0))); }",
+    )
+    .replace(
+      /fn wgt\(k: u32\) -> vec2f \{\s*return cw\[k\];\s*\}/,
+      "fn wgt(k: u32) -> vec2f { return vec2f(cw[k]); }",
+    )
+    .replace(/cw\[k\] = vec2f\(a, b\);/, "cw[k] = vec2<f16>(f16(min(a, 65504.0)), f16(min(b, 65504.0)));")
+    .replaceAll("apply_at(0u, 2u * n,", "apply_ops(0u, 2u * n,")
+    .replaceAll("apply_at(0u, 0u,", "apply_ops(0u, 0u,");
+  return `enable f16;\n${out}`;
+}
+let recipes16: Record<Pipe, ReturnType<typeof computeRecipe>> | null = null;
 
 export class GpuMultigrid {
   readonly nx: number;
@@ -180,8 +224,14 @@ export class GpuMultigrid {
   readonly seg: { X: number; R: number; P: number; Q: number; B: number; Z: number };
   readonly levels: readonly Level[];
   readonly sweeps: number;
+  /** Experiment f16-Gewichte aktiv (Option gesetzt und Feature vorhanden) */
+  readonly f16Weights: boolean;
   readonly opsBuffer: GPUBuffer;
   readonly vBuffer: GPUBuffer;
+  /** kompakter Operator (Task_70): Diagonale, σ·cap + s0, (wx, wy) – je Lösevorgang aus `opsBuffer` und σ */
+  private readonly compact: GPUBuffer[];
+  /** Parametersatz, für den der kompakte Operator vorbereitet ist (−1 = keiner) */
+  private prepared: ParamSlot | -1 = -1;
   private readonly sc: GPUBuffer;
   private readonly lvBuf: GPUBuffer;
   private readonly prmBuf: GPUBuffer;
@@ -206,6 +256,7 @@ export class GpuMultigrid {
     // der erste Halbschritt ersetzt das Nullsetzen des V-Zyklus (Task_65): mindestens ein Durchlauf
     if (!(this.sweeps >= 1)) throw new Error(`Mehrgitter: sweeps muss ≥ 1 sein (${this.sweeps})`);
     this.weightScale = opts.weightScale ?? COARSE_WEIGHT_SCALE;
+    this.f16Weights = (opts.f16Weights ?? false) && device.features.has("shader-f16");
     this.seg = { X: 0, R: n, P: 2 * n, Q: 3 * n, B: 4 * n, Z: 5 * n };
     const levels: Level[] = [{ nx, ny, op: 0, b: n, x: 5 * n }];
     let opOff = n;
@@ -224,6 +275,16 @@ export class GpuMultigrid {
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
     this.opsBuffer = device.createBuffer({ label: "mg-ops", size: opOff * 16, usage });
     this.vBuffer = device.createBuffer({ label: "mg-v", size: vOff * 4, usage });
+    this.opElements = opOff;
+    this.compact = [
+      device.createBuffer({ label: "mg-diag", size: opOff * 4, usage: GPUBufferUsage.STORAGE }),
+      device.createBuffer({ label: "mg-sink", size: opOff * 4, usage: GPUBufferUsage.STORAGE }),
+      device.createBuffer({
+        label: "mg-weights",
+        size: opOff * (this.f16Weights ? 4 : 8),
+        usage: GPUBufferUsage.STORAGE,
+      }),
+    ];
     this.sc = device.createBuffer({
       label: "mg-scalars",
       size: (PART + Math.ceil(n / PER_GROUP) + 4) * 4,
@@ -232,8 +293,10 @@ export class GpuMultigrid {
 
     const mainLayout = bindGroupLayout(device, MAIN_LAYOUT);
     const uniLayout = bindGroupLayout(device, UNI_LAYOUT);
+    if (this.f16Weights) recipes16 ??= recipes("-f16", "multigrid-f16.wgsl", f16WeightsVariant(shaderCode));
+    const rec = this.f16Weights ? (recipes16 as Record<Pipe, ReturnType<typeof computeRecipe>>) : RECIPES;
     this.pipes = Object.fromEntries(
-      PIPE_NAMES.map((entryPoint) => [entryPoint, computePipeline(device, RECIPES[entryPoint])]),
+      PIPE_NAMES.map((entryPoint) => [entryPoint, computePipeline(device, rec[entryPoint])]),
     ) as Record<Pipe, GPUComputePipeline>;
     this.mainGroup = device.createBindGroup({
       layout: mainLayout,
@@ -241,6 +304,7 @@ export class GpuMultigrid {
         { binding: 0, resource: { buffer: this.opsBuffer } },
         { binding: 1, resource: { buffer: this.vBuffer } },
         { binding: 2, resource: { buffer: this.sc } },
+        ...this.compact.map((buffer, k) => ({ binding: 3 + k, resource: { buffer } })),
       ],
     });
     this.coarseLevel = levels.findIndex((L) => L.nx <= COARSE && L.ny <= COARSE);
@@ -266,6 +330,7 @@ export class GpuMultigrid {
       "n",
       "slot",
       "skip",
+      "smode",
     ];
     this.slotData.forEach((d, k) => {
       fields.forEach((f, o) => {
@@ -295,6 +360,7 @@ export class GpuMultigrid {
 
   /** σ (Faktor vor cap) und Toleranz des Rückwärtsfehlers für einen Parametersatz. */
   setParams(slot: ParamSlot, sigma: number, tol: number): void {
+    if (slot === this.prepared) this.prepared = -1;
     this.device.queue.writeBuffer(
       this.prmBuf,
       slot * STRIDE,
@@ -319,13 +385,18 @@ export class GpuMultigrid {
     level: { color: [number, number]; down: number; prolong: number; coarse: number }[][];
     cg: [number, number];
     cg1: [number, number];
-    red: Record<"rz" | "pq" | "dx" | "sumr" | "sink" | "maxx" | "bb", [number, number][]>;
+    red: Record<Red, [number, number][]>;
+    /** red_final mit anschließendem Skalarschritt: Schlüssel `${Reduktion}-${skip}-${Schritt}` */
+    redScal: Map<string, number>;
     scalars: number[];
-    zeroX: number;
+    /** kompakten Operator vorbereiten: [nur vorbereiten, zugleich x nullen] */
+    prep: [number, number];
     groups: number;
   };
   /** erste Ebene mit beiden Seiten ≤ COARSE: ab hier ein Dispatch je V-Zyklus (Task_65) */
   readonly coarseLevel: number;
+  /** Elemente des Operators aller Ebenen */
+  private readonly opElements: number;
 
   private registerSlots(): void {
     const { n, seg } = this;
@@ -349,6 +420,12 @@ export class GpuMultigrid {
         this.key({ nx: this.nx, ny: this.ny, mode, b, x, n, slot: 100 + slot, skip }),
         this.key({ mode: mode === 2 ? 2 : 0, n: groups, slot, skip }),
       ]);
+    const redScal = new Map<string, number>();
+    for (const [which, skip, mode] of RED_SCALARS) {
+      const m = which === "maxx" ? 2 : 0;
+      const slot = { rz: 16, pq: 17, dx: 19, sumr: 20, sink: 21, maxx: 22, bb: 23 }[which];
+      redScal.set(`${which}-${skip}-${mode}`, this.key({ mode: m, n: groups, slot, skip, smode: mode + 1 }));
+    }
     const two = (d: LvData): [number, number] => [this.key({ ...d, skip: 0 }), this.key({ ...d, skip: 1 })];
     this.sl = {
       level,
@@ -363,14 +440,19 @@ export class GpuMultigrid {
         maxx: red(2, 0, seg.X, 22),
         bb: red(0, seg.B, seg.B, 23),
       },
+      redScal,
       scalars: [0, 1, 2, 3, 4, 5, 6, 7].map((mode) => this.key({ mode, slot: 999 })),
-      zeroX: this.key({ x: seg.X, n, mode: 9 }),
+      prep: [
+        this.key({ nx: this.nx, ny: this.ny, x: seg.X, n: this.opElements, mode: 0, slot: 998 }),
+        this.key({ nx: this.nx, ny: this.ny, x: seg.X, n: this.opElements, mode: 1, slot: 998 }),
+      ],
       groups,
     };
     const ph = this.slotPhase;
-    for (const k of [...this.sl.cg, ...this.sl.cg1, this.sl.zeroX]) ph[k] = "cg-vektor";
+    for (const k of [...this.sl.cg, ...this.sl.cg1, ...this.sl.prep]) ph[k] = "cg-vektor";
     for (const pairs of Object.values(this.sl.red)) for (const [a, b] of pairs) ph[a] = ph[b] = "reduktion";
     for (const k of this.sl.scalars) ph[k] = "reduktion";
+    for (const k of redScal.values()) ph[k] = "reduktion";
     for (const set of level)
       set.forEach((s, l) => {
         const name = `mg-L${l}`;
@@ -394,12 +476,12 @@ export class GpuMultigrid {
   }
 
   private grid2(nx: number, ny: number): [number, number] {
-    return [Math.ceil(nx / WG2), Math.ceil(ny / WG2)];
+    return [Math.ceil(nx / WGX), Math.ceil(ny / WGY)];
   }
 
   /** Workgroups eines Farb-Halbschritts: nur die Zellen einer Farbe (⌈nx/2⌉ je Zeile, Task_65) */
   private gridColor(nx: number, ny: number): [number, number] {
-    return [Math.ceil(Math.ceil(nx / 2) / WG2), Math.ceil(ny / WG2)];
+    return [Math.ceil(Math.ceil(nx / 2) / WGX), Math.ceil(ny / WGY)];
   }
 
   /** Grobe Ebenen aus dem Operator der feinsten Ebene neu aufbauen (nur bei Problemänderung). */
@@ -409,6 +491,18 @@ export class GpuMultigrid {
       const s = this.sl.level[0]?.[l]?.down as number;
       this.disp(pass, "coarsen", s, 0, ...this.grid2(C.nx, C.ny));
     }
+    this.prepared = -1;
+  }
+
+  /**
+   * Kompakten Operator für den Parametersatz `prm` vorbereiten (Task_70), falls er nicht schon dafür vorliegt;
+   * `zeroX`: immer vorbereiten und zugleich x nullen (Beginn eines Lösevorgangs, ersetzt das Nullsetzen).
+   * Die Verfolgung setzt voraus, dass kodierte Arbeit in Kodierreihenfolge übermittelt wird.
+   */
+  private ensurePrepared(pass: GPUComputePassEncoder, prm: ParamSlot, zeroX = false): void {
+    if (!zeroX && this.prepared === prm) return;
+    this.disp(pass, "prep", this.sl.prep[zeroX ? 1 : 0], prm, Math.ceil(this.opElements / WG1));
+    this.prepared = prm;
   }
 
   /**
@@ -417,6 +511,7 @@ export class GpuMultigrid {
    * CG-Iteration, nach Konvergenz übersprungen.
    */
   encodeVCycle(pass: GPUComputePassEncoder, prm: ParamSlot, skip: 0 | 1 = 0, l = 0): void {
+    if (l === 0) this.ensurePrepared(pass, prm);
     const s = this.sl.level[skip]?.[l] as (typeof this.sl.level)[number][number];
     if (l === this.coarseLevel) {
       this.disp(pass, "coarse_vcycle", s.coarse, prm, 1);
@@ -439,15 +534,24 @@ export class GpuMultigrid {
     }
   }
 
-  private reduce(
-    pass: GPUComputePassEncoder,
-    which: keyof typeof this.sl.red,
-    prm: ParamSlot,
-    skip: 0 | 1 = 0,
-  ): void {
-    const [a, b] = this.sl.red[which][skip] as [number, number];
+  /** Reduktion `which`; `scal` ≥ 0: Skalarschritt im selben Dispatch wie die Endsumme (Task_70). */
+  private reduce(pass: GPUComputePassEncoder, which: Red, prm: ParamSlot, skip: 0 | 1 = 0, scal = -1): void {
+    const [a] = this.sl.red[which][skip] as [number, number];
     this.disp(pass, "red_partial", a, prm, this.sl.groups);
-    this.disp(pass, "red_final", b, prm, 1);
+    this.reduceFinal(pass, which, prm, skip, scal);
+  }
+
+  private reduceFinal(
+    pass: GPUComputePassEncoder,
+    which: Red,
+    prm: ParamSlot,
+    skip: 0 | 1,
+    scal: number,
+  ): void {
+    const [, b] = this.sl.red[which][skip] as [number, number];
+    const slot = scal >= 0 ? this.sl.redScal.get(`${which}-${skip}-${scal}`) : b;
+    if (slot === undefined) throw new Error(`Mehrgitter: kein Slot für ${which}/${skip}/${scal}`);
+    this.disp(pass, "red_final", slot, prm, 1);
   }
 
   private scal(pass: GPUComputePassEncoder, mode: number, prm: ParamSlot): void {
@@ -463,12 +567,11 @@ export class GpuMultigrid {
 
   /** Beginn: x = 0, r = b, ‖b‖, z = B r, p = z. */
   encodeBegin(pass: GPUComputePassEncoder, prm: ParamSlot): void {
-    this.disp(pass, "zero", this.sl.zeroX, prm, Math.ceil(this.n / WG1));
+    this.ensurePrepared(pass, prm, true);
     this.cg2(pass, "cg_residual", prm);
     this.reduce(pass, "bb", prm);
     this.encodeVCycle(pass, prm);
-    this.reduce(pass, "rz", prm);
-    this.scal(pass, 0, prm);
+    this.reduce(pass, "rz", prm, 0, 0);
     this.cg1(pass, "cg_p", prm);
   }
 
@@ -477,14 +580,15 @@ export class GpuMultigrid {
    * kehren dann sofort zurück, Task_65 – ihr Ergebnis würde nicht verwendet).
    */
   encodeIterations(pass: GPUComputePassEncoder, prm: ParamSlot, count: number): void {
+    this.ensurePrepared(pass, prm);
     for (let k = 0; k < count; k++) {
-      this.cg2(pass, "cg_apply", prm, 1);
-      this.reduce(pass, "pq", prm, 1);
-      this.scal(pass, 1, prm);
+      // q = A p samt Teilsummen p·q in einem Dispatch, Endsumme samt α in einem (Task_70)
+      const [pq] = this.sl.red.pq[1] as [number, number];
+      this.disp(pass, "cg_apply_pq", pq, prm, this.sl.groups);
+      this.reduceFinal(pass, "pq", prm, 1, 1);
       this.cg1(pass, "cg_xr", prm, 1);
       this.encodeVCycle(pass, prm, 1);
-      this.reduce(pass, "rz", prm, 1);
-      this.scal(pass, 3, prm);
+      this.reduce(pass, "rz", prm, 1, 3);
       this.cg1(pass, "cg_p", prm, 1);
     }
   }
@@ -494,11 +598,11 @@ export class GpuMultigrid {
    * mit diesem r, z möglich).
    */
   encodeFinish(pass: GPUComputePassEncoder, prm: ParamSlot): void {
+    this.ensurePrepared(pass, prm);
     this.cg2(pass, "cg_residual", prm);
     this.encodeVCycle(pass, prm);
     this.reduce(pass, "rz", prm);
-    this.reduce(pass, "dx", prm);
-    this.scal(pass, 4, prm);
+    this.reduce(pass, "dx", prm, 0, 4);
   }
 
   /** Neustart mit dem wahren Residuum (nach `encodeFinish` mit Status 2). */
@@ -509,16 +613,15 @@ export class GpuMultigrid {
 
   /** Grobkorrektur entlang der Konstanten: Σ r = 0 auf aktiven Zellen (exakte Bilanz, Abschnitt 3.4). */
   encodeDeflate(pass: GPUComputePassEncoder, prm: ParamSlot): void {
+    this.ensurePrepared(pass, prm);
     this.reduce(pass, "sumr", prm);
-    this.reduce(pass, "sink", prm);
-    this.scal(pass, 5, prm);
+    this.reduce(pass, "sink", prm, 0, 5);
     this.cg1(pass, "cg_deflate", prm);
   }
 
   /** Statistik für die Ampel: max |x|, Status, Iterationen (nach encodeFinish). */
   encodeStats(pass: GPUComputePassEncoder, prm: ParamSlot): void {
-    this.reduce(pass, "maxx", prm);
-    this.scal(pass, 7, prm);
+    this.reduce(pass, "maxx", prm, 0, 7);
   }
 
   /** Vollständiger Lösevorgang mit fester Iterationszahl in einem Pass (Zeitschritte ohne Readback). */
@@ -580,7 +683,8 @@ export class GpuMultigrid {
   }
 
   destroy(): void {
-    for (const b of [this.opsBuffer, this.vBuffer, this.sc, this.lvBuf, this.prmBuf]) b.destroy();
+    for (const b of [this.opsBuffer, this.vBuffer, this.sc, this.lvBuf, this.prmBuf, ...this.compact])
+      b.destroy();
     this.staging?.destroy();
   }
 }

@@ -5,8 +5,15 @@
 // Speicher: `ops` = Operatoren aller Ebenen hintereinander (vec4: cap, s0, wx Ost, wy Nord; s0 < 0 =
 // inaktive Zelle); `v` = alle Vektoren (CG-Segmente X, R, P, Q, B, Z der feinsten Ebene, danach je
 // grober Ebene b und x); `sc` = CG-Skalare, Reduktionsergebnisse, Statistik und Teilsummen.
+// Kompakter Operator (Task_70, „Diagonale vorhalten“): `cd` = Diagonale, `cs` = σ·cap + s0, `cw` = (wx, wy), gleiche
+// Indizes wie `ops`, je Lösevorgang aus `ops` und σ vorbereitet (`prep`); inaktive Zellen cd = cs = −1. Glätter,
+// Restriktion, Prolongation und CG-Kerne lesen nur die Teile, die sie brauchen (Glätter 12 statt 16 Byte je Zelle,
+// Prolongation 4 statt 16), mit denselben f32-Werten wie vorher – bitgleich.
 
 const WG2: u32 = 16u;
+/// Workgroup der 2D-Zellkerne (Task_70 gemessen: 32 × 8 und 64 × 4 gleich schnell, 8 × 8 langsamer – 16 × 16 bleibt)
+const WGX: u32 = 16u;
+const WGY: u32 = 16u;
 const WG1: u32 = 256u;
 
 // Skalare in sc
@@ -67,7 +74,8 @@ struct Lv {
   slot: u32,
   /// 1 = Dispatch innerhalb einer CG-Iteration: nach S_DONE sofort zurück (Task_65, wirkungslos)
   skip: u32,
-  _p1: u32,
+  /// red_final: anschließend CG-Skalarschritt smode − 1 im selben Dispatch (0 = keiner, Task_70)
+  smode: u32,
   _p2: u32,
 }
 
@@ -84,6 +92,9 @@ struct Params {
 @group(0) @binding(0) var<storage, read_write> ops: array<vec4f>;
 @group(0) @binding(1) var<storage, read_write> v: array<f32>;
 @group(0) @binding(2) var<storage, read_write> sc: array<f32>;
+@group(0) @binding(3) var<storage, read_write> cd: array<f32>;
+@group(0) @binding(4) var<storage, read_write> cs: array<f32>;
+@group(0) @binding(5) var<storage, read_write> cw: array<vec2f>;
 
 @group(1) @binding(0) var<uniform> lv: Lv;
 @group(1) @binding(1) var<uniform> prm: Params;
@@ -114,40 +125,30 @@ fn is_active(o: vec4f) -> bool {
 fn diag_at(op: u32, nx: u32, i: u32, j: u32) -> f32 {
   let p = j * nx + i;
   let o = ops[op + p];
-  var d = prm.sigma * o.x + o.y + o.z + o.w;
+  var d = prm.sigma * o.x + o.y + rnd(o.z) + rnd(o.w);
   if (i > 0u) {
-    d = d + ops[op + p - 1u].z;
+    d = d + rnd(ops[op + p - 1u].z);
   }
   if (j > 0u) {
-    d = d + ops[op + p - nx].w;
+    d = d + rnd(ops[op + p - nx].w);
   }
   return d;
 }
 
-/// Σ w x_N der Zeile (i, j), x ab Offset `x`.
-fn off_sum(op: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32) -> f32 {
-  let p = j * nx + i;
-  let o = ops[op + p];
-  var s = 0.0;
-  if (i + 1u < nx) {
-    s = s + o.z * v[x + p + 1u];
-  }
-  if (i > 0u) {
-    s = s + ops[op + p - 1u].z * v[x + p - 1u];
-  }
-  if (j + 1u < ny) {
-    s = s + o.w * v[x + p + nx];
-  }
-  if (j > 0u) {
-    s = s + ops[op + p - nx].w * v[x + p - nx];
-  }
-  return s;
+// Gewichte des kompakten Operators. Experiment f16 (Task_70, Schalter `f16Weights` in multigrid.ts): eine Variante
+// dieses Moduls ersetzt die drei Funktionen (Gewichte als vec2<f16>, Diagonale aus den gerundeten Gewichten).
+fn rnd(x: f32) -> f32 {
+  return x;
+}
+fn wgt(k: u32) -> vec2f {
+  return cw[k];
+}
+fn store_wgt(k: u32, a: f32, b: f32) {
+  cw[k] = vec2f(a, b);
 }
 
-/// (A x)_p in Flussform (σ cap + s0) x_p + Σ w (x_p − x_N); inaktive Zeilen: Identität. Die Flussform
-/// vermeidet die Auslöschung diag·x_p − Σ w x_N (Task_04, Fallstrick 2): Rundung ∝ Flussbeträge statt
-/// ∝ diag·|x| – sonst läge die f32-Grenze des Residuums bei Metall (großes diag) weit über der Toleranz.
-fn apply_at(op: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32) -> f32 {
+/// (A x)_p mit den f32-Gewichten aus `ops` (nur Variante f16: CG-Residuum und A p rechnen mit dem genauen Operator)
+fn apply_ops(op: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32) -> f32 {
   let p = j * nx + i;
   let o = ops[op + p];
   let xp = v[x + p];
@@ -170,11 +171,95 @@ fn apply_at(op: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32) -> f32 {
   return r;
 }
 
+/// Σ w x_N der Zeile (i, j), x ab Offset `x` (kompakter Operator ab `op`).
+fn off_sum(op: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32) -> f32 {
+  let p = j * nx + i;
+  let o = wgt(op + p);
+  var s = 0.0;
+  if (i + 1u < nx) {
+    s = s + o.x * v[x + p + 1u];
+  }
+  if (i > 0u) {
+    s = s + wgt(op + p - 1u).x * v[x + p - 1u];
+  }
+  if (j + 1u < ny) {
+    s = s + o.y * v[x + p + nx];
+  }
+  if (j > 0u) {
+    s = s + wgt(op + p - nx).y * v[x + p - nx];
+  }
+  return s;
+}
+
+/// (A x)_p in Flussform (σ cap + s0) x_p + Σ w (x_p − x_N); inaktive Zeilen: Identität. Die Flussform
+/// vermeidet die Auslöschung diag·x_p − Σ w x_N (Task_04, Fallstrick 2): Rundung ∝ Flussbeträge statt
+/// ∝ diag·|x| – sonst läge die f32-Grenze des Residuums bei Metall (großes diag) weit über der Toleranz.
+/// Liest den kompakten Operator (cs = σ cap + s0, cw).
+fn apply_at(op: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32) -> f32 {
+  let p = j * nx + i;
+  let s0 = cs[op + p];
+  let xp = v[x + p];
+  if (s0 < 0.0) {
+    return xp;
+  }
+  let o = wgt(op + p);
+  var r = s0 * xp;
+  if (i + 1u < nx) {
+    r = r + o.x * (xp - v[x + p + 1u]);
+  }
+  if (i > 0u) {
+    r = r + wgt(op + p - 1u).x * (xp - v[x + p - 1u]);
+  }
+  if (j + 1u < ny) {
+    r = r + o.y * (xp - v[x + p + nx]);
+  }
+  if (j > 0u) {
+    r = r + wgt(op + p - nx).y * (xp - v[x + p - nx]);
+  }
+  return r;
+}
+
+/// Kompakten Operator aller Ebenen aus `ops` und σ vorbereiten (Task_70); lv.n = Elemente aller Ebenen, lv.nx/ny =
+/// feinste Ebene, lv.x/lv.slot: zugleich x der feinsten Ebene nullen (Beginn eines Lösevorgangs, ersetzt `zero`),
+/// wenn lv.mode = 1. Ebenenfolge wie in multigrid.ts (Seiten ⌈·/2⌉, Operator direkt hinter der feineren Ebene).
+@compute @workgroup_size(WG1)
+fn prep(@builtin(global_invocation_id) gid: vec3u) {
+  let e = gid.x;
+  if (lv.mode == 1u && e < lv.nx * lv.ny) {
+    v[lv.x + e] = 0.0;
+  }
+  if (e >= lv.n) {
+    return;
+  }
+  var nx = lv.nx;
+  var ny = lv.ny;
+  var op = 0u;
+  loop {
+    let m = nx * ny;
+    if (e < op + m || (nx <= 1u && ny <= 1u)) {
+      break;
+    }
+    op = op + m;
+    nx = (nx + 1u) / 2u;
+    ny = (ny + 1u) / 2u;
+  }
+  let p = e - op;
+  let o = ops[e];
+  store_wgt(e, o.z, o.w);
+  if (!is_active(o)) {
+    cd[e] = -1.0;
+    cs[e] = -1.0;
+    return;
+  }
+  cd[e] = max(diag_at(op, nx, p % nx, p / nx), 0.0);
+  cs[e] = prm.sigma * o.x + o.y;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Hierarchie
 
 /// Galerkin-Vergröberung über 2×2-Aggregate (Abschnitt 3.2): cap, s0 summiert, Flächen summiert·wscale.
-@compute @workgroup_size(WG2, WG2)
+@compute @workgroup_size(WGX, WGY)
 fn coarsen(@builtin(global_invocation_id) gid: vec3u) {
   let I = gid.x;
   let J = gid.y;
@@ -221,26 +306,18 @@ fn coarsen(@builtin(global_invocation_id) gid: vec3u) {
 // ---------------------------------------------------------------------------------------------
 // V-Zyklus
 
-@compute @workgroup_size(WG1)
-fn zero(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x < lv.n) {
-    v[lv.x + gid.x] = 0.0;
-  }
-}
-
 /// Halbdurchlauf Rot-Schwarz-Gauß-Seidel an der Zelle (i, j) einer Ebene, in place. `first`: erster Halbschritt
-/// nach Startwert x = 0 – die Nachbarn (andere Farbe) sind 0, x wird nicht gelesen (ersetzt `zero`, Task_65).
+/// nach Startwert x = 0 – die Nachbarn (andere Farbe) sind 0, x wird nicht gelesen (ersetzt das Nullsetzen, Task_65).
 fn rbgs_cell(op: u32, b: u32, x: u32, nx: u32, ny: u32, i: u32, j: u32, first: bool) {
   let p = j * nx + i;
   var xn = 0.0;
-  if (is_active(ops[op + p])) {
-    let d = diag_at(op, nx, i, j);
-    if (d > 0.0) {
-      if (first) {
-        xn = (v[b + p] + 0.0) / d;
-      } else {
-        xn = (v[b + p] + off_sum(op, x, nx, ny, i, j)) / d;
-      }
+  // inaktiv: cd = −1; aktiv mit Diagonale 0: cd = 0 (beides x = 0 wie vorher)
+  let d = cd[op + p];
+  if (d > 0.0) {
+    if (first) {
+      xn = (v[b + p] + 0.0) / d;
+    } else {
+      xn = (v[b + p] + off_sum(op, x, nx, ny, i, j)) / d;
     }
   }
   v[x + p] = xn;
@@ -252,7 +329,7 @@ fn color_col(gx: u32, j: u32) -> u32 {
 }
 
 /// Halbdurchlauf Rot-Schwarz-Gauß-Seidel (Farbe lv.mode), in place; ein Thread je Zelle dieser Farbe.
-@compute @workgroup_size(WG2, WG2)
+@compute @workgroup_size(WGX, WGY)
 fn rbgs(@builtin(global_invocation_id) gid: vec3u) {
   if (skipped()) {
     return;
@@ -266,7 +343,7 @@ fn rbgs(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 /// erster Halbschritt des V-Zyklus auf einer Ebene (Startwert x = 0, Farbe lv.mode)
-@compute @workgroup_size(WG2, WG2)
+@compute @workgroup_size(WGX, WGY)
 fn rbgs_first(@builtin(global_invocation_id) gid: vec3u) {
   if (skipped()) {
     return;
@@ -294,7 +371,7 @@ fn restrict_cell(op: u32, b: u32, x: u32, nx: u32, ny: u32, bc: u32, nxc: u32, I
         continue;
       }
       let p = j * nx + i;
-      if (is_active(ops[op + p])) {
+      if (cs[op + p] >= 0.0) {
         s = s + (v[b + p] - apply_at(op, x, nx, ny, i, j));
       }
     }
@@ -302,7 +379,7 @@ fn restrict_cell(op: u32, b: u32, x: u32, nx: u32, ny: u32, bc: u32, nxc: u32, I
   v[bc + J * nxc + I] = s;
 }
 
-@compute @workgroup_size(WG2, WG2)
+@compute @workgroup_size(WGX, WGY)
 fn restrict_res(@builtin(global_invocation_id) gid: vec3u) {
   if (skipped()) {
     return;
@@ -318,12 +395,12 @@ fn restrict_res(@builtin(global_invocation_id) gid: vec3u) {
 /// x += P x_c (stückweise konstant, nur aktive Zellen) an der Zelle (i, j).
 fn prolong_cell(op: u32, x: u32, nx: u32, xc: u32, nxc: u32, i: u32, j: u32) {
   let p = j * nx + i;
-  if (is_active(ops[op + p])) {
+  if (cd[op + p] >= 0.0) {
     v[x + p] = v[x + p] + v[xc + (j >> 1u) * nxc + (i >> 1u)];
   }
 }
 
-@compute @workgroup_size(WG2, WG2)
+@compute @workgroup_size(WGX, WGY)
 fn prolong(@builtin(global_invocation_id) gid: vec3u) {
   if (skipped()) {
     return;
@@ -431,23 +508,40 @@ fn coarse_vcycle(@builtin(local_invocation_index) t: u32) {
 // ---------------------------------------------------------------------------------------------
 // CG auf der feinsten Ebene (Segmente: X 0, R n, P 2n, Q 3n, B 4n, Z 5n; Operator ab 0)
 
-/// q = A p (lv.b = Quelle, lv.x = Ziel)
-@compute @workgroup_size(WG2, WG2)
-fn cg_apply(@builtin(global_invocation_id) gid: vec3u) {
-  if (skipped()) {
-    return;
+/// q_k = (A p)_k, Rückgabe p_k·q_k (0 außerhalb)
+fn apply_pq(k: u32, n: u32) -> f32 {
+  if (k >= n) {
+    return 0.0;
   }
-  let i = gid.x;
-  let j = gid.y;
-  if (i >= lv.nx || j >= lv.ny) {
+  let q = apply_at(0u, 2u * n, lv.nx, lv.ny, k % lv.nx, k / lv.nx);
+  v[3u * n + k] = q;
+  return v[2u * n + k] * q;
+}
+
+/// q = A p und zugleich die Teilsummen von p·q (Task_70): eine Workgroup rechnet die 512 Elemente, deren Teilsumme
+/// sie bildet – dieselbe Summationsreihenfolge wie `red_partial` (bitgleich), ohne p und q erneut zu lesen.
+@compute @workgroup_size(WG1)
+fn cg_apply_pq(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u) {
+  if (skipped_uniform(t)) {
     return;
   }
   let n = lv.nx * lv.ny;
-  v[3u * n + j * lv.nx + i] = apply_at(0u, 2u * n, lv.nx, lv.ny, i, j);
+  let base = wg.x * (2u * WG1);
+  sh[t] = apply_pq(base + t, n) + apply_pq(base + t + WG1, n);
+  workgroupBarrier();
+  for (var s = WG1 / 2u; s > 0u; s = s >> 1u) {
+    if (t < s) {
+      sh[t] = sh[t] + sh[t + s];
+    }
+    workgroupBarrier();
+  }
+  if (t == 0u) {
+    sc[PART + wg.x] = sh[0];
+  }
 }
 
 /// r = b − A x (inaktive Zellen 0)
-@compute @workgroup_size(WG2, WG2)
+@compute @workgroup_size(WGX, WGY)
 fn cg_residual(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   let j = gid.y;
@@ -457,7 +551,7 @@ fn cg_residual(@builtin(global_invocation_id) gid: vec3u) {
   let n = lv.nx * lv.ny;
   let p = j * lv.nx + i;
   var r = 0.0;
-  if (is_active(ops[p])) {
+  if (cs[p] >= 0.0) {
     r = v[4u * n + p] - apply_at(0u, 0u, lv.nx, lv.ny, i, j);
   }
   v[n + p] = r;
@@ -501,13 +595,13 @@ fn cg_deflate(@builtin(global_invocation_id) gid: vec3u) {
   if (p >= n) {
     return;
   }
-  let o = ops[p];
-  if (!is_active(o)) {
+  let s0 = cs[p];
+  if (s0 < 0.0) {
     return;
   }
   let g = sc[S_GAMMA];
   v[p] = v[p] + g;
-  v[n + p] = v[n + p] - g * (prm.sigma * o.x + o.y);
+  v[n + p] = v[n + p] - g * s0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -523,12 +617,12 @@ fn red_load(k: u32) -> f32 {
     }
     case 1u: {
       // diag_p·x_p²: Energie der f32-Rundung von x (Darstellungsgrenze des wahren η, Abschnitt 4.2)
-      let o = ops[k];
-      if (!is_active(o)) {
+      let d = cd[k];
+      if (d < 0.0) {
         return 0.0;
       }
       let xp = v[lv.x + k];
-      return diag_at(0u, lv.nx, k % lv.nx, k / lv.nx) * xp * xp;
+      return d * xp * xp;
     }
     case 2u: {
       return abs(v[lv.x + k]);
@@ -538,11 +632,11 @@ fn red_load(k: u32) -> f32 {
     }
     default: {
       // Senke σ cap + s0 aktiver Zellen
-      let o = ops[k];
-      if (!is_active(o)) {
+      let s0 = cs[k];
+      if (s0 < 0.0) {
         return 0.0;
       }
-      return prm.sigma * o.x + o.y;
+      return s0;
     }
   }
 }
@@ -573,26 +667,31 @@ fn red_partial(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) w
   }
 }
 
-/// Eine Workgroup reduziert lv.n Teilsummen nach sc[lv.slot].
+/// Eine Workgroup reduziert lv.n Teilsummen nach sc[lv.slot]; lv.smode > 0: danach CG-Skalarschritt lv.smode − 1
+/// (Task_70: spart den Dispatch von `scalars`; nach Konvergenz in einer CG-Iteration entfällt nur die Reduktion –
+/// der Skalarschritt läuft wie vorher und liest dann den alten Wert, den er nicht verwendet).
 @compute @workgroup_size(WG1)
 fn red_final(@builtin(local_invocation_index) t: u32) {
-  if (skipped_uniform(t)) {
-    return;
-  }
-  var acc = 0.0;
-  for (var k = t; k < lv.n; k = k + WG1) {
-    acc = combine(acc, sc[PART + k]);
-  }
-  sh[t] = acc;
-  workgroupBarrier();
-  for (var s = WG1 / 2u; s > 0u; s = s >> 1u) {
-    if (t < s) {
-      sh[t] = combine(sh[t], sh[t + s]);
+  let skip = skipped_uniform(t);
+  if (!skip) {
+    var acc = 0.0;
+    for (var k = t; k < lv.n; k = k + WG1) {
+      acc = combine(acc, sc[PART + k]);
     }
+    sh[t] = acc;
     workgroupBarrier();
+    for (var s = WG1 / 2u; s > 0u; s = s >> 1u) {
+      if (t < s) {
+        sh[t] = combine(sh[t], sh[t + s]);
+      }
+      workgroupBarrier();
+    }
+    if (t == 0u) {
+      sc[lv.slot] = sh[0];
+    }
   }
-  if (t == 0u) {
-    sc[lv.slot] = sh[0];
+  if (t == 0u && lv.smode != 0u) {
+    scalar_step(lv.smode - 1u);
   }
 }
 
@@ -601,7 +700,11 @@ fn red_final(@builtin(local_invocation_index) t: u32) {
 
 @compute @workgroup_size(1)
 fn scalars() {
-  switch lv.mode {
+  scalar_step(lv.mode);
+}
+
+fn scalar_step(mode: u32) {
+  switch mode {
     case 0u: {
       // Beginn: ‖b‖, r₀·z₀ (Bezug des Abbruchmaßes), β = 0
       sc[S_BNORM] = sqrt(max(sc[R_BB], 0.0));

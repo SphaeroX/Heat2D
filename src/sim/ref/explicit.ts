@@ -2,7 +2,7 @@
 // (Aufarbeitung Abschnitte 3.6 und 4.1).
 
 import type { Coefficients } from "./coefficients";
-import { diagonal, netHeatInflow } from "./operator";
+import { forEachDiagonal, netHeatInflow } from "./operator";
 
 export class StabilityError extends Error {
   constructor(
@@ -16,14 +16,53 @@ export class StabilityError extends Error {
 
 /** Δt_max = min über freie Zellen von Cap_p / D_p in s (Infinity, wenn keine freie Zelle gekoppelt ist). */
 export function maxStableDt(c: Coefficients): number {
-  const d = diagonal(c);
+  // Task_71: ohne Zwischenfeld (vorher `diagonal(c)` je Aufruf, also je RKL2-Schritt), Innenzellen ohne
+  // Randverzweigung; D_p in derselben Reihenfolge, min ist exakt → bitgleich
+  const { nx, ny } = c.grid;
+  const { fixed, cap, gx, gy } = c;
   let dtMax = Number.POSITIVE_INFINITY;
-  for (let p = 0; p < d.length; p++) {
-    if (c.fixed[p] === 1) continue;
-    const dp = d[p] ?? 0;
-    if (dp > 0) dtMax = Math.min(dtMax, (c.cap[p] ?? 0) / dp);
+  if (nx < 3 || ny < 3) {
+    forEachDiagonal(c, (p, dp) => {
+      if (fixed[p] !== 1 && dp > 0) dtMax = Math.min(dtMax, (cap[p] as number) / dp);
+    });
+    return dtMax;
+  }
+  dtMax = Math.min(rowStableDt(c, 0), rowStableDt(c, ny - 1));
+  const dl = c.depth;
+  const dlA = dl ? dl.A : 0;
+  const nx1 = nx - 1;
+  for (let j = 1; j < ny - 1; j++) {
+    const row = j * nx;
+    dtMax = Math.min(dtMax, cellStableDt(c, 0, j), cellStableDt(c, nx1, j));
+    const end = row + nx1;
+    for (let p = row + 1, g = j * nx1 + 1; p < end; p++, g++) {
+      if (fixed[p] === 1) continue;
+      let d = 0;
+      d += gx[g - 1] as number;
+      d += gx[g] as number;
+      d += gy[p - nx] as number;
+      d += gy[p] as number;
+      if (dl) d += dlA;
+      if (d > 0) dtMax = Math.min(dtMax, (cap[p] as number) / d);
+    }
   }
   return dtMax;
+}
+
+/** Cap_p/D_p einer freien Zelle mit D_p > 0, sonst ∞ (allgemeine Randbehandlung wie `rowStableDt`). */
+function cellStableDt(c: Coefficients, i: number, j: number): number {
+  const { nx, ny } = c.grid;
+  const { gx, gy, cap, fixed } = c;
+  const { west, east, south, north } = c.sides;
+  const p = j * nx + i;
+  if (fixed[p] === 1) return Number.POSITIVE_INFINITY;
+  let d = 0;
+  d += i > 0 ? (gx[j * (nx - 1) + i - 1] ?? 0) : (west.A[j] ?? 0);
+  d += i < nx - 1 ? (gx[j * (nx - 1) + i] ?? 0) : (east.A[j] ?? 0);
+  d += j > 0 ? (gy[p - nx] ?? 0) : (south.A[i] ?? 0);
+  d += j < ny - 1 ? (gy[p] ?? 0) : (north.A[i] ?? 0);
+  if (c.depth) d += c.depth.A;
+  return d > 0 ? (cap[p] ?? 0) / d : Number.POSITIVE_INFINITY;
 }
 
 /**

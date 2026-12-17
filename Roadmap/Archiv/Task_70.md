@@ -51,11 +51,22 @@ Erledigt: [`docs/research/Task_64-performance.md`](../../docs/research/Task_64-p
 
 ## Abschluss-Checkliste
 
-- [ ] "Research vorab" geprüft und verlinkt
-- [ ] Alle Akzeptanzkriterien erfüllt, Tests permanent in `tests/` und grün
-- [ ] Messwerte vorher/nachher in `docs/architecture.md` und in der Aufarbeitung eingetragen
-- [ ] "Erkenntnisse für Folge-Agenten" ausgefüllt
-- [ ] Folge-Tasks und `Roadmap/README.md` geprüft und angepasst
-- [ ] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
+- [x] "Research vorab" geprüft und verlinkt
+- [x] Alle Akzeptanzkriterien erfüllt, Tests permanent in `tests/` und grün
+- [x] Messwerte vorher/nachher in `docs/architecture.md` und in der Aufarbeitung eingetragen
+- [x] "Erkenntnisse für Folge-Agenten" ausgefüllt
+- [x] Folge-Tasks und `Roadmap/README.md` geprüft und angepasst
+- [x] Datei ohne `RUN_` nach `Roadmap/Archiv/` verschoben
 
 ## Erkenntnisse für Folge-Agenten
+
+- **Ergebnis (2026-12-17, RTX 4080 Laptop, `tests/browser/sim/gpu/bandwidth.bench.test.ts`):** V-Zyklus 1024² 0,311 → 0,242 ms (−22 %), 2048² 3,151 → 2,450 ms (−22 %); CG-Iteration 1024² 0,400 → 0,317 ms (−21 %), 2048² 3,867 → 3,078 ms (−20 %). Teilschritt Hohlraum 512²/1024²/2048² 1,13/3,82/29,3 → 1,00/3,40/24,0 ms, gekoppelt 1,29/4,25/29,3 → 1,16/3,93/24,9 ms. `T_FAILED` = 0 (Bitgleichheit). Tabellen: `docs/architecture.md` „Messwerte Speicherbandbreite (Task_70)“, Aufarbeitung `docs/research/Task_64-performance.md` „Umsetzung Task_70“ (dort auch die Literatur zu Punkt 6).
+- **Alles Übernommene ist bitgleich** – Punkte 1 und 3 brauchten deshalb keine Toleranzen: die gefalteten Reduktionen bilden ihre Teilsummen über genau dieselben 512er-Blöcke in derselben Baumreihenfolge wie `red_partial`/`sum_b`. Wer weiter faltet, prüft mit `dispatch-diet-bitgleich` und `profile-bitgleich` (auch `HEAT2D_WEBGPU=swiftshader`); die Fixtures blieben unverändert.
+- **Der Hauptgewinn war Punkt 2, nicht Punkt 1:** Bytes je Zelle im V-Zyklus (kompakter Operator `cd`/`cs`/`cw`, `prep` je Lösevorgang, ersetzt das Nullsetzen). `prep` muss neu laufen, wenn sich `ops` oder σ ändern: `setParams` und `encodeRebuild` setzen `prepared` zurück. Wer `ops` an anderer Stelle beschreibt, muss ebenfalls zurücksetzen.
+- **r·z in den letzten Glätter-Halbschritt** geht nicht bitgleich (der Halbschritt rechnet nur eine Farbe) und wurde nicht gemacht. `red_final` trägt jetzt `smode` (Skalarschritt + 1) und rechnet den folgenden CG-Skalarschritt selbst.
+- **Workgroup-Größe:** nur der Leitungs-Stufenkern profitiert (64 × 4: RKL2 1024² −10 %); Mehrgitter, Strömung und Konvektion bleiben bei 16 × 16.
+- **`advect`+Stufe nicht fusioniert** (Entscheidung per Delegation): Obergrenze durch Weglassen von `advect` gemessen (≤ 2,6 % je gekoppeltem Teilschritt); der Stufenkern nutzt schon 8 Storage-Buffer.
+- **f16 (Punkt 6):** Der Testbrowser (Headless-Shell, `--disable-dawn-features=use_dxc`, FXC) hat **kein `shader-f16`**. Gemessen wurde mit dem installierten Chrome 159 über eine vorübergehende Vitest-Konfiguration (`executablePath`, ohne die DXC-Sperre). Ergebnis: Konvergenz wie f32, aber 1024² langsamer, weil A p im f16-Fall wieder `ops` liest. Deshalb nicht übernommen (Schalter `multigridF16`, Standard aus). Eine mögliche Verbesserung wäre ein f32-Gewichtsfeld nur für die feinste Ebene.
+- **Handzählung `profiler.test.ts`** auf Stand Task_70 umgestellt (Herleitung im Test; Entscheidung per Delegation wie in Task_65).
+- **Offen aus Task_65/66, nicht gemacht:** Nachführung des Iterationsbudgets (Maximum je Lösevorgang als Statistikfeld).
+- **Volle Suite:** Ein Lauf brach in `convection-benchmarks` mit Nu = NaN nach 1584 s ab (Gerät hing). Allein gerechnet ist der Fall exakt der dokumentierte Wert (Nu 8,8421, 406 s). Bei solchen Ausreißern den Fall einzeln wiederholen, bevor man den Code verdächtigt.

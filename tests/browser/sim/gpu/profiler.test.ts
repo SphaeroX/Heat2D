@@ -68,17 +68,24 @@ function coarseStart(n: number): number {
 // Dispatch → vCycle = c·(4·sweeps + 2) + 1 mit c = Anzahl Ebenen > 32² → 512²: 4·10 + 1 = 41, Teilschritt 312.
 /** V-Zyklus bei quadratischem Gitter n² (Stand Task_65) */
 const vCycle = (n: number, sweeps: number) => coarseStart(n) * (4 * sweeps + 2) + 1;
-/** Druck-MGPCG mit `it` Iterationen: Beginn, Iterationen, Abschluss, Deflation, Statistik */
+// Stand Task_70 (Entscheidung per Delegation: der Task verlangt das Falten von Reduktionen und Mittelwertabzug, das
+// die Dispatch-Struktur ändert; die Zählung bleibt exakt): Beginn = kompakten Operator vorbereiten und x nullen (1,
+// ersetzt das Nullsetzen), Residuum, ‖b‖ (2), V-Zyklus, r·z samt Skalarschritt (2), p (1); Iteration = A p samt
+// Teilsummen p·q (1), Endsumme samt α (1), x/r (1), V-Zyklus, r·z samt β (2), p (1); Abschluss = Residuum,
+// V-Zyklus, r·z (2), Σ diag x² samt Status (2); Deflation = Σ r (2), Σ Senke samt γ (2), Korrektur (1); Statistik =
+// max |x| samt Ampel (2). Strömung: Divergenz samt Teilsummen von b (1); singulär + Endsumme, b − b̄, Σ φ (2),
+// Endsumme (φ − φ̄ rechnet die Korrektur) = + 4 statt + 6. → 512² Kanal Interaktiv 296 statt 312.
+/** Druck-MGPCG mit `it` Iterationen: Beginn, Iterationen, Abschluss, Deflation, Statistik (Stand Task_70) */
 function pressureSolve(n: number, sweeps: number, it: number): number {
   const V = vCycle(n, sweeps);
-  const begin = 1 + 1 + 2 + V + 2 + 1 + 1;
-  const iter = 1 + 2 + 1 + 1 + V + 2 + 1 + 1;
-  const finish = 1 + V + 2 + 2 + 1;
-  return begin + it * iter + finish + (2 + 2 + 1 + 1) + (2 + 1);
+  const begin = 1 + 1 + 2 + V + 2 + 1;
+  const iter = 1 + 1 + 1 + V + 2 + 1;
+  const finish = 1 + V + 2 + 2;
+  return begin + it * iter + finish + (2 + 2 + 1) + 2;
 }
-/** Strömungsteilschritt: CFL (2), Stufen (2), Divergenz, Druck, Korrektur, Uhr; singulär +6 (Mittelwerte) */
+/** Strömungsteilschritt: CFL (2), Stufen (2), Divergenz, Druck, Korrektur, Uhr; singulär +4 (Mittelwerte, Task_70) */
 const flowSubstep = (n: number, it: number, singular: boolean) =>
-  2 + 2 + 1 + pressureSolve(n, 2, it) + 1 + 1 + (singular ? 6 : 0);
+  2 + 2 + 1 + pressureSolve(n, 2, it) + 1 + 1 + (singular ? 4 : 0);
 
 describe("GPU-Profiler (Task_64)", () => {
   it("GpuContext fordert timestamp-query an, wenn der Adapter es hat", async () => {
@@ -152,7 +159,7 @@ describe("GPU-Profiler (Task_64)", () => {
   }, 120_000);
 
   // Stand Task_65: Pass-Struktur nach der Dispatch-Diät (vorher „Interaktiv ≈ 660“, Herleitung oben bei vCycle)
-  it("Dispatch-Zähler je Teilschritt 512² = Handzählung (Interaktiv 312, Stand Task_65)", async () => {
+  it("Dispatch-Zähler je Teilschritt 512² = Handzählung (Interaktiv 296, Stand Task_70)", async () => {
     const { device } = await timestampDevice();
     const n = 512;
     const L = levelsOf(n);
@@ -168,7 +175,7 @@ describe("GPU-Profiler (Task_64)", () => {
     };
     const kanal = await per("kanal", "interactive");
     expect(kanal.dispatches / 2).toBe(flowSubstep(n, it, false));
-    expect(flowSubstep(n, it, false)).toBe(312); // Stand Task_64: 660
+    expect(flowSubstep(n, it, false)).toBe(296); // Stand Task_64: 660, Task_65: 312
     // Ebenen ≤ 32² (Phase der ersten Grobebene): ein Dispatch je V-Zyklus, 2 + it V-Zyklen je Lösevorgang;
     // gröbere Ebenen haben keine eigenen Dispatches mehr (Stand Task_64: gröbste Ebene 8 RBGS je V-Zyklus)
     expect(lc).toBe(4);

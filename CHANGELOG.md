@@ -4,6 +4,13 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.7.0] – 2026-12-17
+
+### Geändert
+
+- **Schnellerer Drucklöser ab 1024²:** Der Mehrgitter-Löser liest weniger Daten je Zelle (vorbereitete Diagonale, gefaltete Summen und Mittelwertabzug). V-Zyklus und CG-Iteration sind bei 1024² und 2048² etwa 20 % schneller, Strömung 1024² ≈ 248 → 278 Teilschritte/s, 512² ≈ 796 → 895. Die Ergebnisse sind bitgleich zu vorher.
+- **CPU-Modus ohne WebGPU deutlich schneller:** Der Leitungskern rechnet Innenzellen ohne Randverzweigung und legt keine Arbeitsfelder mehr je Schritt an (RKL2-Schritt 256² ≈ 12,5 → 5,1 ms, bitgleich); der nächste Rechenauftrag geht vor dem Zeichnen an den Worker. 256² läuft jetzt mit 60 statt 30 Bildern/s.
+
 ## [1.6.0] – 2026-12-17
 
 ### Geändert

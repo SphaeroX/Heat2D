@@ -418,7 +418,14 @@ export class CpuRuntime implements Runtime {
     if (this.destroyed) return;
     this.raf = requestAnimationFrame(this.frame);
     this.frameNo++;
+    // Task_71: erst den nächsten Auftrag schicken, dann zeichnen – der Worker rechnet, während der Haupt-Thread
+    // das vorige Bild zeichnet (256²: ≈ 8 ms Zeichnen + ≈ 12 ms Rechnen nacheinander passten nicht in 16,7 ms)
+    this.request();
     if (this.latest && (this.latest !== this.drawn || this.redraw)) this.draw(this.latest);
+  };
+
+  /** Nächsten Bildauftrag an den Worker schicken, falls keiner unterwegs ist und etwas zu rechnen ist. */
+  private request(): void {
     if (this.inflight || this.steadyBusy || !this.applied || this.applied !== this.scene) return;
     if (!this.running && !this.needData && this.stepPending === 0) return;
     let steps = this.stepPending;
@@ -450,7 +457,7 @@ export class CpuRuntime implements Runtime {
       .finally(() => {
         this.inflight = null;
       });
-  };
+  }
 
   private receive(f: CpuFrame, steps: number, sentAt: number): void {
     this.latest = f;

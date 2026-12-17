@@ -92,7 +92,8 @@ fn nforce(nd: Node) -> f32 {
 @group(0) @binding(7) var<storage, read_write> CLK: array<f32>;
 @group(0) @binding(8) var<storage, read_write> MG: array<f32>;
 @group(0) @binding(9) var<storage, read_write> SPD: array<f32>;
-@group(0) @binding(10) var<storage, read> OPS: array<vec4f>;
+/// Aktivität der Druckzellen (s0 des Druckoperators, inaktiv −1; Task_70: 4 statt 16 Byte je Zelle)
+@group(0) @binding(10) var<storage, read> ACT: array<f32>;
 
 @group(1) @binding(0) var<uniform> prm: Prm;
 
@@ -565,16 +566,10 @@ fn outlet_rhs(side: u32, s: u32, un: f32, theta: f32, wgt: f32, dt: f32) -> f32 
   return wgt * ph;
 }
 
-/// b = −Div_θ(u*) (+ Auslass-Dirichlet) nach MG[segb + p]
-@compute @workgroup_size(WG2, WG2)
-fn divergence(@builtin(global_invocation_id) gid: vec3u) {
-  let i = gid.x;
-  let j = gid.y;
+/// b = −Div_θ(u*) (+ Auslass-Dirichlet) an der Zelle (i, j), nach MG[segb + p]
+fn divergence_cell(i: u32, j: u32) -> f32 {
   let nx = prm.nx;
   let ny = prm.ny;
-  if (i >= nx || j >= ny) {
-    return;
-  }
   let w = ui(i, j);
   let s = vi(i, j);
   let tw = GU[w].theta;
@@ -595,7 +590,52 @@ fn divergence(@builtin(global_invocation_id) gid: vec3u) {
   if (j == ny - 1u && (prm.outlets & 8u) != 0u) {
     b = b + outlet_rhs(3u, i, V[s + nx], tn, tn * prm.dx / (0.5 * prm.dy), dt);
   }
-  MG[prm.segb + j * nx + i] = b;
+  let p = j * nx + i;
+  MG[prm.segb + p] = b;
+  return b;
+}
+
+/// b der Zelle k (lineare Nummer) und ihr Beitrag zur Summe über aktive Zellen (0 außerhalb/inaktiv)
+fn divergence_masked(k: u32) -> f32 {
+  if (k >= n_cells()) {
+    return 0.0;
+  }
+  let b = divergence_cell(k % prm.nx, k / prm.nx);
+  if (ACT[k] < 0.0) {
+    return 0.0;
+  }
+  return b;
+}
+
+/// b = −Div_θ(u*) für 512 Zellen je Workgroup; singulär zugleich die Teilsummen von b über aktive Zellen
+/// (Task_70: ersetzt `sum_b`, dieselbe Summationsreihenfolge wie `sum_partial` – bitgleich).
+@compute @workgroup_size(WG1)
+fn divergence(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u) {
+  let base = wg.x * (2u * WG1);
+  sh[t] = divergence_masked(base + t) + divergence_masked(base + t + WG1);
+  if (prm.singular == 0u) {
+    return;
+  }
+  workgroupBarrier();
+  for (var s = WG1 / 2u; s > 0u; s = s >> 1u) {
+    if (t < s) {
+      sh[t] = sh[t] + sh[t + s];
+    }
+    workgroupBarrier();
+  }
+  if (t == 0u) {
+    CLK[C_PART + wg.x] = sh[0];
+  }
+}
+
+/// φ an der Zelle k; singulär abzüglich des Mittelwerts über aktive Zellen (Task_70: ersetzt `sub_x`, gleiche
+/// Rundung wie das frühere Zurückschreiben von φ − φ̄)
+fn phi(k: u32) -> f32 {
+  let x = MG[k];
+  if (prm.singular != 0u && ACT[k] >= 0.0) {
+    return x - CLK[C_MEAN];
+  }
+  return x;
 }
 
 /// Korrektur u −= G φ, p += ρ φ/Δt, pb ← pb neu (φ ab MG[0])
@@ -616,13 +656,13 @@ fn correct(@builtin(global_invocation_id) gid: vec3u) {
     let kind = GU[k].kind;
     if (kind == KIND_FREE) {
       let L = j * nx + i - 1u;
-      U[k] = U[k] - (MG[L + 1u] - MG[L]) / prm.dx;
+      U[k] = U[k] - (phi(L + 1u) - phi(L)) / prm.dx;
     } else if (kind == KIND_OUTLET) {
       if (i == nx) {
-        U[k] = U[k] - (P[n + m + pb_off(1u) + j] - MG[j * nx + nx - 1u]) / (0.5 * prm.dx);
+        U[k] = U[k] - (P[n + m + pb_off(1u) + j] - phi(j * nx + nx - 1u)) / (0.5 * prm.dx);
         P[n + pb_off(1u) + j] = P[n + 2u * m + pb_off(1u) + j];
       } else {
-        U[k] = U[k] - (MG[j * nx] - P[n + m + pb_off(0u) + j]) / (0.5 * prm.dx);
+        U[k] = U[k] - (phi(j * nx) - P[n + m + pb_off(0u) + j]) / (0.5 * prm.dx);
         P[n + pb_off(0u) + j] = P[n + 2u * m + pb_off(0u) + j];
       }
     }
@@ -632,27 +672,27 @@ fn correct(@builtin(global_invocation_id) gid: vec3u) {
     let kind = GV[k].kind;
     if (kind == KIND_FREE) {
       let S = (j - 1u) * nx + i;
-      V[k] = V[k] - (MG[S + nx] - MG[S]) / prm.dy;
+      V[k] = V[k] - (phi(S + nx) - phi(S)) / prm.dy;
     } else if (kind == KIND_OUTLET) {
       if (j == ny) {
-        V[k] = V[k] - (P[n + m + pb_off(3u) + i] - MG[(ny - 1u) * nx + i]) / (0.5 * prm.dy);
+        V[k] = V[k] - (P[n + m + pb_off(3u) + i] - phi((ny - 1u) * nx + i)) / (0.5 * prm.dy);
         P[n + pb_off(3u) + i] = P[n + 2u * m + pb_off(3u) + i];
       } else {
-        V[k] = V[k] - (MG[i] - P[n + m + pb_off(2u) + i]) / (0.5 * prm.dy);
+        V[k] = V[k] - (phi(i) - P[n + m + pb_off(2u) + i]) / (0.5 * prm.dy);
         P[n + pb_off(2u) + i] = P[n + 2u * m + pb_off(2u) + i];
       }
     }
   }
   if (i < nx && j < ny) {
     let p = j * nx + i;
-    P[p] = P[p] + prm.rho / dt * MG[p];
+    P[p] = P[p] + prm.rho / dt * phi(p);
   }
 }
 
 // Mittelwert über aktive Zellen (singulärer Druck): Segment b (mode 0, ab segb) bzw. x (ab 0)
 
 fn masked(seg: u32, p: u32) -> f32 {
-  if (p >= n_cells() || OPS[p].y < 0.0) {
+  if (p >= n_cells() || ACT[p] < 0.0) {
     return 0.0;
   }
   return MG[seg + p];
@@ -671,11 +711,6 @@ fn sum_partial(seg: u32, t: u32, wg: u32) {
   if (t == 0u) {
     CLK[C_PART + wg] = sh[0];
   }
-}
-
-@compute @workgroup_size(WG1)
-fn sum_b(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u) {
-  sum_partial(prm.segb, t, wg.x);
 }
 
 @compute @workgroup_size(WG1)
@@ -703,7 +738,7 @@ fn mean_final(@builtin(local_invocation_index) t: u32) {
 }
 
 fn sub_mean(seg: u32, p: u32) {
-  if (p < n_cells() && OPS[p].y >= 0.0) {
+  if (p < n_cells() && ACT[p] >= 0.0) {
     MG[seg + p] = MG[seg + p] - CLK[C_MEAN];
   }
 }
@@ -711,11 +746,6 @@ fn sub_mean(seg: u32, p: u32) {
 @compute @workgroup_size(WG1)
 fn sub_b(@builtin(global_invocation_id) gid: vec3u) {
   sub_mean(prm.segb, gid.x);
-}
-
-@compute @workgroup_size(WG1)
-fn sub_x(@builtin(global_invocation_id) gid: vec3u) {
-  sub_mean(0u, gid.x);
 }
 
 // ---------------------------------------------------------------------------------------------
