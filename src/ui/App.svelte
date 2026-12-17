@@ -161,7 +161,7 @@ import type { MaterialTarget } from "./editor/materials";
 import { autoSmooth } from "./editor/node-ops";
 import { type OriginMode, originOverlay } from "./editor/origin-overlay";
 import { hitShape, nextShapeId, type ShapeAction, type ShapeKind } from "./editor/shape-ops";
-import { pathModeKey, shortcutFor } from "./editor/shortcuts";
+import { pathMagnetKey, pathModeKey, shortcutFor } from "./editor/shortcuts";
 import { snapStep } from "./editor/units";
 import { fitView, type View, zoomAt, zoomPercent } from "./editor/viewport";
 import { fieldPng, fieldPngWithLegend } from "./field-image";
@@ -392,6 +392,28 @@ const caseRunText = $derived.by(() => {
 let preview = $state.raw<SceneDocument | null>(null);
 const shown = $derived(preview ?? doc);
 /** Bildvorlage (Task_76): das oberste als Vorlage gesperrte Bild der Szene, sonst null */
+/** Kantenfang (Task_77): Szene enthält ein eigenes Bild (PNG/JPEG) → Schalter im Pfad-Werkzeug, Kürzel M */
+const hasOwnImage = $derived(
+  sceneAnnotations(shown).some((a) => a.kind === "image" && a.src.startsWith("data:image/")),
+);
+/** Kantenfang (Task_77): dekodierte Pixel je Bildquelle („pending“ während des Dekodierens, null bei Fehler) */
+const magnetImages = new Map<string, RgbaImage | "pending" | null>();
+function magnetPixels(src: string): RgbaImage | null {
+  const hit = magnetImages.get(src);
+  if (hit !== undefined) return hit === "pending" ? null : hit;
+  if (!src.startsWith("data:image/")) {
+    magnetImages.set(src, null);
+    return null;
+  }
+  // höchstens vier Bilder im Speicher (die Vorbereitung arbeitet ohnehin auf 1024 px)
+  if (magnetImages.size >= 4) magnetImages.delete(magnetImages.keys().next().value as string);
+  magnetImages.set(src, "pending");
+  decodeImageSrc(src, 1024).then(
+    (img) => magnetImages.set(src, img),
+    () => magnetImages.set(src, null),
+  );
+  return null;
+}
 const templateImage = $derived(
   sceneAnnotations(shown).findLast(
     (a): a is Annotation & { kind: "image" } => a.kind === "image" && a.locked === true,
@@ -896,6 +918,7 @@ const host: EditorHost = {
   },
   notify: (key) => showShapeNotice(key),
   ghosts: () => originCommitted.ghosts,
+  imagePixels: (src) => magnetPixels(src),
   selectedSensor: () => selectedSensorId,
   selectSensor: (id) => {
     selectedSensorId = id;
@@ -1557,6 +1580,13 @@ let sensorKind = $state<SensorKind>("thermometer");
 let segMode = $state<"line" | "spline" | "arc">("line");
 /** Bogen-Modus tangential (Task_73) */
 let arcTangent = $state(false);
+/** Kantenfang des Pfad-Werkzeugs (Task_77) */
+let magnetOn = $state(false);
+// Kantenfang (Task_77): Bilder der Szene vorab dekodieren, sobald er im Pfad-Werkzeug an ist
+$effect(() => {
+  if (!magnetOn || (tool !== "polygon" && tool !== "spline")) return;
+  for (const a of sceneAnnotations(shown)) if (a.kind === "image") magnetPixels(a.src);
+});
 /** Wand des Pfad-Werkzeugs (Task_75): Einstellungen und ob „Als Wand beenden“ möglich ist (≥ 2 Punkte) */
 let wallSet = $state(controller.wallSettings());
 let wallReady = $state(false);
@@ -1574,6 +1604,7 @@ controller.subscribe(() => {
   tool = controller.tool;
   segMode = controller.segmentMode;
   arcTangent = controller.arcTangential;
+  magnetOn = controller.magnet;
   wallSet = controller.wallSettings();
   wallReady = controller.wallReady;
   if (isSensorTool(tool)) sensorKind = tool;
@@ -2171,6 +2202,12 @@ function onKeydown(e: KeyboardEvent) {
     )
   )
     return;
+  // Pfad-Werkzeug über einem eigenen Bild: M schaltet den Kantenfang (Task_77; sonst M = Materialdarstellung)
+  if ((tool === "polygon" || tool === "spline") && hasOwnImage && pathMagnetKey(e)) {
+    e.preventDefault();
+    controller.toggleMagnet();
+    return;
+  }
   // Pfad-Werkzeug mit offenem Umriss: L/S/Tab wählen den Modus des nächsten Abschnitts (Task_72)
   if (controller.drawingPath) {
     const pm = pathModeKey(e);
@@ -3518,6 +3555,13 @@ function openProps(id: string | null) {
                   <Icon name="arc" />{segMode === "arc" && arcTangent ? t("path.mode.arcTangent") : t("path.mode.arc")}
                 </button>
               </div>
+              {#if hasOwnImage}
+                <div class="segmented ed-path-mode ed-path-magnet" role="group" aria-label={t("path.magnet.group")}>
+                  <button type="button" aria-pressed={magnetOn} title={t("path.magnet.tooltip")} data-testid="path-magnet" onclick={() => controller.toggleMagnet()}>
+                    <Icon name="magnet" />{t("path.magnet")}
+                  </button>
+                </div>
+              {/if}
               <div class="ed-path-wall" role="group" aria-label={t("wall.group")} data-testid="path-wall" onpointerenter={() => controller.setWallPreview(true)} onpointerleave={() => controller.setWallPreview(false)} onfocusin={() => controller.setWallPreview(true)} onfocusout={() => controller.setWallPreview(false)}>
                 <span class="label">{t("wall.label")}</span>
                 <UnitInput value={wallSet.thickness} kind="length" {locale} showUnit label={t("wall.thickness")} min={1e-9} testid="wall-thickness" onScrub={(v) => controller.setWall({ thickness: v })} onCommit={(v) => controller.setWall({ thickness: v })} />

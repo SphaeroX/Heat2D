@@ -122,3 +122,11 @@ export function pathModeKey(
   if (key === "a") return { mode: "arc", smooth: false };
   return null;
 }
+
+/**
+ * Kantenfang (Task_77): M schaltet ihn um, solange das Pfad-Werkzeug aktiv ist und die Szene ein eigenes Bild
+ * enthält (die App fragt das vor `shortcutFor`; sonst bleibt M die Materialdarstellung).
+ */
+export function pathMagnetKey(e: KeyLike): boolean {
+  return !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "m";
+}

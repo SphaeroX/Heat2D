@@ -711,7 +711,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       <path class="ol-wall" d={overlay.wall.d} fill-rule="evenodd" data-testid="wall-preview" />
     {/if}
     {#if overlay.polygon}
-      {@const pl = [...overlay.polygon.points, ...(overlay.polygon.rubber ? [overlay.polygon.rubber] : [])]
+      {@const pl = [...overlay.polygon.points, ...(overlay.polygon.rubber && !overlay.wire ? [overlay.polygon.rubber] : [])]
         .map(([x, y]) => `${x},${y}`)
         .join(" ")}
       <polyline class="ol-halo" points={pl} />
@@ -739,6 +739,12 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       {#if overlay.spline.via}
         <circle class="ol-handle" cx={overlay.spline.via[0]} cy={overlay.spline.via[1]} r="3.5" data-testid="arc-via" />
       {/if}
+    {/if}
+    {#if overlay.wire}
+      <!-- Kantenfang (Task_77): Live-Wire-Weg vom letzten Punkt bis zum Zeiger -->
+      {@const pl = overlay.wire.map(([x, y]) => `${x},${y}`).join(" ")}
+      <polyline class="ol-halo" points={pl} />
+      <polyline class="ol-ink ol-wire" points={pl} data-testid="magnet-wire" data-count={overlay.wire.length} />
     {/if}
     {#if overlay.stroke}
       {@const pl = overlay.stroke.map(([x, y]) => `${x},${y}`).join(" ")}

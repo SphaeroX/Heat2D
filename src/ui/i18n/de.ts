@@ -74,6 +74,10 @@ export const de = {
   "path.mode.arc": "Bogen",
   "path.mode.arcTangent": "Bogen tangential",
   "path.mode.line.tooltip": "Nächster Abschnitt gerade (L)",
+  "path.magnet": "Kantenfang",
+  "path.magnet.group": "Kantenfang über Bildern",
+  "path.magnet.tooltip":
+    "Kantenfang (M): über einem Bild rasten Punkte an die Bildkante, Linien folgen ihr zwischen zwei Klicks; Alt-Klick ohne Fang, Rücktaste nimmt den ganzen Abschnitt zurück",
   "path.mode.arc.tooltip":
     "Nächster Abschnitt als Kreisbogen (A): Klick auf einen Punkt des Bogens, dann auf den Endpunkt; erneut A bzw. Klick = tangential (nur Endpunkt, schließt glatt an)",
   "arc.hint":

@@ -210,7 +210,7 @@ function smoothRing(pts: [number, number][]): [number, number][] {
 }
 
 /** Wert an einer Stelle (Pixel i deckt [i, i + 1), Stützstelle in der Mitte), bilinear, Rand geklemmt */
-function sample(v: Float32Array, w: number, h: number, x: number, y: number): number {
+export function sample(v: Float32Array, w: number, h: number, x: number, y: number): number {
   const fx = Math.min(w - 1, Math.max(0, x - 0.5));
   const fy = Math.min(h - 1, Math.max(0, y - 0.5));
   const i = Math.min(w - 2, Math.floor(fx));
@@ -224,13 +224,23 @@ function sample(v: Float32Array, w: number, h: number, x: number, y: number): nu
   return (1 - ty) * ((1 - tx) * a + tx * b) + ty * ((1 - tx) * c + tx * d);
 }
 
-/** Teilpixel: jeden Wegpunkt quer zum Weg auf das Gradientenmaximum schieben (Raster ± 1,5 px, Parabel) */
-function refine(pts: [number, number][], grad: Float32Array, w: number, h: number): [number, number][] {
+/**
+ * Teilpixel: jeden Wegpunkt quer zum Weg auf das Gradientenmaximum schieben (Raster ± 1,5 px, Parabel). Offen
+ * (Task_77): Endpunkte bleiben, Nachbarn an den Enden geklemmt.
+ */
+export function refine(
+  pts: [number, number][],
+  grad: Float32Array,
+  w: number,
+  h: number,
+  closed = true,
+): [number, number][] {
   const n = pts.length;
   if (n < 5 || w < 2 || h < 2) return pts;
   return pts.map((p, k) => {
-    const a = pts[(k - 2 + n) % n] as [number, number];
-    const b = pts[(k + 2) % n] as [number, number];
+    if (!closed && (k === 0 || k === n - 1)) return p;
+    const a = pts[closed ? (k - 2 + n) % n : Math.max(0, k - 2)] as [number, number];
+    const b = pts[closed ? (k + 2) % n : Math.min(n - 1, k + 2)] as [number, number];
     const tl = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (tl === 0) return p;
     const nx = -(b[1] - a[1]) / tl;

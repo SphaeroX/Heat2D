@@ -47,6 +47,8 @@ import {
   wallFromOutline,
   wallTolerance,
 } from "../../core/scene/wall";
+import { EdgeSnapper, type ImageBox, imageToWorld, worldToImage } from "../../core/trace/edge-snap";
+import type { RgbaImage } from "../../core/trace/trace";
 import {
   autoNodes,
   deleteFitNode,
@@ -188,6 +190,11 @@ export interface EditorHost {
    * ein. Dieselbe Liste (gleiches Array) solange sich nichts ändert – sie wird je Array zwischengespeichert.
    */
   ghosts?(): readonly Shape[];
+  /**
+   * Pixel eines Bilds (Quelle `src` einer Bild-Anmerkung) für den Kantenfang (Task_77); null, solange das Bild
+   * nicht dekodiert ist (die App dekodiert beim ersten Aufruf im Hintergrund). Dasselbe Objekt je Quelle.
+   */
+  imagePixels?(src: string): RgbaImage | null;
 }
 
 /** Knoten im Bildschirm: Lage und (falls gekrümmt) Griffenden. */
@@ -260,6 +267,11 @@ export interface EditorOverlay {
    * ersten Punkt; null außerhalb des Modus.
    */
   imageRef?: { points: [number, number][]; pointer: [number, number] | null } | null;
+  /**
+   * Kantenfang (Task_77): Live-Wire-Vorschau im Linien-Modus vom letzten Punkt bis zum Zeiger (Bildschirm);
+   * null ohne Kantenfang bzw. außerhalb eines Bilds.
+   */
+  wire?: [number, number][] | null;
 }
 
 /** Einstellungen der Wand des Pfad-Werkzeugs (Task_75): Dicke (m), Lage zur Linie, Enden. */
@@ -339,6 +351,15 @@ const SENSOR_DEFAULT_PX = { heatFlux: 60, areaMean: 40 } as const;
 /** Texthöhe eines per Klick gesetzten Textfelds (Bildschirm-px) und Trefferzugabe um Feldobjekte (px). */
 const TEXT_DEFAULT_PX = 16;
 const ANNOT_PX = { mouse: 2, pen: 4, touch: 12 } as const;
+/** Fangweite des Kantenfangs (Task_77), Bildschirmpixel */
+const MAGNET_PX = { mouse: 6, pen: 8, touch: 12 } as const;
+/** Toleranz der Vereinfachung des Live-Wire-Wegs, Bildpixel (Empfehlung Task_77: Detail 1 px) */
+const WIRE_TOL = 1;
+/** Zwischengespeicherte Kantenfang-Vorbereitungen (je Bildquelle) */
+const MAGNET_CACHE = 2;
+
+/** Punkt des offenen Umrisses; `wire` = Zwischenpunkt eines Live-Wire-Abschnitts (Rücktaste nimmt ihn mit). */
+type DraftPoint = MixedPoint & { wire?: true };
 const CLICK_ZOOM = 2;
 
 /**
@@ -357,6 +378,20 @@ function junctions(pts: readonly MixedPoint[], segs: readonly SegmentKind[], clo
   });
 }
 
+/** Zwischenpunkt eines Live-Wire-Abschnitts (Task_77) */
+const wirePoint = (q: Point): DraftPoint => ({ x: q[0], y: q[1], wire: true });
+
+/** Offener Zug ohne Selbstüberschneidung der Kanten ab Index `from` (mit allen früheren, nicht benachbarten)? */
+function chainOk(pts: readonly Point[], from: number): boolean {
+  for (let j = Math.max(1, from); j < pts.length; j++) {
+    const a = pts[j - 1] as Point;
+    const b = pts[j] as Point;
+    for (let i = 0; i + 1 < j - 1; i++)
+      if (segmentsCross(pts[i] as Point, pts[i + 1] as Point, a, b)) return false;
+  }
+  return true;
+}
+
 /** Werkzeuge mit offenem Umriss (Pfad-Werkzeug: Polygon P und Spline B, Task_72). */
 const isPathTool = (t: Tool) => t === "polygon" || t === "spline";
 
@@ -370,7 +405,7 @@ export class EditorController {
    * offener Umriss des Pfad-Werkzeugs (Polygon P / Spline B, Task_72): Punkte in Welt, Typ je Abschnitt
    * (`segs[i]`: Kante i → i + 1) und Modus des nächsten Abschnitts
    */
-  private pts: MixedPoint[] = [];
+  private pts: DraftPoint[] = [];
   private segs: SegmentKind[] = [];
   private segMode: SegmentKind = "line";
   /** Bogen-Modus (Task_73): tangential statt über drei Punkte */
@@ -387,6 +422,10 @@ export class EditorController {
   private wallCache: { key: unknown[]; contours: PathNode[][] | null } | null = null;
   /** Zeiger als nächster Punkt (Welt; Linie: mit 15°-Rastung, Spline: Fang) */
   private pathPointer: Point | null = null;
+  /** Kantenfang (Task_77): an/aus, Vorbereitungen je Bildquelle, Live-Wire-Vorschau (Welt, bis zum Zeiger) */
+  private magnetOn = false;
+  private readonly snappers = new Map<string, EdgeSnapper>();
+  private wirePts: Point[] | null = null;
   private polyPointer: [number, number] | null = null;
   private polyType: PointerInput["type"] = "mouse";
   private dims: EditorOverlay["dims"] = null;
@@ -659,6 +698,12 @@ export class EditorController {
           }
         : null,
       offset: this.offsetChip,
+      wire:
+        this.wirePts && this.pts.length > 0 && this.segMode === "line"
+          ? [this.pts[this.pts.length - 1] as DraftPoint, ...this.wirePts.map(([x, y]) => ({ x, y }))].map(
+              (q) => worldToScreen(v, [q.x, q.y]),
+            )
+          : null,
       imageRef: this.refScale
         ? {
             points: this.refScale.points.map((q) => worldToScreen(v, q)),
@@ -1186,7 +1231,7 @@ export class EditorController {
           this.arcClick(p);
           return;
         }
-        const at = this.snapAt(p).point;
+        const at = this.magnetPoint(p) ?? this.snapAt(p).point;
         this.polyType = p.type;
         this.gesture = { kind: "splineNode", at, start, out: null, corner: !!p.shift };
         return;
@@ -1304,17 +1349,22 @@ export class EditorController {
     if (isPathTool(this._tool) && !g && this.segMode === "line") {
       this.polyType = p.type;
       const w = this.polyPoint(p);
+      const lp = this.pts[this.pts.length - 1];
+      this.wirePts = lp && !p.shift ? this.magnetWire([lp.x, lp.y], w, p.alt) : null;
       // Gummiband zum gefangenen bzw. eingerasteten Punkt, sonst zum Zeiger
       this.polyPointer =
-        this.snapShown || (p.shift && this.pts.length > 0) ? worldToScreen(this.host.view(), w) : [p.x, p.y];
+        this.snapShown || (p.shift && this.pts.length > 0) || (this.magnetOn && !p.alt)
+          ? worldToScreen(this.host.view(), w)
+          : [p.x, p.y];
       this.pathPointer = w;
-      if (this.linesOnly()) this.polygonPreview(w);
+      if (this.linesOnly()) this.polygonPreview(w, this.wirePts?.slice(0, -1));
       this.changed();
       return;
     }
     if (isPathTool(this._tool) && !g) {
       this.polyType = p.type;
-      this.pathPointer = this.snapAt(p).point;
+      this.wirePts = null;
+      this.pathPointer = this.magnetPoint(p) ?? this.snapAt(p).point;
       this.changed();
       return;
     }
@@ -1669,6 +1719,7 @@ export class EditorController {
     this.arcTangent = false;
     this.pathPointer = null;
     this.polyPointer = null;
+    this.wirePts = null;
     if (isPathTool(this._tool)) this.segMode = this._tool === "spline" ? "spline" : "line";
     this.nodeId = null;
     this.activeNode = null;
@@ -1818,6 +1869,7 @@ export class EditorController {
     this.segs = [];
     this.pathPointer = null;
     this.polyPointer = null;
+    this.wirePts = null;
   }
 
   /** Nur Linienabschnitte und Modus Linie (Darstellung und Vorschau wie das Polygon)? */
@@ -1843,7 +1895,10 @@ export class EditorController {
       this.segMode = "arc";
     }
     this.pts = this.pts.slice(0, -1);
+    // Live-Wire-Abschnitt (Task_77) ganz zurücknehmen
+    while (this.pts[this.pts.length - 1]?.wire) this.pts = this.pts.slice(0, -1);
     this.segs = this.segs.slice(0, Math.max(0, this.pts.length - 1));
+    this.wirePts = null;
     if (this.pts.length === 0) this.host.preview(null);
     this.changed();
     return true;
@@ -1856,7 +1911,15 @@ export class EditorController {
   private polyPoint(p: PointerInput): Point {
     const lp = this.pts[this.pts.length - 1];
     const last: Point | undefined = lp ? [lp.x, lp.y] : undefined;
-    if (!p.shift || !last) return this.snapAt(p).point;
+    if (!p.shift || !last) {
+      // Kantenfang (Task_77) vor Objektfang und Raster
+      const m = this.magnetPoint(p);
+      if (m) {
+        this.snapShown = null;
+        return m;
+      }
+      return this.snapAt(p).point;
+    }
     this.snapShown = null;
     const v = this.host.view();
     const w = screenToWorld(v, [p.x, p.y]);
@@ -1880,23 +1943,112 @@ export class EditorController {
       if (this.finishWall()) return;
     }
     if (this.canClose("line")) {
-      if (
-        (first && dist(worldToScreen(v, first), [p.x, p.y]) <= r) ||
-        (last && dist(worldToScreen(v, last), [p.x, p.y]) <= r)
-      ) {
+      if (first && last && dist(worldToScreen(v, first), [p.x, p.y]) <= r) {
+        // Schließkante mit Kantenfang (Task_77): Live-Wire-Weg vom letzten zum ersten Punkt
+        const back = p.shift ? null : this.magnetWire(last, first, p.alt);
+        const keep = this.pts;
+        if (back && back.length > 1) this.pts = [...this.pts, ...back.slice(0, -1).map((q) => wirePoint(q))];
+        this.segs = this.segs.concat(new Array<SegmentKind>(this.pts.length - keep.length).fill("line"));
+        if (this.finishPolygon()) return;
+        this.pts = keep;
+        this.segs = this.segs.slice(0, Math.max(0, keep.length - 1));
+      } else if (last && dist(worldToScreen(v, last), [p.x, p.y]) <= r) {
         if (this.finishPolygon()) return;
       }
     }
     if (last && dist(worldToScreen(v, last), worldToScreen(v, w)) < 1) return;
     const lines = this.linesOnly();
-    const next: Point[] = [...this.pts.map((q): Point => [q.x, q.y]), w];
+    const base = this.pts.map((q): Point => [q.x, q.y]);
+    let via = last && !p.shift ? (this.magnetWire(last, w, p.alt)?.slice(0, -1) ?? []) : [];
+    // Live-Wire-Weg nur, wenn der offene Zug damit einfach bleibt; sonst gerade Strecke
+    if (via.length > 0 && !chainOk([...base, ...via, w], base.length)) via = [];
+    const next: Point[] = [...base, ...via, w];
     // nur Punkte zulassen, die das Polygon einfach lassen (Kanten kreuzen sich nicht)
     if (lines && next.length >= 3 && !isSimplePolygon(next) && !this.openChainOk(next)) return;
+    for (const q of via) this.pushPoint(wirePoint(q), "line");
+    this.wirePts = null;
     this.pushPoint({ x: w[0], y: w[1] }, "line");
     this.polyPointer = [p.x, p.y];
     this.pathPointer = null;
     if (lines) this.polygonPreview(w);
     this.changed();
+  }
+
+  // ---------- Kantenfang über Bildern (Task_77) ----------
+
+  /** Kantenfang an (Punkte rasten über Bildern an die Bildkante, Linien folgen ihr); Standard aus */
+  get magnet(): boolean {
+    return this.magnetOn;
+  }
+
+  setMagnet(on: boolean): void {
+    if (on === this.magnetOn) return;
+    this.magnetOn = on;
+    this.wirePts = null;
+    this.changed();
+  }
+
+  toggleMagnet(): void {
+    this.setMagnet(!this.magnetOn);
+  }
+
+  /** Vorbereitung je Bildquelle (zwischengespeichert, höchstens MAGNET_CACHE); null, solange keine Pixel da sind */
+  private snapperFor(src: string): EdgeSnapper | null {
+    const hit = this.snappers.get(src);
+    if (hit) return hit;
+    const px = this.host.imagePixels?.(src) ?? null;
+    if (!px) return null;
+    const sn = new EdgeSnapper(px);
+    if (this.snappers.size >= MAGNET_CACHE) this.snappers.delete(this.snappers.keys().next().value as string);
+    this.snappers.set(src, sn);
+    return sn;
+  }
+
+  /** Oberstes Bild (hinten oder vorn, gesperrt oder frei) unter dem Weltpunkt mit verfügbaren Pixeln */
+  private magnetImage(w: Point): { box: ImageBox; snapper: EdgeSnapper } | null {
+    if (!this.host.imagePixels) return null;
+    const doc = this.host.doc();
+    const list = sceneAnnotations(doc);
+    for (let k = list.length - 1; k >= 0; k--) {
+      const a = list[k] as Annotation;
+      if (a.kind !== "image") continue;
+      if (w[0] < a.x - a.width / 2 || w[0] > a.x + a.width / 2) continue;
+      if (w[1] < a.y - a.height / 2 || w[1] > a.y + a.height / 2) continue;
+      const snapper = this.snapperFor(a.src);
+      return snapper ? { box: { x: a.x, y: a.y, width: a.width, height: a.height }, snapper } : null;
+    }
+    return null;
+  }
+
+  /** Punkt (Welt) an der nächsten Bildkante im Umkreis MAGNET_PX; null bei aus, Alt, ohne Bild oder Kante */
+  private magnetPoint(p: PointerInput): Point | null {
+    if (!this.magnetOn || p.alt) return null;
+    const v = this.host.view();
+    const w = screenToWorld(v, [p.x, p.y]);
+    const m = this.magnetImage(w);
+    if (!m) return null;
+    const { box, snapper } = m;
+    const r = MAGNET_PX[p.type] / ((v.scale * box.width) / snapper.width);
+    const s = snapper.snap(worldToImage(box, snapper.width, snapper.height, w), r);
+    return s ? imageToWorld(box, snapper.width, snapper.height, s) : null;
+  }
+
+  /**
+   * Live-Wire-Weg (Welt) von a nach b entlang der Bildkante, ohne a, mit b als letztem Punkt; null bei aus, Alt
+   * oder wenn a und b nicht über demselben Bild liegen.
+   */
+  private magnetWire(a: Point, b: Point, alt?: boolean): Point[] | null {
+    if (!this.magnetOn || alt) return null;
+    const ma = this.magnetImage(a);
+    const mb = this.magnetImage(b);
+    if (!ma || !mb || ma.snapper !== mb.snapper) return null;
+    const { box, snapper } = ma;
+    const W = snapper.width;
+    const H = snapper.height;
+    const path = snapper.path(worldToImage(box, W, H, a), worldToImage(box, W, H, b), WIRE_TOL);
+    const out = path.slice(1).map((q) => imageToWorld(box, W, H, q));
+    out[out.length - 1] = [b[0], b[1]];
+    return out;
   }
 
   /**
@@ -1906,7 +2058,7 @@ export class EditorController {
    */
   private arcClick(p: PointerInput): void {
     this.polyType = p.type;
-    const w = this.snapAt(p).point;
+    const w = this.magnetPoint(p) ?? this.snapAt(p).point;
     const v = this.host.view();
     const f0 = this.pts[0];
     const l0 = this.pts[this.pts.length - 1];
@@ -1963,19 +2115,19 @@ export class EditorController {
   }
 
   /** Hängt einen Punkt an; der Abschnitt dorthin hat den Typ `kind`. */
-  private pushPoint(q: MixedPoint, kind: SegmentKind): void {
+  private pushPoint(q: DraftPoint, kind: SegmentKind): void {
     if (this.pts.length > 0) this.segs = [...this.segs, kind];
     this.pts = [...this.pts, q];
   }
 
-  private polygonPreview(cur: Point): void {
-    if (this.pts.length < 2) return;
+  private polygonPreview(cur: Point, via: readonly Point[] = []): void {
+    if (this.pts.length + via.length < 2) return;
     // Wand-Vorschau (Task_75) statt geschlossenem Polygon
     if (this.wallShown) {
       this.host.preview(null);
       return;
     }
-    const pts: Point[] = [...this.pts.map((q): Point => [q.x, q.y]), cur];
+    const pts: Point[] = [...this.pts.map((q): Point => [q.x, q.y]), ...via, cur];
     if (!isSimplePolygon(pts)) return;
     this.showPreview(this.addCommand("polygon", polygonFromPoints(pts), "preview"));
   }

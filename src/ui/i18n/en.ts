@@ -74,6 +74,10 @@ export const en: Record<MessageKey, string> = {
   "path.mode.arc": "Arc",
   "path.mode.arcTangent": "Tangent arc",
   "path.mode.line.tooltip": "Next segment straight (L)",
+  "path.magnet": "Edge snap",
+  "path.magnet.group": "Edge snap over images",
+  "path.magnet.tooltip":
+    "Edge snap (M): over an image, points snap to the image edge and lines follow it between two clicks; Alt+click without snapping, Backspace removes the whole section",
   "path.mode.arc.tooltip":
     "Next segment as circular arc (A): click a point on the arc, then the end point; A or click again = tangent arc (end point only, joins smoothly)",
   "arc.hint":
