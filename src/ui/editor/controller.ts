@@ -4,6 +4,7 @@
 
 import { addAirMass, airMassFluid } from "../../core/scene/air-mass";
 import { annotationBox, nextAnnotationId, sceneAnnotations } from "../../core/scene/annotations";
+import { MAX_ARC_SWEEP } from "../../core/scene/arc";
 import { BooleanError, knifeShapes } from "../../core/scene/boolean";
 import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
 import { pathFromWorldContours } from "../../core/scene/create";
@@ -11,7 +12,12 @@ import { strokeToPath } from "../../core/scene/fit";
 import type { FitPoint } from "../../core/scene/fit-spline";
 import { isSimplePolygon, localToWorld, type Point } from "../../core/scene/geometry";
 import { lockViolation, shapeLock } from "../../core/scene/lock";
-import { buildMixedContour, type MixedPoint, type SegmentKind } from "../../core/scene/mixed-path";
+import {
+  buildMixedContour,
+  type ContourReport,
+  type MixedPoint,
+  type SegmentKind,
+} from "../../core/scene/mixed-path";
 import { edgeSegment, fanDirection, pickOutlet } from "../../core/scene/outlet";
 import { cubicPoint, type PathGeometry, segmentsOf, toPath, validatePath } from "../../core/scene/path";
 import { flipShape, pivotSnapPoints, rotateAbout, selectionPivot, snapAngle } from "../../core/scene/rotate";
@@ -190,7 +196,16 @@ export interface EditorOverlay {
    * würde; `closed`, wenn der Zeiger auf dem Startpunkt liegt (Klick schließt). Knoten = gesetzte Passpunkte,
    * Griffe nur bei vorgegebener Tangente.
    */
-  spline: { d: string; nodes: OverlayNode[]; canClose: boolean; closed: boolean } | null;
+  spline: {
+    d: string;
+    nodes: OverlayNode[];
+    canClose: boolean;
+    closed: boolean;
+    /** Bogen über drei Punkte (Task_73): gesetzter Durchgangspunkt (Bildschirm) */
+    via?: [number, number] | null;
+    /** Radius-Chip des Bogens bis zum Zeiger (r in m, `at` Bildschirm) */
+    radius?: { r: number; at: [number, number] } | null;
+  } | null;
   /** laufender Freihandstrich (Bildschirm) */
   stroke: [number, number][] | null;
   /** Messer (Task_48): Schnittlinie während des Ziehens (Bildschirm) */
@@ -324,6 +339,10 @@ export class EditorController {
   private pts: MixedPoint[] = [];
   private segs: SegmentKind[] = [];
   private segMode: SegmentKind = "line";
+  /** Bogen-Modus (Task_73): tangential statt über drei Punkte */
+  private arcTangent = false;
+  /** gesetzter Durchgangspunkt des Bogens über drei Punkte (Welt), bis der Endpunkt folgt */
+  private arcVia: Point | null = null;
   /** Zeiger als nächster Punkt (Welt; Linie: mit 15°-Rastung, Spline: Fang) */
   private pathPointer: Point | null = null;
   private polyPointer: [number, number] | null = null;
@@ -382,6 +401,7 @@ export class EditorController {
     if (this.pts.length > 0 && isPathTool(this._tool) && isPathTool(t)) {
       this._tool = t;
       this.segMode = t === "spline" ? "spline" : "line";
+      this.arcVia = null;
       this.pathPointer = null;
       this.polyPointer = null;
       this.changed();
@@ -398,6 +418,11 @@ export class EditorController {
     return this.segMode;
   }
 
+  /** Bogen-Modus tangential (statt über drei Punkte, Task_73)? */
+  get arcTangential(): boolean {
+    return this.arcTangent;
+  }
+
   /** Ist gerade ein Umriss des Pfad-Werkzeugs offen? */
   get drawingPath(): boolean {
     return this.pts.length > 0;
@@ -406,20 +431,30 @@ export class EditorController {
   /**
    * Setzt den Modus des nächsten Abschnitts (L/S, Umschalter). Am Übergang Linie ↔ Spline liegt standardmäßig ein
    * Knick; `smooth` (Umschalt+S, Umschalt-Klick) macht den letzten Punkt zu einem glatten, tangentialen Übergang
-   * (Nutzerentscheidung 2026-12-17).
+   * (Nutzerentscheidung 2026-12-17). Bogen (A, Task_73): zuerst über drei Punkte, erneut gewählt im Wechsel
+   * tangential bzw. wieder über drei Punkte.
    */
   setSegmentMode(mode: SegmentKind, smooth = false): void {
     if (!isPathTool(this._tool)) return;
     const lastP = this.pts[this.pts.length - 1];
     if (smooth && lastP) this.pts[this.pts.length - 1] = { ...lastP, smooth: true };
+    if (mode === "arc") {
+      this.arcTangent = this.segMode === "arc" ? !this.arcTangent : false;
+      this.arcVia = null;
+      this.segMode = "arc";
+      this.pathPointer = null;
+      this.changed();
+      return;
+    }
     if (mode === this.segMode && !smooth) return;
+    this.arcVia = null;
     this.segMode = mode;
     this.polyPointer = null;
     this.pathPointer = null;
     this.changed();
   }
 
-  /** Tab: Modus des nächsten Abschnitts umschalten. */
+  /** Tab: Modus des nächsten Abschnitts umschalten (Linie ↔ Spline, Bogen → Linie). */
   toggleSegmentMode(): void {
     this.setSegmentMode(this.segMode === "line" ? "spline" : "line");
   }
@@ -933,6 +968,10 @@ export class EditorController {
           this.polygonClick(p);
           return;
         }
+        if (this.segMode === "arc") {
+          this.arcClick(p);
+          return;
+        }
         const at = this.snapAt(p).point;
         this.polyType = p.type;
         this.gesture = { kind: "splineNode", at, start, out: null, corner: !!p.shift };
@@ -1406,6 +1445,8 @@ export class EditorController {
     this.abortGesture();
     this.pts = [];
     this.segs = [];
+    this.arcVia = null;
+    this.arcTangent = false;
     this.pathPointer = null;
     this.polyPointer = null;
     if (isPathTool(this._tool)) this.segMode = this._tool === "spline" ? "spline" : "line";
@@ -1480,14 +1521,21 @@ export class EditorController {
    */
   finishPolygon(): boolean {
     if (!isPathTool(this._tool)) return false;
-    const segs = [...this.segs, this.segMode];
+    const close = this.closingKind();
+    const segs = [...this.segs, close];
     if (segs.every((k) => k === "line")) return this.finishLines();
-    const pts = this.pts;
-    if (pts.length < 3) {
+    const pts = this.closingPoints(close);
+    if (!this.canClose(close)) {
       this.host.notify?.("spline.tooFew");
       return false;
     }
-    const pl = pathFromWorldContours([buildMixedContour(junctions(pts, segs, true), segs, true)]);
+    const report: ContourReport = { arcs: new Map() };
+    const contour = buildMixedContour(junctions(pts, segs, true), segs, true, report);
+    if ([...report.arcs.values()].some((a) => a && Math.abs(a.sweep) > MAX_ARC_SWEEP)) {
+      this.host.notify?.("arc.tooLarge");
+      return false;
+    }
+    const pl = pathFromWorldContours([contour]);
     if (validatePath(pl.geometry as PathGeometry) !== null) {
       this.host.notify?.("spline.invalid");
       return false;
@@ -1515,7 +1563,32 @@ export class EditorController {
     return true;
   }
 
+  /**
+   * Typ der Schließkante: der aktuelle Modus; Bogen über drei Punkte ohne gesetzten Durchgangspunkt schließt mit
+   * einer Linie (Task_73).
+   */
+  private closingKind(): SegmentKind {
+    return this.segMode === "arc" && !this.arcTangent && !this.arcVia ? "line" : this.segMode;
+  }
+
+  /** Punkte für das Schließen: der Durchgangspunkt eines schließenden Bogens liegt am Startpunkt. */
+  private closingPoints(close: SegmentKind): MixedPoint[] {
+    const f = this.pts[0];
+    if (close !== "arc" || !f) return this.pts;
+    const { through: _t, ...rest } = f;
+    const first: MixedPoint = this.arcVia && !this.arcTangent ? { ...rest, through: this.arcVia } : rest;
+    return [first, ...this.pts.slice(1)];
+  }
+
+  /** Reicht der Umriss zum Schließen? Drei Punkte, mit einem Bogen auch zwei (Linie + Bogen). */
+  private canClose(close: SegmentKind): boolean {
+    const n = this.pts.length;
+    return n >= 3 || (n === 2 && (this.segs[0] === "arc" || close === "arc"));
+  }
+
   private clearOutline(): void {
+    this.arcVia = null;
+    this.arcTangent = false;
     this.pts = [];
     this.segs = [];
     this.pathPointer = null;
@@ -1527,9 +1600,23 @@ export class EditorController {
     return this.segMode === "line" && this.segs.every((k) => k === "line");
   }
 
-  /** Entfernt den letzten Punkt des offenen Umrisses (Rücktaste), auch über einen Moduswechsel hinweg. */
+  /**
+   * Entfernt den letzten Punkt des offenen Umrisses (Rücktaste), auch über einen Moduswechsel hinweg. Bogenpunkte
+   * einzeln (Task_73): erst der Endpunkt (sein Durchgangspunkt bleibt gesetzt), dann der Durchgangspunkt.
+   */
   removeLastPoint(): boolean {
+    if (this.arcVia) {
+      this.arcVia = null;
+      this.changed();
+      return true;
+    }
     if (this.pts.length === 0) return false;
+    const gone = this.pts[this.pts.length - 1] as MixedPoint;
+    if (gone.through && this.pts.length > 1) {
+      this.arcVia = [gone.through[0], gone.through[1]];
+      this.arcTangent = false;
+      this.segMode = "arc";
+    }
     this.pts = this.pts.slice(0, -1);
     this.segs = this.segs.slice(0, Math.max(0, this.pts.length - 1));
     if (this.pts.length === 0) this.host.preview(null);
@@ -1563,7 +1650,7 @@ export class EditorController {
     const l0 = this.pts[this.pts.length - 1];
     const first: Point | undefined = f0 ? [f0.x, f0.y] : undefined;
     const last: Point | undefined = l0 ? [l0.x, l0.y] : undefined;
-    if (this.pts.length >= 3) {
+    if (this.canClose("line")) {
       if (
         (first && dist(worldToScreen(v, first), [p.x, p.y]) <= r) ||
         (last && dist(worldToScreen(v, last), [p.x, p.y]) <= r)
@@ -1583,6 +1670,58 @@ export class EditorController {
     this.changed();
   }
 
+  /**
+   * Klick im Bogen-Modus (Task_73): über drei Punkte erst der Durchgangspunkt, dann der Endpunkt; tangential nur der
+   * Endpunkt. Klick auf den Start schließt (Schließkante siehe `closingKind`). Kollineare Punkte bzw. tangential ohne
+   * Vorgänger → Strecke mit Hinweis; Bogen über 359° wird abgewiesen.
+   */
+  private arcClick(p: PointerInput): void {
+    this.polyType = p.type;
+    const w = this.snapAt(p).point;
+    const v = this.host.view();
+    const f0 = this.pts[0];
+    const l0 = this.pts[this.pts.length - 1];
+    if (!f0 || !l0) {
+      this.pushPoint({ x: w[0], y: w[1] }, "arc");
+      this.pathPointer = null;
+      this.changed();
+      return;
+    }
+    const close = this.closingKind();
+    if (this.canClose(close) && dist(worldToScreen(v, [f0.x, f0.y]), [p.x, p.y]) <= CLOSE_PX[p.type]) {
+      if (!this.finishPolygon()) this.changed();
+      return;
+    }
+    if (dist(worldToScreen(v, [l0.x, l0.y]), worldToScreen(v, w)) < 1) return;
+    if (!this.arcTangent && !this.arcVia) {
+      this.arcVia = w;
+      this.pathPointer = null;
+      this.changed();
+      return;
+    }
+    const via = this.arcTangent ? null : this.arcVia;
+    if (via && dist(worldToScreen(v, via), worldToScreen(v, w)) < 1) return;
+    const q: MixedPoint = via ? { x: w[0], y: w[1], through: via } : { x: w[0], y: w[1] };
+    const pts = [...this.pts, q];
+    const segs: SegmentKind[] = [...this.segs, "arc"];
+    const report: ContourReport = { arcs: new Map() };
+    buildMixedContour(junctions(pts, segs, false), segs, false, report);
+    const arc = report.arcs.get(segs.length - 1);
+    if (arc && Math.abs(arc.sweep) > MAX_ARC_SWEEP) {
+      this.host.notify?.("arc.tooLarge");
+      this.changed();
+      return;
+    }
+    if (arc) this.pushPoint(q, "arc");
+    else {
+      this.host.notify?.("arc.straight");
+      this.pushPoint({ x: w[0], y: w[1] }, "line");
+    }
+    this.arcVia = null;
+    this.pathPointer = null;
+    this.changed();
+  }
+
   /** Offener Linienzug ohne Selbstüberschneidung (Schließkante darf noch kreuzen)? */
   private openChainOk(pts: Point[]): boolean {
     const n = pts.length;
@@ -1595,7 +1734,7 @@ export class EditorController {
   }
 
   /** Hängt einen Punkt an; der Abschnitt dorthin hat den Typ `kind`. */
-  private pushPoint(q: FitPoint, kind: SegmentKind): void {
+  private pushPoint(q: MixedPoint, kind: SegmentKind): void {
     if (this.pts.length > 0) this.segs = [...this.segs, kind];
     this.pts = [...this.pts, q];
   }
@@ -1932,7 +2071,7 @@ export class EditorController {
   private splineUp(g: Extract<Gesture, { kind: "splineNode" }>, p: PointerInput): void {
     const v = this.host.view();
     if (!g.out && this.nearSplineStart([p.x, p.y], p.type)) {
-      if (this.pts.length >= 3) {
+      if (this.canClose("spline")) {
         if (this.finishPolygon()) return;
       } else if (this.pts.length > 0) {
         this.host.notify?.("spline.tooFew");
@@ -1989,14 +2128,26 @@ export class EditorController {
       segs.push("spline");
     } else if (this.pathPointer) {
       const ps = worldToScreen(v, this.pathPointer);
-      closed = this.pts.length >= 3 && this.nearSplineStart(ps, this.polyType);
-      if (closed) segs.push(this.segMode);
-      else {
-        pts.push({ x: this.pathPointer[0], y: this.pathPointer[1] });
-        segs.push(this.segMode);
+      const close = this.closingKind();
+      closed = this.canClose(close) && this.nearSplineStart(ps, this.polyType);
+      if (closed) {
+        segs.push(close);
+        pts[0] = this.closingPoints(close)[0] as MixedPoint;
+      } else {
+        const [x, y] = this.pathPointer;
+        const via = this.segMode === "arc" && !this.arcTangent ? this.arcVia : null;
+        pts.push(via ? { x, y, through: via } : { x, y });
+        segs.push(this.segMode === "arc" && !this.arcTangent && !via ? "line" : this.segMode);
       }
     }
-    const nodes = buildMixedContour(junctions(pts, segs, closed), segs, closed);
+    const report: ContourReport = { arcs: new Map() };
+    const nodes = buildMixedContour(junctions(pts, segs, closed), segs, closed, report);
+    // Radius-Chip: Bogen bis zum Zeiger (Task_73)
+    const arc =
+      this.segMode === "arc" && this.pathPointer && g?.kind !== "splineNode"
+        ? report.arcs.get(segs.length - 1)
+        : null;
+    const radius = arc && this.pathPointer ? { r: arc.r, at: worldToScreen(v, this.pathPointer) } : null;
     const toS = (x: number, y: number) => worldToScreen(v, [x, y]);
     let d = "";
     const m = nodes.length;
@@ -2014,8 +2165,9 @@ export class EditorController {
     }
     if (closed) d += " Z";
     const shown = g?.kind === "splineNode" ? pts.length : this.pts.length;
-    // Linienpunkte (an eine Strecke grenzend) eckig, reine Spline-Punkte rund
-    const lineAt = (i: number) => segs[i - 1] === "line" || (i < this.pts.length - 1 && segs[i] === "line");
+    // Linien- und Bogenpunkte (an eine Strecke bzw. einen Bogen grenzend) eckig, reine Spline-Punkte rund
+    const hard = (k: SegmentKind | undefined) => k === "line" || k === "arc";
+    const lineAt = (i: number) => hard(segs[i - 1]) || (i < this.pts.length - 1 && hard(segs[i]));
     const ov = pts.slice(0, shown).map((q, i): OverlayNode => {
       const at = toS(q.x, q.y);
       const t = q.tangent;
@@ -2026,7 +2178,9 @@ export class EditorController {
         corner: q.corner === true || lineAt(i),
       };
     });
-    return { d, nodes: ov, canClose: this.pts.length >= 3, closed };
+    const via =
+      this.segMode === "arc" && !this.arcTangent && this.arcVia ? worldToScreen(v, this.arcVia) : null;
+    return { d, nodes: ov, canClose: this.canClose(this.closingKind()), closed, via, radius };
   }
 
   // ---------- Freihand ----------

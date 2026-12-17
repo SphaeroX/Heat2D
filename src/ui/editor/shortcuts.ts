@@ -105,13 +105,17 @@ export function shortcutFor(e: KeyLike): Shortcut | null {
 
 /**
  * Moduswechsel des Pfad-Werkzeugs (Task_72), nur solange ein Umriss offen ist (die App fragt das vor
- * `shortcutFor`): L = Linie, S = Spline, Umschalt+S = Spline mit glattem (tangentialem) Übergang, Tab = umschalten.
+ * `shortcutFor`): L = Linie, S = Spline, Umschalt+S = Spline mit glattem (tangentialem) Übergang, Tab = umschalten,
+ * A = Bogen (Task_73; erneut A: tangential ↔ über drei Punkte).
  */
-export function pathModeKey(e: KeyLike): { mode: "line" | "spline" | "toggle"; smooth: boolean } | null {
+export function pathModeKey(
+  e: KeyLike,
+): { mode: "line" | "spline" | "arc" | "toggle"; smooth: boolean } | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.key === "Tab") return e.shiftKey ? null : { mode: "toggle", smooth: false };
   const key = e.key.toLowerCase();
   if (key === "l") return { mode: "line", smooth: false };
   if (key === "s") return { mode: "spline", smooth: e.shiftKey };
+  if (key === "a") return { mode: "arc", smooth: false };
   return null;
 }

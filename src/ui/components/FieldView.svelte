@@ -728,6 +728,9 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
           <circle class="ol-vertex ol-fit" class:is-first={i === 0 && overlay.spline.canClose} cx={n.at[0]} cy={n.at[1]} r="4" data-fit-point="smooth" />
         {/if}
       {/each}
+      {#if overlay.spline.via}
+        <circle class="ol-handle" cx={overlay.spline.via[0]} cy={overlay.spline.via[1]} r="3.5" data-testid="arc-via" />
+      {/if}
     {/if}
     {#if overlay.stroke}
       {@const pl = overlay.stroke.map(([x, y]) => `${x},${y}`).join(" ")}
@@ -832,6 +835,11 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
   {#if overlay.angle}
     <span class="ed-dim ed-angle" data-testid="angle-chip" style:left="{overlay.angle.at[0]}px" style:top="{overlay.angle.at[1]}px">
       {formatNumber(overlay.angle.deg, locale, 1)}°
+    </span>
+  {/if}
+  {#if overlay.spline?.radius}
+    <span class="ed-dim" data-testid="arc-radius" style:left="{overlay.spline.radius.at[0]}px" style:top="{overlay.spline.radius.at[1]}px">
+      {t("arc.radius")} {dimText(overlay.spline.radius.r)} mm
     </span>
   {/if}
   {#if overlay.dims}

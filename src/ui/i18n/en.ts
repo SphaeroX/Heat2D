@@ -61,17 +61,26 @@ export const en: Record<MessageKey, string> = {
   "toolbar.select.tooltip": "Select (V)",
   "toolbar.rect.tooltip": "Rectangle (R)",
   "toolbar.ellipse.tooltip": "Ellipse (E)",
-  "toolbar.polygon.tooltip": "Path (P): mix lines and splines – starts with line, L/S switch",
+  "toolbar.polygon.tooltip": "Path (P): mix lines, splines and arcs – starts with line, L/S/A switch",
   "toolbar.spline.tooltip":
-    "Spline (B): click = fit point, Shift+click = corner, drag = tangent; L/S switch line/spline",
+    "Spline (B): click = fit point, Shift+click = corner, drag = tangent; L/S/A switch line/spline/arc",
   "spline.hint":
-    "Click: fit point · Shift+click: corner (at a line junction: smooth) · Drag: tangent · L/S/Tab: line/spline · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+    "Click: fit point · Shift+click: corner (at a line junction: smooth) · Drag: tangent · L/S/Tab: line/spline · A: arc · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
   "path.hint":
-    "Click: point · Shift: 15° · L/S/Tab: line/spline (junction with kink, Shift+S: smooth) · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+    "Click: point · Shift: 15° · L/S/Tab: line/spline (junction with kink, Shift+S: smooth) · A: arc (A again: tangent) · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
   "path.mode": "Next segment",
   "path.mode.line": "Line",
   "path.mode.spline": "Spline",
+  "path.mode.arc": "Arc",
+  "path.mode.arcTangent": "Tangent arc",
   "path.mode.line.tooltip": "Next segment straight (L)",
+  "path.mode.arc.tooltip":
+    "Next segment as circular arc (A): click a point on the arc, then the end point; A or click again = tangent arc (end point only, joins smoothly)",
+  "arc.hint":
+    "Arc: click a point on the arc, then the end point · A again: tangent arc · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+  "arc.hintTangent":
+    "Tangent arc: click sets the end point, the arc joins smoothly · A again: three-point arc · Start point, Enter or double-click: close · Backspace: undo last point · Esc: cancel",
+  "arc.radius": "R",
   "path.mode.spline.tooltip": "Next segment as spline (S); kink at the junction, Shift = smooth (tangent)",
   "toolbar.freehand.tooltip": "Freehand (F)",
   "toolbar.knife.tooltip": "Knife (K): drag a line across bodies to cut them, Shift snaps to 15°",
@@ -424,6 +433,9 @@ export const en: Record<MessageKey, string> = {
   "notice.spline.invalid": "The contour crosses itself – please adjust the nodes.",
   "notice.airMass.noFluid": "An air mass needs a fluid in the scene (background or flow).",
   "notice.spline.tooFew": "Place at least three points to close a body.",
+  "notice.arc.straight": "The points lie on a straight line – added as a straight segment.",
+  "notice.arc.tooLarge":
+    "The arc would be almost a full circle (over 359°) – place the end point further from the start.",
   "notice.lock.locked": "The shape is locked – unlock it in the Inspector under “Lock” or with Ctrl+L.",
   "notice.boolean.empty": "The result is empty – nothing changed.",
   "notice.boolean.tooFew": "Select at least two bodies for this (Shift-click).",

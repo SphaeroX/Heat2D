@@ -1546,11 +1546,14 @@ function pickChange(r: ChangeRow) {
 /** zuletzt gewählter Sensortyp (Werkzeugknopf, Kürzel S) */
 let sensorKind = $state<SensorKind>("thermometer");
 /** Modus des nächsten Abschnitts des Pfad-Werkzeugs (Task_72) */
-let segMode = $state<"line" | "spline">("line");
+let segMode = $state<"line" | "spline" | "arc">("line");
+/** Bogen-Modus tangential (Task_73) */
+let arcTangent = $state(false);
 controller.subscribe(() => {
   const was = tool;
   tool = controller.tool;
   segMode = controller.segmentMode;
+  arcTangent = controller.arcTangential;
   if (isSensorTool(tool)) sensorKind = tool;
   // Werkzeug „Wärme“ (Task_35): Einstellungen im Objekt-Tab zeigen
   if (tool === "heat" && was !== "heat") tab = "object";
@@ -3428,8 +3431,13 @@ function openProps(id: string | null) {
               <button type="button" aria-pressed={segMode === "spline"} title={t("path.mode.spline.tooltip")} data-testid="path-mode-spline" onclick={(e) => controller.setSegmentMode("spline", e.shiftKey)}>
                 <Icon name="spline" />{t("path.mode.spline")}
               </button>
+              <button type="button" aria-pressed={segMode === "arc"} title={t("path.mode.arc.tooltip")} data-testid="path-mode-arc" data-tangent={segMode === "arc" && arcTangent} onclick={() => controller.setSegmentMode("arc")}>
+                <Icon name="arc" />{segMode === "arc" && arcTangent ? t("path.mode.arcTangent") : t("path.mode.arc")}
+              </button>
             </div>
-            {#if tool === "spline"}
+            {#if segMode === "arc"}
+              <div class="ed-tool-hint" role="status" data-testid="arc-hint">{t(arcTangent ? "arc.hintTangent" : "arc.hint")}</div>
+            {:else if tool === "spline"}
               <div class="ed-tool-hint" role="status" data-testid="spline-hint">{t("spline.hint")}</div>
             {:else}
               <div class="ed-tool-hint" role="status" data-testid="path-hint">{t("path.hint")}</div>

@@ -357,34 +357,45 @@ const geometryOf = (
   };
 };
 
-/** Kontur aus einer Segmentliste (Task_72): Linien- und Spline-Abschnitte, Koordinaten auch mit Einheit. */
+/** Kontur aus einer Segmentliste (Task_72/73): Linien-, Spline- und Bogen-Abschnitte, Koordinaten auch mit Einheit. */
 function segmentsContour(raw: unknown, d: SceneDocument): PathNode[] {
   if (!Array.isArray(raw) || raw.length === 0)
     throw new ApiError("invalid_params", "segments: nicht leere Liste von Abschnitten erwartet", "segments");
   const depth = d.depth ?? 1;
-  const segs: OutlineSegment[] = raw.map((r, si) => {
+  const point = (q: unknown, pp: string): [number, number] => {
+    if (!Array.isArray(q) || q.length !== 2)
+      throw new ApiError("invalid_params", `${pp}: [x, y] erwartet`, pp);
+    return [
+      quantityParam(q[0], "length", `${pp}[0]`, { depth }),
+      quantityParam(q[1], "length", `${pp}[1]`, { depth }),
+    ];
+  };
+  const segs: OutlineSegment[] = raw.map((r, si): OutlineSegment => {
     const path = `segments[${si}]`;
     if (typeof r !== "object" || r === null || Array.isArray(r))
       throw new ApiError("invalid_params", `${path}: Objekt erwartet`, path);
     const o = r as Record<string, unknown>;
+    if (o.type !== "line" && o.type !== "spline" && o.type !== "arc")
+      throw new ApiError("invalid_params", `${path}.type: line, spline oder arc erwartet`, `${path}.type`);
+    const keys =
+      o.type === "arc" ? ["type", "through", "to", "smooth"] : ["type", "points", "smooth", "corners"];
     for (const k of Object.keys(o))
-      if (!["type", "points", "smooth", "corners"].includes(k))
-        throw new ApiError("invalid_params", `${path}.${k}: unbekannt`, `${path}.${k}`);
-    if (o.type !== "line" && o.type !== "spline")
-      throw new ApiError("invalid_params", `${path}.type: line oder spline erwartet`, `${path}.type`);
-    if (!Array.isArray(o.points) || o.points.length === 0)
-      throw new ApiError("invalid_params", `${path}.points: mindestens ein Punkt`, `${path}.points`);
-    const points = o.points.map((q, pi): [number, number] => {
-      const pp = `${path}.points[${pi}]`;
-      if (!Array.isArray(q) || q.length !== 2)
-        throw new ApiError("invalid_params", `${pp}: [x, y] erwartet`, pp);
-      return [
-        quantityParam(q[0], "length", `${pp}[0]`, { depth }),
-        quantityParam(q[1], "length", `${pp}[1]`, { depth }),
-      ];
-    });
+      if (!keys.includes(k)) throw new ApiError("invalid_params", `${path}.${k}: unbekannt`, `${path}.${k}`);
     if (o.smooth !== undefined && typeof o.smooth !== "boolean")
       throw new ApiError("invalid_params", `${path}.smooth: true/false erwartet`, `${path}.smooth`);
+    if (o.type === "arc") {
+      if (o.to === undefined)
+        throw new ApiError("invalid_params", `${path}.to: Endpunkt [x, y] erwartet`, `${path}.to`);
+      return {
+        type: "arc",
+        to: point(o.to, `${path}.to`),
+        ...(o.through !== undefined ? { through: point(o.through, `${path}.through`) } : {}),
+        ...(o.smooth ? { smooth: true } : {}),
+      };
+    }
+    if (!Array.isArray(o.points) || o.points.length === 0)
+      throw new ApiError("invalid_params", `${path}.points: mindestens ein Punkt`, `${path}.points`);
+    const points = o.points.map((q, pi) => point(q, `${path}.points[${pi}]`));
     if (o.corners !== undefined && (!Array.isArray(o.corners) || o.corners.some((c) => !Number.isInteger(c))))
       throw new ApiError("invalid_params", `${path}.corners: Liste von Indizes erwartet`, `${path}.corners`);
     return {
@@ -1608,7 +1619,7 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "shape",
     edit: true,
     summary:
-      "Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen bzw. aus Linien- und Spline-Abschnitten (segments); Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.",
+      "Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen bzw. aus Linien-, Spline- und Bogen-Abschnitten (segments); Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.",
     params: {
       kind: { type: "string", enum: ["rect", "ellipse", "polygon", "path"], description: "Formtyp" },
       x: L("Mittelpunkt x (Rechteck, Ellipse; Standard Gebietsmitte)", true),
@@ -1640,7 +1651,7 @@ export const COMMANDS: readonly CommandDef[] = [
         type: "json",
         optional: true,
         description:
-          "Pfadform aus Abschnitten (Task_72, statt contours): [{ type: line | spline, points: [[x, y], …], smooth?, corners? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline liegt standardmäßig ein Knick; smooth: true macht den Anfangspunkt des Abschnitts zu einem glatten (tangentialen) Übergang (beim ersten Abschnitt: den Startpunkt); corners = Indizes in points für Eckpunkte innerhalb eines Splines. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit",
+          "Pfadform aus Abschnitten (Task_72/73, statt contours): [{ type: line | spline, points: [[x, y], …], smooth?, corners? } | { type: arc, through?: [x, y], to: [x, y], smooth? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline liegt standardmäßig ein Knick; smooth: true macht den Anfangspunkt des Abschnitts zu einem glatten (tangentialen) Übergang (beim ersten Abschnitt: den Startpunkt); corners = Indizes in points für Eckpunkte innerhalb eines Splines. Bogen (arc): Kreisbogen vom Ende des vorigen Abschnitts über through nach to, ohne through tangential an den vorigen Abschnitt (Radius ergibt sich); kollineare Punkte ergeben eine Strecke, Öffnungswinkel über 359° wird abgewiesen, der erste Abschnitt ist kein Bogen. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit",
       },
       rotation: {
         type: "number",

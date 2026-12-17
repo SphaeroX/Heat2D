@@ -60,17 +60,27 @@ export const de = {
   "toolbar.select.tooltip": "Auswahl (V)",
   "toolbar.rect.tooltip": "Rechteck (R)",
   "toolbar.ellipse.tooltip": "Ellipse (E)",
-  "toolbar.polygon.tooltip": "Pfad (P): Linien und Splines mischen – startet mit Linie, L/S wechseln",
+  "toolbar.polygon.tooltip":
+    "Pfad (P): Linien, Splines und Bögen mischen – startet mit Linie, L/S/A wechseln",
   "toolbar.spline.tooltip":
-    "Spline (B): Klick = Passpunkt, Umschalt+Klick = Ecke, Ziehen = Tangente; L/S wechseln Linie/Spline",
+    "Spline (B): Klick = Passpunkt, Umschalt+Klick = Ecke, Ziehen = Tangente; L/S/A wechseln Linie/Spline/Bogen",
   "spline.hint":
-    "Klick: Passpunkt · Umschalt+Klick: Ecke (am Übergang zur Linie: glatt) · Ziehen: Tangente · L/S/Tab: Linie/Spline · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Klick: Passpunkt · Umschalt+Klick: Ecke (am Übergang zur Linie: glatt) · Ziehen: Tangente · L/S/Tab: Linie/Spline · A: Bogen · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "path.hint":
-    "Klick: Punkt · Umschalt: 15° · L/S/Tab: Linie/Spline (Übergang mit Knick, Umschalt+S: glatt) · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+    "Klick: Punkt · Umschalt: 15° · L/S/Tab: Linie/Spline (Übergang mit Knick, Umschalt+S: glatt) · A: Bogen (erneut A: tangential) · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
   "path.mode": "Nächster Abschnitt",
   "path.mode.line": "Linie",
   "path.mode.spline": "Spline",
+  "path.mode.arc": "Bogen",
+  "path.mode.arcTangent": "Bogen tangential",
   "path.mode.line.tooltip": "Nächster Abschnitt gerade (L)",
+  "path.mode.arc.tooltip":
+    "Nächster Abschnitt als Kreisbogen (A): Klick auf einen Punkt des Bogens, dann auf den Endpunkt; erneut A bzw. Klick = tangential (nur Endpunkt, schließt glatt an)",
+  "arc.hint":
+    "Bogen: Klick auf einen Punkt des Bogens, dann auf den Endpunkt · erneut A: tangentialer Bogen · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+  "arc.hintTangent":
+    "Tangentialer Bogen: Klick setzt den Endpunkt, der Bogen schließt glatt an · erneut A: Bogen über drei Punkte · Startpunkt, Enter oder Doppelklick: schließen · Rücktaste: letzten Punkt zurück · Esc: abbrechen",
+  "arc.radius": "R",
   "path.mode.spline.tooltip":
     "Nächster Abschnitt als Spline (S); Übergang mit Knick, Umschalt = glatt (tangential)",
   "toolbar.freehand.tooltip": "Freihand (F)",
@@ -428,6 +438,8 @@ export const de = {
   "notice.spline.invalid": "Die Kontur überschneidet sich selbst – bitte Knoten anpassen.",
   "notice.airMass.noFluid": "Für eine Luftmasse braucht die Szene ein Fluid (Hintergrund oder Strömung).",
   "notice.spline.tooFew": "Für einen Körper mindestens drei Punkte setzen.",
+  "notice.arc.straight": "Die Punkte liegen auf einer Geraden – als Strecke übernommen.",
+  "notice.arc.tooLarge": "Der Bogen wäre fast ein Vollkreis (über 359°) – Endpunkt weiter vom Start setzen.",
   "notice.lock.locked": "Die Form ist gesperrt – im Inspector unter „Sperren“ oder mit Strg+L freigeben.",
   "notice.boolean.empty": "Das Ergebnis ist leer – nichts geändert.",
   "notice.boolean.tooFew": "Dafür mindestens zwei Körper auswählen (Umschalt-Klick).",

@@ -558,7 +558,7 @@ await heat.call("project.load", {"project":{"format":"heat2d-scene","version":1,
 
 ### `shape.add`
 
-Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen bzw. aus Linien- und Spline-Abschnitten (segments); Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.
+Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mit Mittelpunkt x, y und Breite × Höhe, Polygon aus Weltpunkten oder Pfadform (Splines, Löcher) aus Konturen bzw. aus Linien-, Spline- und Bogen-Abschnitten (segments); Polygon und Pfad liegen in der Mitte der Hülle. Ohne Material gilt das der zuletzt gezeichneten Form.
 
 - Bearbeitung: ja
 - Rückgabe: { id }
@@ -572,7 +572,7 @@ Fügt eine Form hinzu (oben in der Zeichenreihenfolge): Rechteck oder Ellipse mi
 | `height` | Zahl \| Text mit Einheit | nein | Höhe (Rechteck, Ellipse) [m oder Text mit Einheit] |
 | `points` | Liste von Liste von Zahl \| Text mit Einheit | nein | Eckpunkte des Polygons in Weltkoordinaten (≥ 3, ohne Selbstüberschneidung) |
 | `contours` | Liste von Liste von Liste von Zahl \| Text mit Einheit | nein | Pfadform: Konturen aus Knoten in Weltkoordinaten; Griffe (ix, iy, ox, oy) relativ zum Knoten, Kante i → i+1 ist die kubische Bézierkurve p_i, p_i + out_i, p_i+1 + in_i+1, p_i+1. Füllregel gerade-ungerade (innere Konturen = Löcher), keine Überschneidungen |
-| `segments` | JSON | nein | Pfadform aus Abschnitten (Task_72, statt contours): [{ type: line \| spline, points: [[x, y], …], smooth?, corners? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline liegt standardmäßig ein Knick; smooth: true macht den Anfangspunkt des Abschnitts zu einem glatten (tangentialen) Übergang (beim ersten Abschnitt: den Startpunkt); corners = Indizes in points für Eckpunkte innerhalb eines Splines. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit |
+| `segments` | JSON | nein | Pfadform aus Abschnitten (Task_72/73, statt contours): [{ type: line \| spline, points: [[x, y], …], smooth?, corners? } \| { type: arc, through?: [x, y], to: [x, y], smooth? }]. Der erste Punkt des ersten Abschnitts ist der Start, jeder weitere Punkt hängt eine Kante des Abschnittstyps an; Spline-Abschnitte sind Kurven durch ihre Passpunkte (wie das Spline-Werkzeug), Linien Strecken. Am Übergang Linie ↔ Spline liegt standardmäßig ein Knick; smooth: true macht den Anfangspunkt des Abschnitts zu einem glatten (tangentialen) Übergang (beim ersten Abschnitt: den Startpunkt); corners = Indizes in points für Eckpunkte innerhalb eines Splines. Bogen (arc): Kreisbogen vom Ende des vorigen Abschnitts über through nach to, ohne through tangential an den vorigen Abschnitt (Radius ergibt sich); kollineare Punkte ergeben eine Strecke, Öffnungswinkel über 359° wird abgewiesen, der erste Abschnitt ist kein Bogen. Endet der letzte Abschnitt auf dem Start, schließt er den Umriss, sonst schließt eine Linie. Koordinaten in m oder mit Einheit |
 | `rotation` | Zahl \| Text mit Einheit | nein | Drehung gegen den Uhrzeigersinn [rad oder Text mit Einheit] |
 | `material` | Text | nein | Schlüssel eines Szenenmaterials |
 | `name` | Text | nein | Anzeigename (Standard: die ID) |

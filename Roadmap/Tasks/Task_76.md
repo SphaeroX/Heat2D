@@ -12,7 +12,7 @@ Der Nutzer lädt ein Bild (z. B. Seitenansicht eines Fahrzeugs) und zeichnet die
 ## Kontext & Abhängigkeiten
 
 - **Task_72** stellt bereits sicher, dass Klicks der Zeichenwerkzeuge über einem Bild Punkte setzen und das Bild nicht auswählen (Grundanforderung). Dessen Erkenntnisse lesen.
-- **Task_73–75:** Bogen, Verrundung, Wand – alle müssen über einem Bild genauso funktionieren.
+- **Task_73–75:** Bogen, Verrundung, Wand – alle müssen über einem Bild genauso funktionieren. Bogen (Task_73) ist über Bild vorn/hinten im Controller geprüft (`tests/unit/ui/editor/path-arc.test.ts`, Doppelklick auf den Durchgangspunkt schließt mit dem Bogen); Durchgangspunkt-Marker und Radius-Chip liegen in der Entwurfsebene über den Bildern.
 - **Bilder:** Anmerkungen `kind: "image"` mit `layer` back/front (`src/core/scene/annotations.ts`, `src/ui/editor/controller.ts`: `annotationAt`, `pickAnnotation`; Zeichnen `src/render/annotation-draw.ts`). Inspector für Bilder (Deckkraft, „Umrisse erkennen …“, „In Körper umwandeln“ bei SVG).
 
 ## Umfang

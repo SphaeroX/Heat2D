@@ -6,6 +6,7 @@ export const ICONS = {
   polygon: '<path d="M3 11.5 4.5 4 10 2.5 13.5 8 9 13z"/>',
   spline:
     '<path d="M2.5 12.5C4 5 7 3 13.5 3.5"/><path d="M2.5 12.5h4M10 3.5h3.5" stroke-width="1"/><rect x="1.5" y="11.5" width="2" height="2" fill="currentColor"/><rect x="12.5" y="2.5" width="2" height="2" fill="currentColor"/>',
+  arc: '<path d="M2.5 12.5a5.5 5.5 0 0 1 11 0"/><rect x="1.5" y="11.5" width="2" height="2" fill="currentColor"/><rect x="12.5" y="11.5" width="2" height="2" fill="currentColor"/><circle cx="8" cy="7" r="1" fill="currentColor"/>',
   freehand: '<path d="M2.5 11c1.5-4 3-6 4.5-4.5S6 12 8.5 11.5 11 5 13.5 4"/>',
   airmass:
     '<rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="1.5 2"/><path d="M5 7c1-1 2 1 3 0s2-1 3 0M5 10c1-1 2 1 3 0s2-1 3 0"/>',
