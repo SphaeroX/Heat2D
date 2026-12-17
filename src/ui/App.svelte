@@ -391,6 +391,12 @@ const caseRunText = $derived.by(() => {
 /** Zwischenstand während einer Geste (ohne Historie); die Simulation rechnet live damit */
 let preview = $state.raw<SceneDocument | null>(null);
 const shown = $derived(preview ?? doc);
+/** Bildvorlage (Task_76): das oberste als Vorlage gesperrte Bild der Szene, sonst null */
+const templateImage = $derived(
+  sceneAnnotations(shown).findLast(
+    (a): a is Annotation & { kind: "image" } => a.kind === "image" && a.locked === true,
+  ) ?? null,
+);
 let canUndo = $state(false);
 let canRedo = $state(false);
 let fileError = $state<{ title: string; text: string } | null>(null);
@@ -1554,8 +1560,17 @@ let arcTangent = $state(false);
 /** Wand des Pfad-Werkzeugs (Task_75): Einstellungen und ob „Als Wand beenden“ möglich ist (≥ 2 Punkte) */
 let wallSet = $state(controller.wallSettings());
 let wallReady = $state(false);
+/** Maßstab über Bezugsmaß (Task_76): laufender Modus (Bild, Bezugspunkte in m) und eingegebene Länge (m) */
+let imageScale = $state<{ id: string; points: readonly (readonly [number, number])[] } | null>(null);
+let scaleLength = $state(1);
 controller.subscribe(() => {
   const was = tool;
+  const sc = controller.imageScale;
+  if (sc && sc.points.length === 2 && imageScale?.points.length !== 2) {
+    const [a, b] = sc.points as [readonly [number, number], readonly [number, number]];
+    scaleLength = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  imageScale = sc;
   tool = controller.tool;
   segMode = controller.segmentMode;
   arcTangent = controller.arcTangential;
@@ -2106,6 +2121,8 @@ function paste() {
 function nudge(dx: number, dy: number) {
   const an = sceneAnnotations(history.doc).find((x) => x.id === selectedAnnotationId);
   if (an) {
+    // als Vorlage gesperrte Bilder bleiben liegen (Task_76)
+    if (an.kind === "image" && an.locked) return showShapeNotice("template.locked");
     const st = snapStep(view.scale);
     execute({
       type: "updateAnnotation",
@@ -3445,7 +3462,49 @@ function openProps(id: string | null) {
         {#if visual.materialLayer === "full" && shown.shapes.length > 0}
           <MaterialLegend {t} doc={shown} />
         {/if}
-        {#if (tool === "spline" || tool === "polygon") && !embedded}
+        {#if templateImage && !embedded}
+          <div class="ed-template-bar" role="group" aria-label={t("template.group")} data-testid="template-bar">
+            <Icon name="lock" />
+            <span class="label">{t("template.label")}</span>
+            <input
+              class="ed-trace-range"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={templateImage.opacity ?? 1}
+              aria-label={t("template.opacity")}
+              title={t("template.opacity")}
+              data-testid="template-opacity"
+              oninput={(e) => inspectorPreview({ type: "updateAnnotation", id: templateImage.id, changes: { opacity: Number((e.currentTarget as HTMLInputElement).value) } })}
+              onchange={(e) => inspectorCommand({ type: "updateAnnotation", id: templateImage.id, changes: { opacity: Number((e.currentTarget as HTMLInputElement).value) } })}
+            />
+            <button class="btn btn--sm" type="button" title={t("annot.scaleRefHint")} data-testid="template-scale" onclick={() => controller.startImageScale(templateImage.id)}>{t("template.scale")}</button>
+            <button class="btn btn--sm" type="button" title={t("template.unlockHint")} data-testid="template-unlock" onclick={() => inspectorCommand({ type: "updateAnnotation", id: templateImage.id, changes: { locked: undefined } })}>
+              <Icon name="unlock" />{t("template.unlock")}
+            </button>
+          </div>
+        {/if}
+        {#if imageScale && !embedded}
+          <div class="ed-path-bar" data-testid="image-scale-bar">
+            {#if imageScale.points.length === 2}
+              <form
+                class="ed-path-wall"
+                aria-label={t("imageScale.length")}
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  controller.applyImageScale(scaleLength);
+                }}
+              >
+                <span class="label">{t("imageScale.length")}</span>
+                <UnitInput value={scaleLength} kind="length" unit="m" digits={3} {locale} showUnit label={t("imageScale.length")} min={1e-9} testid="image-scale-length" onCommit={(v) => (scaleLength = v)} />
+                <button class="btn btn--sm btn--primary" type="submit" data-testid="image-scale-apply">{t("imageScale.apply")}</button>
+                <button class="btn btn--sm" type="button" data-testid="image-scale-cancel" onclick={() => controller.cancel()}>{t("imageScale.cancel")}</button>
+              </form>
+            {/if}
+            <div class="ed-tool-hint" role="status" data-testid="image-scale-hint">{t(imageScale.points.length === 0 ? "imageScale.hint0" : imageScale.points.length === 1 ? "imageScale.hint1" : "imageScale.hint2")}</div>
+          </div>
+        {:else if (tool === "spline" || tool === "polygon") && !embedded}
           <div class="ed-path-bar">
             <div class="ed-path-row">
               <div class="segmented ed-path-mode" role="group" aria-label={t("path.mode")} data-testid="path-mode">
@@ -3548,6 +3607,7 @@ function openProps(id: string | null) {
       onPreview={inspectorPreview}
       onConvertImage={convertImage}
       onTraceImage={traceAnnotation}
+      onScaleImage={(id) => controller.startImageScale(id)}
       onGridSize={setGridSize}
       onDelete={deleteSelected}
       {units}
@@ -3730,6 +3790,7 @@ function openProps(id: string | null) {
               onPreview={inspectorPreview}
               onConvertImage={convertImage}
       onTraceImage={traceAnnotation}
+      onScaleImage={(id) => controller.startImageScale(id)}
               onGridSize={setGridSize}
               onDelete={deleteSelected}
               {units}

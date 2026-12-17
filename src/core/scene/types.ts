@@ -542,6 +542,8 @@ export type Annotation =
       height: number;
       opacity?: number;
       layer?: "front" | "back";
+      /** Als Vorlage gesperrt (Task_76): im Feld nicht anklickbar und nicht verschiebbar; fehlt = frei */
+      locked?: boolean;
     }
   | { id: string; kind: "graph"; x: number; y: number; width: number; height: number; sensors?: string[] };
 export type AnnotationKind = Annotation["kind"];

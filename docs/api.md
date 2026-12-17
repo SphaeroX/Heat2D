@@ -1186,6 +1186,7 @@ Setzt ein Bild: mitgelieferte Clipart („clipart:sun“, cloud, house, tree, pe
 | `opacity` | Zahl | nein | Deckkraft 0…1 (Standard 1) |
 | `layer` | `front` \\| `back` | nein | vor oder hinter dem Feld |
 | `background` | true/false | nein | über das ganze Gebiet hinter dem Feld |
+| `locked` | true/false | nein | als Vorlage sperren: im Feld nicht anklickbar/verschiebbar (Nachzeichnen) |
 | `id` | Text | nein | eigene ID (Standard: N1, N2 …) |
 
 ```js
@@ -1214,7 +1215,7 @@ await heat.call("image.graph", {"sensors":["T1"]});
 
 ### `image.update`
 
-Ändert Quelle, Lage, Größe, Deckkraft oder Ebene eines Bilds bzw. Lage, Größe, Sensoren eines Feldgraphen.
+Ändert Quelle, Lage, Größe, Deckkraft, Ebene oder Sperre (Vorlage) eines Bilds bzw. Lage, Größe, Sensoren eines Feldgraphen.
 
 - Bearbeitung: ja
 - Rückgabe: true
@@ -1229,10 +1230,31 @@ await heat.call("image.graph", {"sensors":["T1"]});
 | `height` | Zahl \| Text mit Einheit | nein | Höhe [m oder Text mit Einheit] |
 | `opacity` | Zahl | nein | Deckkraft (Bild) |
 | `layer` | `front` \\| `back` | nein | Ebene (Bild) |
+| `locked` | true/false | nein | als Vorlage sperren (Bild); false entsperrt |
 | `sensors` | Liste von Text | nein | Sensoren (Feldgraph) |
 
 ```js
 await heat.call("image.update", {"id":"N2","opacity":0.5});
+```
+
+### `image.scale`
+
+Maßstab über Bezugsmaß (Nachzeichnen): Zwei Punkte im Bild (Feldlage, z. B. Radmitte zu Radmitte) sollen die wahre Länge haben; das Bild wird um ihren Mittelpunkt skaliert, das Seitenverhältnis bleibt.
+
+- Bearbeitung: ja
+- Rückgabe: { x, y, width, height } des Bilds danach (m)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID des Bilds |
+| `ax` | Zahl \| Text mit Einheit | ja | Bezugspunkt A, x [m oder Text mit Einheit] |
+| `ay` | Zahl \| Text mit Einheit | ja | Bezugspunkt A, y [m oder Text mit Einheit] |
+| `bx` | Zahl \| Text mit Einheit | ja | Bezugspunkt B, x [m oder Text mit Einheit] |
+| `by` | Zahl \| Text mit Einheit | ja | Bezugspunkt B, y [m oder Text mit Einheit] |
+| `length` | Zahl \| Text mit Einheit | ja | wahre Länge der Strecke A–B [m oder Text mit Einheit] |
+
+```js
+await heat.call("image.scale", {"id":"N2","ax":"165 mm","ay":"80 mm","bx":"175 mm","by":"80 mm","length":"2.7 m"});
 ```
 
 ### `image.delete`

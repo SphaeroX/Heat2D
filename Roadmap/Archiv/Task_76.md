@@ -39,11 +39,17 @@ Keiner nötig.
 
 - Unit: Maßstab – Bild 1000 px breit, zwei Punkte 400 px auseinander, Länge 2,7 m → Bildbreite 6,75 m (relativ ≤ 1e-12), Mittelpunkt der Bezugspunkte bleibt an Ort und Stelle; gesperrtes Bild wird von `annotationAt` im Auswahlwerkzeug nicht getroffen; jedes Zeichenwerkzeug über dem Bild erzeugt seine Form, Bild unverändert.
 - E2E wie oben.
-- Task-Testbefehl: neue Testdateien einzeln; beim Anlegen hier eintragen.
+- Task-Testbefehl: `npx vitest run tests/unit/core/scene/image-template.test.ts tests/unit/ui/editor/image-template.test.ts tests/unit/api/image-template-api.test.ts` und `npx playwright test tests/e2e/image-template.spec.ts` (dazu wegen Katalog/Doku: `npx vitest run tests/unit/api/api.test.ts tests/unit/api/api-doc.test.ts tests/unit/mcp/server.test.ts`).
+- **Ergebnis (2026-12-17):** 64 Task-Tests grün (7 Kern, 54 Controller, 3 API), E2E grün; zusätzlich gegengeprüft `tests/unit/ui/editor`, `tests/unit/ui/i18n`, `tests/unit/ui/theme`, `tests/unit/api/*` (549 Tests grün), E2E `annotations.spec.ts`, `path-tool.spec.ts` grün; `npm run check` 0 Fehler, Biome auf den geänderten Dateien sauber.
 
 ## Entscheidungen per Delegation
 
-(beim Abarbeiten eintragen)
+- **Sperre als Feld:** `locked?: boolean` an Bild-Anmerkungen (optional, fehlt = frei; Entsperren entfernt das Feld). `annotationAt` überspringt gesperrte Bilder in beiden Ebenen → weder Auswahl noch Verschieben (auch Pfeiltasten: Hinweis `template.locked`), Klicks gehen an Werkzeug bzw. Körper darunter. Rechnung unberührt.
+- **Entsperren ohne Objektliste:** Da gesperrte Bilder nicht anklickbar sind und es keine Ebenen-/Objektliste gibt, erscheint oben mittig im Feld die **Vorlagen-Leiste** (solange ein gesperrtes Bild existiert): Deckkraft-Regler, „Maßstab …“, „Entsperren“. Bei mehreren gesperrten Bildern bedient sie das oberste.
+- **Deckkraft während des Zeichnens:** Der Inspector-Regler bleibt beim Werkzeugwechsel erreichbar (Auswahl bleibt), verschwindet aber, sobald eine neue Form gewählt ist – daher der Regler in der Vorlagen-Leiste (Ziehen = Vorschau, Loslassen = ein Kommando), nicht in der ohnehin vollen Pfad-Leiste unten.
+- **Maßstab über Bezugsmaß:** reine Funktion `scaleImageToReference(image, a, b, length)` (Streckung um den Mittelpunkt der Bezugspunkte). Im Controller Modus `startImageScale(id)` → zwei Klicks **ohne Fang** (exakt unter dem Zeiger, auch über gesperrten Bildern, dritter Klick beginnt neu, Esc bricht ab) → Länge unten im Feld (in m, vorbelegt mit dem gemessenen Abstand, Enter/Übernehmen) → `applyImageScale(length)` = ein `updateAnnotation` (eine Undo-Stufe). API: `image.scale` (ax, ay, bx, by, length).
+- **Sichtbarkeit (Umfang 4):** Liegt eine gesperrte Vorlage **hinten**, werden Feld (0,45) und Materialebene (0,5) automatisch durchscheinend (`is-template`) – kein eigener Schalter. Eine Vorlage **vorn** liegt ohnehin über den Körpern; dort regelt man die Deckkraft in der Leiste. Nicht gespeichert (reine Anzeige).
+- **Prüfung aller Werkzeuge:** Controller-Matrix 11 Werkzeuge × Ebene hinten/vorn × gesperrt/frei; alle waren dank Task_72–75 schon bildfest – kein Produktivcode für die Werkzeuge selbst nötig.
 
 ## Offene Fragen
 
@@ -51,4 +57,9 @@ Keiner nötig.
 
 ## Erkenntnisse für Folge-Agenten
 
-(beim Abschluss eintragen)
+- **Kern:** `scaleImageToReference` in `src/core/scene/annotations.ts`; Feld `locked` in `types.ts`/`validate.ts`/`AnnotationChanges`. Bild-Anmerkungen haben **keine Drehung** (nur x, y, width, height mittig) – Task_77 kann die Abbildung Bildpixel ↔ Welt achsparallel ansetzen.
+- **Controller:** `startImageScale(id)`, `imageScale` (Welt-Punkte), `applyImageScale(length)`, Overlay `imageRef` (Bildschirm, Testid `image-ref`); der Modus läuft in `down()`/`move()` vor allen Werkzeugen (wie `outletId`), `cancel()`/`busy` kennen ihn. Muster für weitere „zwei Klicks im Feld“-Modi.
+- **App:** `templateImage` (oberstes gesperrtes Bild aus `shown`), Vorlagen-Leiste `.ed-template-bar` oben mittig; die Bezugsmaß-Leiste ersetzt solange die Pfad-Leiste unten (gleiche Klassen `.ed-path-bar`/`.ed-path-wall`). Eingabe der Länge als `<form>`: Enter in `UnitInput` committet (Wert) und löst danach den Submit aus.
+- **E2E:** Bilder über `insert-image-file` mit `setInputFiles` (Buffer aus einem im Browser gezeichneten Canvas) laden; das Bild ist danach ausgewählt (Inspector sichtbar). Range-Eingaben lassen sich mit `fill("0.5")` setzen.
+- **Zeilenenden:** `git stash`/`pop` schreibt die Arbeitskopie mit CRLF neu – danach scheitern die Design-Kopie-Tests (`design-copy*.test.ts` vergleichen `editor.css` wörtlich mit dem LF-Entwurf). Geänderte Dateien wieder auf LF bringen (Inhalt in Git unverändert).
+- Sichtprüfung mit den echten Nutzerbildern nicht gemacht (nur synthetisches Fahrzeug-PNG im E2E, Bildschirmfoto geprüft); bei Task_77 lokal nachholen.

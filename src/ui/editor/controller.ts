@@ -3,7 +3,12 @@
 // einer Geste (ohne Historie), genau ein Kommando beim Loslassen, Auswahl und Ansicht.
 
 import { addAirMass, airMassFluid } from "../../core/scene/air-mass";
-import { annotationBox, nextAnnotationId, sceneAnnotations } from "../../core/scene/annotations";
+import {
+  annotationBox,
+  nextAnnotationId,
+  scaleImageToReference,
+  sceneAnnotations,
+} from "../../core/scene/annotations";
 import { MAX_ARC_SWEEP } from "../../core/scene/arc";
 import { BooleanError, knifeShapes } from "../../core/scene/boolean";
 import { type AnnotationChanges, applyCommand, type Command } from "../../core/scene/commands";
@@ -250,6 +255,11 @@ export interface EditorOverlay {
   offset: { dx: number; dy: number; at: [number, number] } | null;
   /** Vorschau „Als Wand beenden“ (Task_75): Umriss der Wand (SVG-Pfad, Bildschirm); null ohne Vorschau */
   wall?: { d: string } | null;
+  /**
+   * Maßstab über Bezugsmaß (Task_76): gesetzte Bezugspunkte (Bildschirm) und Zeiger für das Gummiband nach dem
+   * ersten Punkt; null außerhalb des Modus.
+   */
+  imageRef?: { points: [number, number][]; pointer: [number, number] | null } | null;
 }
 
 /** Einstellungen der Wand des Pfad-Werkzeugs (Task_75): Dicke (m), Lage zur Linie, Enden. */
@@ -399,6 +409,8 @@ export class EditorController {
   private angleChip: EditorOverlay["angle"] = null;
   /** Modus „Austrittsfläche wählen“ (Task_30): Form-ID und Hervorhebung unter dem Zeiger */
   private outletId: string | null = null;
+  /** Modus „Maßstab über Bezugsmaß“ (Task_76): Bild-ID, Bezugspunkte (Welt, ohne Fang), Zeiger (Bildschirm) */
+  private refScale: { id: string; points: Point[]; pointer: [number, number] | null } | null = null;
   private outletHover: {
     edge: [[number, number], [number, number]] | null;
     at: [number, number] | null;
@@ -647,7 +659,49 @@ export class EditorController {
           }
         : null,
       offset: this.offsetChip,
+      imageRef: this.refScale
+        ? {
+            points: this.refScale.points.map((q) => worldToScreen(v, q)),
+            pointer: this.refScale.points.length === 1 ? this.refScale.pointer : null,
+          }
+        : null,
     };
+  }
+
+  // ---- Maßstab über Bezugsmaß (Task_76) ----
+
+  /**
+   * Modus „Maßstab über Bezugsmaß“ für ein Bild starten: die nächsten zwei Klicks im Feld setzen die Bezugspunkte
+   * (ohne Fang, auch über gesperrten Bildern; ein dritter Klick beginnt neu). @returns false bei unbekanntem Bild
+   */
+  startImageScale(id: string): boolean {
+    if (!sceneAnnotations(this.host.doc()).some((a) => a.id === id && a.kind === "image")) return false;
+    this.cancel();
+    this.refScale = { id, points: [], pointer: null };
+    this.changed();
+    return true;
+  }
+
+  /** Laufender Modus „Maßstab über Bezugsmaß“: Bild und gesetzte Bezugspunkte (Welt, m); sonst null. */
+  get imageScale(): { id: string; points: Point[] } | null {
+    return this.refScale ? { id: this.refScale.id, points: this.refScale.points.slice() } : null;
+  }
+
+  /**
+   * Wahre Länge der Bezugsstrecke (m) übernehmen: Bild um den Mittelpunkt der Bezugspunkte strecken (ein Kommando,
+   * eine Undo-Stufe), Modus beenden. @returns false ohne zwei Punkte, bei ungültiger Länge oder fehlendem Bild
+   */
+  applyImageScale(length: number): boolean {
+    const r = this.refScale;
+    if (!r || r.points.length < 2) return false;
+    const a = sceneAnnotations(this.host.doc()).find((x) => x.id === r.id);
+    if (a?.kind !== "image") return false;
+    const c = scaleImageToReference(a, r.points[0] as Point, r.points[1] as Point, length);
+    if (!c) return false;
+    this.refScale = null;
+    this.host.commit({ type: "updateAnnotation", id: a.id, changes: c });
+    this.changed();
+    return true;
   }
 
   // ---- Objektfang (Task_49) ----
@@ -964,7 +1018,13 @@ export class EditorController {
 
   /** Läuft gerade eine Geste, ein offenes Polygon/Spline oder der Knotenmodus? */
   get busy(): boolean {
-    return this.gesture !== null || this.pts.length > 0 || this.nodeId !== null || this.outletId !== null;
+    return (
+      this.gesture !== null ||
+      this.pts.length > 0 ||
+      this.nodeId !== null ||
+      this.outletId !== null ||
+      this.refScale !== null
+    );
   }
 
   private world(p: { x: number; y: number }, snapOn: boolean): [number, number] {
@@ -1006,7 +1066,7 @@ export class EditorController {
 
   /** CSS-Cursor für die Zeigerposition (Hover). */
   cursorAt(p: PointerInput): string {
-    if (this.outletId) return "crosshair";
+    if (this.outletId || this.refScale) return "crosshair";
     switch (this._tool) {
       case "hand":
         return this.gesture?.kind === "pan" ? "grabbing" : "grab";
@@ -1085,6 +1145,15 @@ export class EditorController {
     }
     if (this.pointers.size > 1) return;
     const start: [number, number] = [p.x, p.y];
+    if (this.refScale) {
+      // Bezugspunkte setzen (Task_76): exakt unter dem Zeiger, kein Fang; der dritte Klick beginnt neu
+      const r = this.refScale;
+      if (r.points.length >= 2) r.points = [];
+      r.points.push(screenToWorld(this.host.view(), start));
+      r.pointer = start;
+      this.changed();
+      return;
+    }
     if (this.outletId) {
       // Modus „Austrittsfläche wählen“: ein Klick setzt die Fläche (oder bricht außerhalb ab), dann Ende
       const s = this.outletShape();
@@ -1223,6 +1292,11 @@ export class EditorController {
   move(p: PointerInput): void {
     if (this.pointers.has(p.id)) this.pointers.set(p.id, [p.x, p.y]);
     const g = this.gesture;
+    if (this.refScale && !g) {
+      this.refScale.pointer = [p.x, p.y];
+      if (this.refScale.points.length === 1) this.changed();
+      return;
+    }
     if (this.outletId && !g) {
       this.outletHoverAt(p);
       return;
@@ -1586,6 +1660,7 @@ export class EditorController {
   cancel(): boolean {
     const had = this.busy;
     this.outletId = null;
+    this.refScale = null;
     this.outletHover = { edge: null, at: null, dir: null };
     this.abortGesture();
     this.pts = [];
@@ -1635,6 +1710,7 @@ export class EditorController {
 
   /** Doppelklick/Doppeltipp: Polygon schließen bzw. Form auswählen. @returns ID der Form unter dem Zeiger */
   doubleClick(p: PointerInput): string | null {
+    if (this.refScale) return null;
     if (isPathTool(this._tool)) {
       // Umschalt-Doppelklick: offen als Wand übernehmen (Task_75)
       if (p.shift) this.finishWall();
@@ -2136,6 +2212,8 @@ export class EditorController {
     for (let k = list.length - 1; k >= 0; k--) {
       const a = list[k] as Annotation;
       if ((a.kind === "image" && a.layer === "back") !== back) continue;
+      // als Vorlage gesperrte Bilder sind im Feld nicht anklickbar (Task_76)
+      if (a.kind === "image" && a.locked) continue;
       const b = annotationBox(doc, a);
       if (b && w[0] >= b.x0 - tol && w[0] <= b.x1 + tol && w[1] >= b.y0 - tol && w[1] <= b.y1 + tol)
         return a.id;

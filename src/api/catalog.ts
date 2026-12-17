@@ -26,7 +26,12 @@ import { parseProjectOrScene, serializeProject } from "../core/project/serialize
 import type { ProjectSession } from "../core/project/session";
 import type { Project } from "../core/project/types";
 import { addAirMass, airMassFluid } from "../core/scene/air-mass";
-import { nextAnnotationId, sceneAnnotations, validImageSource } from "../core/scene/annotations";
+import {
+  nextAnnotationId,
+  scaleImageToReference,
+  sceneAnnotations,
+  validImageSource,
+} from "../core/scene/annotations";
 import { BooleanError, type BooleanOp, booleanShapes, knifeShapes, splitShape } from "../core/scene/boolean";
 import {
   type AnnotationChanges,
@@ -2887,6 +2892,11 @@ export const COMMANDS: readonly CommandDef[] = [
         description: "vor oder hinter dem Feld",
       },
       background: { type: "boolean", optional: true, description: "über das ganze Gebiet hinter dem Feld" },
+      locked: {
+        type: "boolean",
+        optional: true,
+        description: "als Vorlage sperren: im Feld nicht anklickbar/verschiebbar (Nachzeichnen)",
+      },
       id: { type: "string", optional: true, description: "eigene ID (Standard: N1, N2 …)" },
     },
     returns: "{ id }",
@@ -2915,6 +2925,7 @@ export const COMMANDS: readonly CommandDef[] = [
           : p.layer !== undefined
             ? { layer: p.layer as "front" | "back" }
             : {}),
+        ...(p.locked === true ? { locked: true } : {}),
       };
       execChecked(ctx, { type: "addAnnotation", annotation });
       return { id };
@@ -2966,7 +2977,7 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "image",
     edit: true,
     summary:
-      "Ändert Quelle, Lage, Größe, Deckkraft oder Ebene eines Bilds bzw. Lage, Größe, Sensoren eines Feldgraphen.",
+      "Ändert Quelle, Lage, Größe, Deckkraft, Ebene oder Sperre (Vorlage) eines Bilds bzw. Lage, Größe, Sensoren eines Feldgraphen.",
     params: {
       id: { type: "string", description: "ID des Bilds bzw. Feldgraphen" },
       src: { type: "string", optional: true, description: "neue Bildquelle (Bild)" },
@@ -2976,6 +2987,7 @@ export const COMMANDS: readonly CommandDef[] = [
       height: L("Höhe", true),
       opacity: { type: "number", min: 0, max: 1, optional: true, description: "Deckkraft (Bild)" },
       layer: { type: "string", enum: ["front", "back"], optional: true, description: "Ebene (Bild)" },
+      locked: { type: "boolean", optional: true, description: "als Vorlage sperren (Bild); false entsperrt" },
       sensors: {
         type: "array",
         items: { type: "string", description: "ID" },
@@ -2994,8 +3006,42 @@ export const COMMANDS: readonly CommandDef[] = [
       const changes: AnnotationChanges = {};
       for (const k of ["src", "x", "y", "width", "height", "opacity", "layer", "sensors"] as const)
         if (p[k] !== undefined) (changes as Record<string, unknown>)[k] = p[k];
+      if (p.locked !== undefined) {
+        if (a.kind !== "image") throw reject("Sperren als Vorlage gibt es nur für Bilder");
+        changes.locked = p.locked === true ? true : undefined;
+      }
       execChecked(ctx, { type: "updateAnnotation", id: a.id, changes });
       return true;
+    },
+  },
+  {
+    name: "image.scale",
+    group: "image",
+    edit: true,
+    summary:
+      "Maßstab über Bezugsmaß (Nachzeichnen): Zwei Punkte im Bild (Feldlage, z. B. Radmitte zu Radmitte) sollen die wahre Länge haben; das Bild wird um ihren Mittelpunkt skaliert, das Seitenverhältnis bleibt.",
+    params: {
+      id: { type: "string", description: "ID des Bilds" },
+      ax: L("Bezugspunkt A, x"),
+      ay: L("Bezugspunkt A, y"),
+      bx: L("Bezugspunkt B, x"),
+      by: L("Bezugspunkt B, y"),
+      length: L("wahre Länge der Strecke A–B"),
+    },
+    returns: "{ x, y, width, height } des Bilds danach (m)",
+    example: { id: "N2", ax: "165 mm", ay: "80 mm", bx: "175 mm", by: "80 mm", length: "2.7 m" },
+    run: (ctx, p) => {
+      const a = sceneAnnotations(ctx.host.doc()).find((x) => x.id === p.id);
+      if (a?.kind !== "image") throw reject(`Bild „${p.id}“ gibt es nicht`);
+      const c = scaleImageToReference(
+        a,
+        [p.ax as number, p.ay as number],
+        [p.bx as number, p.by as number],
+        p.length as number,
+      );
+      if (!c) throw reject("Bezugspunkte fallen zusammen oder die Länge ist nicht positiv");
+      execChecked(ctx, { type: "updateAnnotation", id: a.id, changes: c });
+      return c;
     },
   },
   {

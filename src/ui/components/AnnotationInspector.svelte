@@ -12,6 +12,7 @@ import type { IconName } from "../icons";
 import Icon from "./Icon.svelte";
 import NumberInput from "./NumberInput.svelte";
 import Select from "./Select.svelte";
+import Switch from "./Switch.svelte";
 import UnitInput from "./UnitInput.svelte";
 
 let {
@@ -23,6 +24,7 @@ let {
   onPreview,
   onConvert = undefined,
   onTrace = undefined,
+  onScale = undefined,
 }: {
   t: Translate;
   locale: Locale;
@@ -34,6 +36,8 @@ let {
   onConvert?: ((a: Annotation & { kind: "image" }) => void) | undefined;
   /** Umrisse aus PNG/JPEG erkennen (Task_45): öffnet den Erkennungsdialog */
   onTrace?: ((a: Annotation & { kind: "image" }) => void) | undefined;
+  /** Maßstab über Bezugsmaß (Task_76): zwei Punkte im Feld setzen, dann die wahre Länge eingeben */
+  onScale?: ((id: string) => void) | undefined;
 } = $props();
 
 const KIND: Record<Annotation["kind"], { icon: IconName; key: MessageKey }> = {
@@ -167,6 +171,17 @@ const sensors = $derived(sceneSensors(doc));
         <Select value={a.layer ?? "front"} options={[{ value: "front", label: t("annot.layer.front") }, { value: "back", label: t("annot.layer.back") }]} label={t("annot.layer")} testid="annot-layer" onchange={(v) => change({ layer: v })} />
       </div>
       <p class="help">{t(a.layer === "back" ? "annot.backgroundHint" : "annot.fileOnly")}</p>
+      <div class="field-row">
+        <span class="label">{t("annot.trace")}</span>
+        <Switch checked={a.locked === true} title={t("annot.lockHint")} testid="annot-lock" onchange={(v) => change({ locked: v ? true : undefined })}>{t("annot.lock")}</Switch>
+      </div>
+      {#if onScale}
+        <div class="annot-actions">
+          <button class="btn btn--sm" type="button" title={t("annot.scaleRefHint")} data-testid="annot-scale" onclick={() => onScale?.(a.id)}>
+            <Icon name="fit" />{t("annot.scaleRef")}
+          </button>
+        </div>
+      {/if}
     {:else if a.kind === "graph"}
       <div class="field-row">
         <span class="label">{t("annot.sensors")}</span>

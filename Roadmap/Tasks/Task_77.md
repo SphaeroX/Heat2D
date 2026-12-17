@@ -12,6 +12,7 @@ Beim **manuellen** Nachzeichnen eines Fahrzeugfotos mit dem Pfad-Werkzeug (Task_
 ## Kontext & Abhängigkeiten
 
 - **Hängt ab von Task_72/73/76** (Pfad-Werkzeug, Bögen, Bildvorlage mit Maßstab). Erkenntnisse lesen.
+- **Stand aus Task_76 (2026-12-17):** Bilder lassen sich als Vorlage sperren (`locked`, nicht anklickbar), Maßstab über Bezugsmaß (`scaleImageToReference`, Controller `startImageScale`/`applyImageScale`, API `image.scale`), Vorlagen-Leiste `.ed-template-bar` oben mittig im Feld (Deckkraft, Maßstab, Entsperren) – ein Kantenfang-Schalter könnte dort oder im Pfad-Umschalter sitzen. Bild-Anmerkungen haben **keine Drehung**: Abbildung Bildpixel ↔ Welt achsparallel aus x, y, width, height (Punkt 4 unten entsprechend vereinfachen). Kantenfang sinnvollerweise an das oberste (gesperrte) Bild unter dem Zeiger koppeln.
 - **Vorhanden:** Live-Wire im Dialog „Bild nachzeichnen“ (`src/core/trace/livewire.ts`: `prepareWire`, `edgeCost`, `snapAnchor`, `wireRing`; Erkenntnisse in `Roadmap/Archiv/Task_46.md`: Fangweiten in Bildschirmpixeln, Kosten nur im Rechteck um den Streifen rechnen). Wiederverwenden.
 - Abgrenzung zu Task_78 (automatische Erkennung besser machen).
 

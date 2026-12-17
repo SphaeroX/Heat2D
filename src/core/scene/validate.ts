@@ -831,7 +831,7 @@ function annotation(v: unknown, path: string, ids: Set<string>): Annotation {
   if (kind === "text") o = obj(v, path, ["id", "kind", "text", "x", "y", "size"], ["align"]);
   else if (kind === "label") o = obj(v, path, ["id", "kind", "shape", "template", "size"], ["dx", "dy"]);
   else if (kind === "image")
-    o = obj(v, path, ["id", "kind", "src", "x", "y", "width", "height"], ["opacity", "layer"]);
+    o = obj(v, path, ["id", "kind", "src", "x", "y", "width", "height"], ["opacity", "layer", "locked"]);
   else if (kind === "graph") o = obj(v, path, ["id", "kind", "x", "y", "width", "height"], ["sensors"]);
   else return fail(join(path, "kind"), 'muss "text", "label", "image" oder "graph" sein');
   const id = str(o, "id", path, true);
@@ -888,6 +888,10 @@ function annotation(v: unknown, path: string, ids: Set<string>): Annotation {
       if (o.layer !== "front" && o.layer !== "back")
         fail(join(path, "layer"), 'muss "front" oder "back" sein');
       a.layer = o.layer as "front" | "back";
+    }
+    if (o.locked !== undefined) {
+      if (typeof o.locked !== "boolean") fail(join(path, "locked"), "muss true oder false sein");
+      a.locked = o.locked as boolean;
     }
     return a;
   }

@@ -94,6 +94,7 @@ let {
   onPreview,
   onConvertImage = undefined,
   onTraceImage = undefined,
+  onScaleImage = undefined,
   onGridSize,
   onDelete,
   units,
@@ -132,6 +133,8 @@ let {
   /** SVG-Bild in Körper umwandeln (Task_44) */
   onConvertImage?: ((a: Annotation & { kind: "image" }) => void) | undefined;
   onTraceImage?: ((a: Annotation & { kind: "image" }) => void) | undefined;
+  /** Maßstab über Bezugsmaß eines Bilds starten (Task_76) */
+  onScaleImage?: ((id: string) => void) | undefined;
   onGridSize: (n: number) => void;
   onDelete: () => void;
   /** Anzeigeeinheiten (Einstellung) */
@@ -939,7 +942,7 @@ function domain(axis: "width" | "height", v: number) {
     {:else if brush}
       <BrushPanel {t} {locale} {units} {depth} {brush} {onBrush} />
     {:else if selectedAnnotation}
-      <AnnotationInspector {t} {locale} {doc} annotation={selectedAnnotation} {onCommand} {onPreview} onConvert={onConvertImage} onTrace={onTraceImage} />
+      <AnnotationInspector {t} {locale} {doc} annotation={selectedAnnotation} {onCommand} {onPreview} onConvert={onConvertImage} onTrace={onTraceImage} onScale={onScaleImage} />
     {:else if selectedSensor}
       {@const sk = SENSOR_KIND[selectedSensor.kind]}
       {@const ss = selectedSensor}

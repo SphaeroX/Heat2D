@@ -163,6 +163,7 @@ export interface AnnotationChanges {
   align?: "start" | "middle" | "end";
   opacity?: number;
   layer?: "front" | "back";
+  locked?: boolean;
   sensors?: string[];
 }
 

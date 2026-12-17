@@ -97,3 +97,23 @@ export function annotationBox(
   const x0 = align === "start" ? at[0] : align === "middle" ? at[0] - w / 2 : at[0] - w;
   return { x0, y0: at[1] - a.size / 2, x1: x0 + w, y1: at[1] + a.size / 2 };
 }
+
+/**
+ * Maßstab über Bezugsmaß (Task_76): zwei Punkte a, b im Bild (Feldlage, m) sollen `length` (m) auseinander
+ * liegen. Das Bild wird um den Mittelpunkt der beiden Punkte gestreckt (Seitenverhältnis bleibt, der Mittelpunkt
+ * bleibt an Ort und Stelle und an derselben Bildstelle). Ergebnis: neue Lage und Größe; null bei gleichen Punkten
+ * oder ungültiger Länge.
+ */
+export function scaleImageToReference(
+  a: Pick<Annotation & { kind: "image" }, "x" | "y" | "width" | "height">,
+  p: readonly [number, number],
+  q: readonly [number, number],
+  length: number,
+): { x: number; y: number; width: number; height: number } | null {
+  const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  if (!(d > 0) || !(length > 0) || !Number.isFinite(length)) return null;
+  const s = length / d;
+  const mx = (p[0] + q[0]) / 2;
+  const my = (p[1] + q[1]) / 2;
+  return { x: mx + (a.x - mx) * s, y: my + (a.y - my) * s, width: a.width * s, height: a.height * s };
+}

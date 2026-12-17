@@ -15,7 +15,7 @@ Ein neues Galerie-Beispiel mit Varianten zeigt zwei reale Fahrzeugsilhouetten im
 
 - **Hängt ab von Task_76–78.** Quellbilder (lokal, **nicht ins Repo**): `C:\Users\MGasc\Pictures\Screenshots\Screenshot 2026-12-17 181755.png` (weißer Mercedes CLA Shooting Brake) und `…\Screenshot 2026-12-17 182548.png` (Ford Tourneo/Transit Custom).
 - **Ins Repo kommt nur die Geometrie** (Pfadformen der Silhouette), kein Foto, keine Marken- oder Modellnamen in Titel, Text, Formnamen oder Dateinamen (generisch „Kombi“ / „Kleinbus“; Grenze aus `AGENTS.md`: keine Fremdinhalte übernehmen). Silhouette vereinfachen (z. B. Detail/Höchstknoten), Fenster und Felgen nicht als eigene Körper.
-- **Maßstab:** reale Länge über Task_76 (Bezugsmaß Radstand: Kombi ≈ 2,73 m, Kleinbus lang ≈ 3,30 m – Werte im Research gegen Herstellerdaten prüfen und mit Quelle in den Task) – oder, wie beim bestehenden Beispiel „Auto im Windkanal“, als Modell im Windkanal-Maßstab (30–50 cm) mit begründeter Reynolds-Zahl. Entscheidung festhalten.
+- **Maßstab:** reale Länge über Task_76 (in der App „Maßstab …“ der Vorlagen-Leiste bzw. per Skript `image.scale` mit den Radmitten; Bezugsmaß Radstand: Kombi ≈ 2,73 m, Kleinbus lang ≈ 3,30 m – Werte im Research gegen Herstellerdaten prüfen und mit Quelle in den Task) – oder, wie beim bestehenden Beispiel „Auto im Windkanal“, als Modell im Windkanal-Maßstab (30–50 cm) mit begründeter Reynolds-Zahl. Entscheidung festhalten.
 - **Vorbilder:** Beispiel `auto-windkanal.json` (Szene) und die Projekt-Beispiele in `src/core/project/examples/` (Format `heat2d-project` v1, Task_56; Galerie-Eintrag mit `project`).
 
 ## Umfang

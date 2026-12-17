@@ -231,6 +231,7 @@ Texte, Beschriftungen, Bilder und Feldgraphen erklären die Szene; sie veränder
 | `width`, `height` | Zahl | nur `image`, `graph`: Größe in m (> 0) |
 | `opacity` | Zahl | nur `image`, optional: Deckkraft 0…1 (Standard 1) |
 | `layer` | string | nur `image`, optional: `"front"` (Standard, über dem Feld) oder `"back"` (hinter dem Feld; die Anzeige zeigt das Feld dann mit Deckkraft 0,6) |
+| `locked` | boolean | nur `image`, optional (seit Task_76): `true` = als Vorlage gesperrt – im Feld nicht anklickbar und nicht verschiebbar, Klicks gehen an die Werkzeuge (Nachzeichnen); fehlt = frei. Rechnung unberührt. Liegt ein gesperrtes Bild hinten, zeigt die Anzeige Feld und Materialebene durchscheinend (0,45 bzw. 0,5) |
 | `sensors` | string[] | nur `graph`, optional: IDs der gezeigten Sensoren (Standard alle) |
 
 Teilen-Link: eigene Bilder (Daten-URLs) stehen nur in der Datei; `shareableScene` lässt sie im Link weg und der Teilen-Dialog nennt ihre Zahl (Entscheidung F8). Clipart bleibt im Link.

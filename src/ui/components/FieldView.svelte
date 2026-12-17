@@ -192,6 +192,8 @@ const frontAnnots = $derived(
   annots.filter((d) => !(d.a.kind === "image" && d.a.layer === "back") && d.a.kind !== "graph"),
 );
 const graphAnnots = $derived(annots.filter((d) => d.a.kind === "graph"));
+/** Vorlage hinter dem Feld (Task_76): Körper und Feld durchscheinend, solange ein gesperrtes Bild hinten liegt */
+const backTemplate = $derived(backAnnots.some((d) => d.a.kind === "image" && d.a.locked === true));
 function clipName(src: string): ClipartName | null {
   const n = src.startsWith("clipart:") ? src.slice(8) : "";
   return isClipartName(n) ? n : null;
@@ -540,6 +542,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
   <div
     class="ed-field"
     class:is-under={backAnnots.length > 0}
+    class:is-template={backTemplate}
     style:left="{box.left}px"
     style:top="{box.top}px"
     style:width="{box.width}px"
@@ -549,6 +552,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
   </div>
   <canvas
     class="ed-material"
+    class:is-template={backTemplate}
     bind:this={materialCanvas}
     aria-hidden="true"
     data-testid="material-canvas"
@@ -745,6 +749,18 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       {@const k = overlay.knife}
       <line class="ol-halo" x1={k.a[0]} y1={k.a[1]} x2={k.b[0]} y2={k.b[1]} />
       <line class="ol-ink ol-knife" x1={k.a[0]} y1={k.a[1]} x2={k.b[0]} y2={k.b[1]} data-testid="knife-line" />
+    {/if}
+    {#if overlay.imageRef}
+      <!-- Bezugsstrecke „Maßstab über Bezugsmaß“ (Task_76) -->
+      {@const r = overlay.imageRef}
+      {@const pl = [...r.points, ...(r.pointer ? [r.pointer] : [])].map(([x, y]) => `${x},${y}`).join(" ")}
+      <g data-testid="image-ref" data-count={r.points.length}>
+        <polyline class="ol-halo" points={pl} />
+        <polyline class="ol-ink ol-ref" points={pl} />
+        {#each r.points as [x, y]}
+          <circle class="ol-vertex" cx={x} cy={y} r="4" data-ref-point />
+        {/each}
+      </g>
     {/if}
     {#if overlay.snap}
       <g data-testid="snap-guides" data-count={overlay.snap.lines.length}>
