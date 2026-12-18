@@ -4,6 +4,10 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **KI-Verbindung ohne Installation:** Der MCP-Server lässt sich als npm-Paket starten (`npx -y heat2d-mcp`, Paket vorbereitet, noch nicht veröffentlicht) und öffnet Heat2D selbst im Browser – standardmäßig die vom Server mitgebrachte App, wahlweise die veröffentlichte Web-App. Neue Werkzeuge `heat2d_status`, `heat2d_open`, `heat2d_wait`; die App fragt „KI-Assistent möchte Heat2D steuern“ (Erlauben, Immer erlauben, Ablehnen) und verbindet sich über einen 10 Minuten gültigen Kopplungslink.
+
 ## [1.7.0] – 2026-12-17
 
 ### Geändert

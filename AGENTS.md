@@ -28,6 +28,7 @@ npx playwright install chromium   # Browser für GPU-/E2E-Tests
 npm run dev                 # Entwicklungsserver
 npm run build               # Produktions-Build
 npm run build:mcp           # MCP-Server bauen (dist-mcp/main.js, Einrichtung docs/mcp.md)
+npm run build:mcp-package   # npm-Paket heat2d-mcp nach mcp-package/ (nicht veröffentlichen ohne Freigabe)
 npm run tauri build         # Windows-Desktop-App + Installer (Rust nötig), danach npm run test:desktop
 npm run licenses            # THIRD_PARTY_LICENSES.md neu erzeugen (nach Abhängigkeitsänderungen)
 npx vitest run tests/unit/foo.test.ts   # Task-Tests: einzelne Datei (nach jeder Aufgabe)

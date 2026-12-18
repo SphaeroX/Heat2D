@@ -3,6 +3,12 @@ node_modules/
 dist/
 dist-ssr/
 dist-mcp/
+# npm-Paket heat2d-mcp (Task_81): nur Vorlage und README versioniert
+mcp-package/dist/
+mcp-package/app/
+mcp-package/LICENSE
+mcp-package/THIRD_PARTY_LICENSES.md
+mcp-package/*.tgz
 *.tsbuildinfo
 .vite/
 

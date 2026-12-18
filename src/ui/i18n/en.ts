@@ -819,6 +819,15 @@ export const en: Record<MessageKey, string> = {
   "mcp.help":
     "The server only listens on this computer (127.0.0.1). Default port 47821, configurable in the server with HEAT2D_MCP_PORT.",
   "mcp.badge": "MCP",
+  "mcp.pairTitle": "An AI assistant wants to control Heat2D",
+  "mcp.pairText":
+    "An MCP server on this computer (port {port}) asks for access: build scenes, run simulations, read values. Disconnect any time under File → AI connection (MCP).",
+  "mcp.pairAllow": "Allow",
+  "mcp.pairAlways": "Always allow",
+  "mcp.pairDeny": "Deny",
+  "mcp.pairFailed": "AI connection failed",
+  "mcp.pairFailedHint":
+    "Is the MCP server still running? Pairing links are valid for 10 minutes. If the browser blocked access to local devices, allow it again in the site settings.",
   "mcp.badgeTitle": "AI connection active – an assistant can change the scene",
   "console.title": "Script console",
   "console.open": "Script console …",

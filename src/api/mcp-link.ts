@@ -21,6 +21,8 @@ export class McpLink {
     private readonly api: HeatApi,
     readonly url: string,
     private readonly WS: typeof WebSocket = globalThis.WebSocket,
+    /** Task_81: Kopplungs-Token aus dem Link und Programmversion für den Handschlag */
+    private readonly opts: { token?: string; appVersion?: string } = {},
   ) {}
 
   private set(s: LinkStatus, error = ""): void {
@@ -47,6 +49,8 @@ export class McpLink {
       let welcomed = false;
       ws.onopen = () => {
         const hello: FromApp = { type: "hello", app: "heat2d", version: MCP_PROTOCOL_VERSION, consent: true };
+        if (this.opts.token) hello.token = this.opts.token;
+        if (this.opts.appVersion) hello.appVersion = this.opts.appVersion;
         ws.send(JSON.stringify(hello));
       };
       ws.onmessage = (e: MessageEvent) => {
@@ -77,10 +81,12 @@ export class McpLink {
           reject(new Error(this.error));
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (e?: CloseEvent) => {
         if (this.ws !== ws) return;
         this.ws = null;
-        if (this.status !== "error") this.set("disconnected");
+        // Task_81: Ablehnung im Handschlag (z. B. Kopplungslink abgelaufen) mit Grund des Servers
+        if (!welcomed && e?.reason) this.set("error", e.reason);
+        else if (this.status !== "error") this.set("disconnected");
         if (!welcomed) reject(new Error(this.error || "Verbindung abgelehnt"));
       };
     });

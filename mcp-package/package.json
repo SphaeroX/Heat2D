@@ -1,0 +1,33 @@
+{
+  "name": "heat2d-mcp",
+  "version": "1.7.0",
+  "description": "MCP server for Heat2D: lets an AI assistant build and run 2D heat-transfer simulations (conduction, convection, radiation) live in your browser – no installation.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "heat2d-mcp": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "app",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SphaeroX/Heat2D.git"
+  },
+  "homepage": "https://github.com/SphaeroX/Heat2D/blob/main/docs/mcp.md",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "heat-transfer",
+    "simulation",
+    "webgpu",
+    "claude"
+  ]
+}

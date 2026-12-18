@@ -717,6 +717,7 @@ Neue Komponente `McpDialog.svelte` aus Design-System-Bausteinen (`.ed-scrim`, `.
 
 - **Datei → KI-Verbindung (MCP) …** öffnet einen modalen Dialog (420 px): Erklärung, Hinweis zur Zustimmung, Port, Statuszeile (Nicht verbunden · Verbinde … · `--ok` „Verbunden · n Aufrufe“ · `--error` Fehlertext), Hilfetext; Fuß „Verbinden und erlauben“ bzw. „Trennen“.
 - **Statusleiste:** `.badge--ok` „MCP“ mit Tooltip, solange die Verbindung besteht.
+- **Kopplung ohne Installation (Task_81, per Delegation, kein neues CSS):** Öffnet ein MCP-Server die App mit Kopplungslink, erscheint unten rechts in `.ed-toasts` ein `.toast` (Icon `info`, Rolle `alertdialog`) „KI-Assistent möchte Heat2D steuern“ mit Text (Port, was erlaubt wird, wo man trennt) und drei Knöpfen `btn--sm btn--primary` „Erlauben“, `btn--sm` „Immer erlauben“, `btn--sm btn--ghost` „Ablehnen“; kein Schließen-Kreuz (eine Entscheidung ist nötig). Schlägt die Kopplung fehl: `.toast--error` „KI-Verbindung fehlgeschlagen“ mit Grund und Hinweis (Server, 10-min-Frist, Browser-Abfrage), schließbar. Abgleich: `docs/screens/task81-mcp-pair.png`.
 
 ### Skriptkonsole (Task_18, per Delegation)
 

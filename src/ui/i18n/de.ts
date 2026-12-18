@@ -826,6 +826,15 @@ export const de = {
   "mcp.help":
     "Der Server lauscht nur auf diesem Rechner (127.0.0.1). Standardport 47821, im Server mit HEAT2D_MCP_PORT änderbar.",
   "mcp.badge": "MCP",
+  "mcp.pairTitle": "KI-Assistent möchte Heat2D steuern",
+  "mcp.pairText":
+    "Ein MCP-Server auf diesem Rechner (Port {port}) bittet um Zugriff: Szenen bauen, rechnen, Messwerte lesen. Trennen jederzeit unter Datei → KI-Verbindung (MCP).",
+  "mcp.pairAllow": "Erlauben",
+  "mcp.pairAlways": "Immer erlauben",
+  "mcp.pairDeny": "Ablehnen",
+  "mcp.pairFailed": "KI-Verbindung fehlgeschlagen",
+  "mcp.pairFailedHint":
+    "Läuft der MCP-Server noch? Kopplungslinks gelten 10 Minuten. Hat der Browser den Zugriff auf lokale Geräte blockiert, in den Website-Einstellungen wieder erlauben.",
   "mcp.badgeTitle": "KI-Verbindung aktiv – ein Assistent kann die Szene ändern",
   "console.title": "Skriptkonsole",
   "console.open": "Skriptkonsole …",

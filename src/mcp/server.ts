@@ -4,6 +4,7 @@
 import { Server } from "@modelcontextprotocol/server";
 import type { ApiResult } from "../api/api";
 import { COMMANDS } from "../api/catalog";
+import { isSessionTool, SESSION_INSTRUCTIONS, SESSION_TOOLS, type SessionDeps, sessionCall } from "./session";
 import { catalogTools, commandName, toolResult } from "./tools";
 
 export interface CommandBridge {
@@ -19,14 +20,26 @@ export const SERVER_INSTRUCTIONS =
   "Im CPU-Modus (ohne WebGPU) sind höchstens 256 Zellen je Seite möglich, geladene Szenen werden auf 128 heruntergerechnet; Strömung gibt es nur mit WebGPU. " +
   "Die App muss geöffnet sein und die Verbindung im Menü Datei → KI-Verbindung (MCP) freigegeben haben.";
 
-export function createMcpServer(bridge: CommandBridge): Server {
+export interface McpServerOptions {
+  /** Sitzungswerkzeuge heat2d_status/open/wait (Task_81); ohne: nur der Katalog (Task_19) */
+  session?: SessionDeps;
+}
+
+export function createMcpServer(bridge: CommandBridge, opts: McpServerOptions = {}): Server {
+  const session = opts.session;
   const server = new Server(
-    { name: "heat2d", version: "1.0.0" },
-    { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
+    { name: "heat2d", version: session?.serverVersion ?? "1.0.0" },
+    { capabilities: { tools: {} }, instructions: session ? SESSION_INSTRUCTIONS : SERVER_INSTRUCTIONS },
   );
-  const tools = catalogTools();
+  const tools = session ? [...SESSION_TOOLS, ...catalogTools()] : catalogTools();
   server.setRequestHandler("tools/list", async () => ({ tools }));
   server.setRequestHandler("tools/call", async (request) => {
+    if (session && isSessionTool(request.params.name))
+      return sessionCall(
+        request.params.name,
+        (request.params.arguments ?? {}) as Record<string, unknown>,
+        session,
+      );
     const name = commandName(request.params.name);
     if (!KNOWN.has(name)) {
       return {

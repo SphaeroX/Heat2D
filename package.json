@@ -12,6 +12,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:mcp": "vite build --ssr src/mcp/main.ts --outDir dist-mcp --emptyOutDir",
+    "build:mcp-package": "node scripts/build-mcp-package.mjs",
     "mcp": "node dist-mcp/main.js",
     "preview": "vite preview",
     "test": "vitest run",

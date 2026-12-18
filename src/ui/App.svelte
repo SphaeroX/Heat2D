@@ -4,6 +4,14 @@ import { HeatApi } from "../api/api";
 import { type CaseRunState, cancelCaseRun, onCaseRun } from "../api/case-results";
 import type { ApiHost, ApiStats } from "../api/host";
 import { type LinkStatus, McpLink } from "../api/mcp-link";
+import {
+  addTrusted,
+  isTrusted,
+  MCP_TRUST_KEY,
+  type Pairing,
+  parsePairing,
+  stripPairing,
+} from "../api/mcp-pairing";
 import { MCP_DEFAULT_PORT } from "../api/mcp-protocol";
 import {
   cancelOptimize,
@@ -69,6 +77,7 @@ import {
 } from "../core/scene/types";
 import type { RgbaImage, TraceResult } from "../core/trace/trace";
 import { toUnit } from "../core/units/units";
+import { APP_VERSION } from "../core/version";
 import { type Lesson, lessonFromUrl, lessonStepIndex } from "../gallery/lessons";
 import { drawAnnotations, drawClock } from "../render/annotation-draw";
 import { colormapGradient, FIELD_COLORMAP_NAMES } from "../render/colormap";
@@ -1121,11 +1130,11 @@ let mcpError = $state("");
 let mcpCalls = $state(0);
 let mcpPort = $state(Number(read(MCP_PORT_KEY)) || MCP_DEFAULT_PORT);
 let mcpLink: McpLink | null = null;
-function mcpConnect(port: number) {
+function mcpConnect(port: number, token?: string) {
   mcpLink?.close();
   mcpPort = port;
   write(MCP_PORT_KEY, String(port));
-  const link = new McpLink(api, `ws://127.0.0.1:${port}`);
+  const link = new McpLink(api, `ws://127.0.0.1:${port}`, undefined, { token, appVersion: APP_VERSION });
   link.onStatus = (s) => {
     mcpStatus = s;
     mcpError = link.error;
@@ -1135,8 +1144,35 @@ function mcpConnect(port: number) {
     mcpCalls = link.calls;
   };
   mcpLink = link;
-  link.connect().catch(() => {});
+  link.connect().catch(() => {
+    // Task_81: Kopplung über den Link fehlgeschlagen → Hinweis (abgelaufen, Server weg, Browser-Abfrage abgelehnt)
+    if (token && mcpLink === link) mcpPairError = link.error;
+  });
 }
+/** Kopplung ohne Installation (Task_81): Link `#mcp=<port>:<token>` → Zustimmung, dann verbinden */
+let mcpPair = $state<Pairing | null>(null);
+let mcpPairError = $state("");
+function mcpPairAnswer(answer: "allow" | "always" | "deny") {
+  const p = mcpPair;
+  mcpPair = null;
+  if (!p || answer === "deny") return;
+  if (answer === "always") write(MCP_TRUST_KEY, addTrusted(read(MCP_TRUST_KEY), p.port));
+  mcpPairError = "";
+  mcpConnect(p.port, p.token);
+}
+onMount(() => {
+  const loc = globalThis.location;
+  const p = loc && !embedded ? parsePairing(loc.hash) : null;
+  if (!p) return;
+  // Token nicht im Verlauf lassen; andere Fragment-Teile (Teilen-Link) bleiben
+  globalThis.history?.replaceState(
+    globalThis.history.state,
+    "",
+    `${loc.pathname}${loc.search}${stripPairing(loc.hash)}`,
+  );
+  if (isTrusted(read(MCP_TRUST_KEY), p.port)) mcpConnect(p.port, p.token);
+  else mcpPair = p;
+});
 function mcpDisconnect() {
   mcpLink?.close();
   mcpLink = null;
@@ -3308,8 +3344,40 @@ function openProps(id: string | null) {
       {#if consoleOpen && dialogs.ScriptConsole}
         <dialogs.ScriptConsole {t} host={scriptHost()} onClose={() => (consoleOpen = false)} />
       {/if}
-      {#if !fileError && ((cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast || shapeNotice || slicesToast || (convOff && !convDismissed) || (discardToast && !embedded) || (integratedHint && !embedded))}
+      {#if !fileError && (mcpPair || mcpPairError || (cpuNotice && cpuToastOpen && !embedded) || pwaUpdate || simError || (accuracyToast && !embedded) || steadyToast || shapeNotice || slicesToast || (convOff && !convDismissed) || (discardToast && !embedded) || (integratedHint && !embedded))}
         <div class="ed-toasts">
+          {#if mcpPair}
+            <div class="toast" role="alertdialog" aria-label={t("mcp.pairTitle")} data-testid="mcp-pair">
+              <span><Icon name="info" /></span>
+              <div class="t-body">
+                <span class="t-title">{t("mcp.pairTitle")}</span>
+                <span class="t-text">{t("mcp.pairText", { port: mcpPair.port })}</span>
+                <span class="t-action">
+                  <button class="btn btn--sm btn--primary" type="button" data-testid="mcp-pair-allow" onclick={() => mcpPairAnswer("allow")}>
+                    {t("mcp.pairAllow")}
+                  </button>
+                  <button class="btn btn--sm" type="button" data-testid="mcp-pair-always" onclick={() => mcpPairAnswer("always")}>
+                    {t("mcp.pairAlways")}
+                  </button>
+                  <button class="btn btn--sm btn--ghost" type="button" data-testid="mcp-pair-deny" onclick={() => mcpPairAnswer("deny")}>
+                    {t("mcp.pairDeny")}
+                  </button>
+                </span>
+              </div>
+            </div>
+          {/if}
+          {#if mcpPairError}
+            <div class="toast toast--error" role="alert" data-testid="mcp-pair-error">
+              <span><Icon name="error" /></span>
+              <div class="t-body">
+                <span class="t-title">{t("mcp.pairFailed")}</span>
+                <span class="t-text">{mcpPairError} {t("mcp.pairFailedHint")}</span>
+              </div>
+              <button class="icon-btn" type="button" aria-label={t("accuracy.dismiss")} onclick={() => (mcpPairError = "")}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
           {#if integratedHint && !embedded}
             <div class="toast toast--warn" role="status" data-testid="integrated-gpu-toast">
               <span><Icon name="warn" /></span>

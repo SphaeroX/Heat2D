@@ -36,7 +36,7 @@ Heat2D is a heat-transfer sandbox in the spirit of Energy2D, rebuilt from scratc
 - **Measure:** thermometers, heat-flux lines, area averages, anemometers, hygrometers, volume-flow lines · live graph and CSV · energy and water balance with an accuracy indicator · dimensionless numbers Ra, Re, Pr, Nu.
 - **Visualise:** four colour scales, isotherms, heat-flux arrows, tracer, streamlines, vorticity, particles · time-lapse up to ×1000.
 - **Share:** link containing the whole scene in the URL fragment (nothing is uploaded) · iframe embedding for learning platforms · export as PNG, video (WebM), CSV and VTK.
-- **Automate:** command API with [documentation](docs/api.md) · script console (JavaScript sandbox, tasks in simulated time) · [AI connection via MCP](docs/mcp.md) for Claude Desktop/Code.
+- **Automate:** command API with [documentation](docs/api.md) · script console (JavaScript sandbox, tasks in simulated time) · [AI connection via MCP](docs/mcp.md) for Claude Desktop/Code – without installing the app: `claude mcp add heat2d -- npx -y heat2d-mcp` opens Heat2D in your browser, paired after one click on “Allow” (npm package prepared, not yet published).
 - **Everywhere:** installable PWA (offline after the first visit) · Windows app (Tauri 2) · CPU mode without WebGPU (f64, smaller grids).
 
 ## Validated
@@ -74,6 +74,7 @@ npm test               # unit and browser tests (WebGPU via Playwright/Chromium)
 npm run test:e2e       # end-to-end tests
 npm run build          # web app to dist/ (PWA)
 npm run build:mcp      # MCP server to dist-mcp/
+npm run build:mcp-package  # npm package heat2d-mcp (bundled server + app) to mcp-package/
 npm run tauri build    # Windows installer (NSIS/MSI)
 npm run test:desktop   # smoke test of the built desktop app
 ```
