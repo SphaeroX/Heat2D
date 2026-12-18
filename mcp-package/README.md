@@ -20,17 +20,17 @@ Claude Desktop (`claude_desktop_config.json`):
 
 1. The assistant calls `heat2d_status`; if no app is connected it calls `heat2d_open`.
 2. `heat2d_open` opens Heat2D in your default browser with a one-time pairing link (`#mcp=<port>:<token>`, valid 10 minutes). By default the server delivers the app itself from `http://127.0.0.1:47821/` (bundled in this package – works offline, in every browser, without a browser permission prompt). With `app: "pages"` it opens the published web app <https://sphaerox.github.io/Heat2D/> instead (Chrome/Edge 147+ and Firefox 151+ ask once for access to local devices; Safari is not supported for this way).
-3. Heat2D asks: **“An AI assistant wants to control Heat2D”** – *Allow*, *Always allow* (remembers this server port) or *Deny*. Nothing happens without your click; *File → AI connection (MCP)* disconnects at any time.
+3. Heat2D asks: **“An AI assistant wants to control Heat2D”** – _Allow_, _Always allow_ (remembers this server port) or _Deny_. Nothing happens without your click; _File → AI connection (MCP)_ disconnects at any time.
 4. The assistant uses the Heat2D tools (`scene_load`, `shape_add`, `sim_runFor`, `sensors_read`, `view_image`, …); every change appears live and can be undone.
 
 ## Settings (environment variables)
 
-| Variable | Meaning |
-|---|---|
-| `HEAT2D_MCP_PORT` | port for app + bridge (default 47821; if taken, a free port is used – the pairing link carries it) |
-| `HEAT2D_MCP_APP` | `local` (default), `pages` or an own http(s) address of a Heat2D build |
-| `HEAT2D_MCP_NO_BROWSER` | `1`: `heat2d_open` does not open a browser and only returns the pairing link |
-| `HEAT2D_MCP_ORIGINS` | additional allowed app origins (comma-separated) |
+| Variable                | Meaning                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| `HEAT2D_MCP_PORT`       | port for app + bridge (default 47821; if taken, a free port is used – the pairing link carries it) |
+| `HEAT2D_MCP_APP`        | `local` (default), `pages` or an own http(s) address of a Heat2D build                             |
+| `HEAT2D_MCP_NO_BROWSER` | `1`: `heat2d_open` does not open a browser and only returns the pairing link                       |
+| `HEAT2D_MCP_ORIGINS`    | additional allowed app origins (comma-separated)                                                   |
 
 The server listens on `127.0.0.1` only; log messages go to stderr. Details: [docs/mcp.md](https://github.com/SphaeroX/Heat2D/blob/main/docs/mcp.md).
 
