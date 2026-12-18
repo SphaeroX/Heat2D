@@ -6,6 +6,7 @@
 
 import buendigProject from "../core/project/examples/buendig-stuetze.heat2d-project.json?raw";
 import daemmungProject from "../core/project/examples/daemmung-vergleich.heat2d-project.json?raw";
+import kombiKleinbusProject from "../core/project/examples/kombi-kleinbus.heat2d-project.json?raw";
 import kuehlkoerperProject from "../core/project/examples/kuehlkoerper-varianten.heat2d-project.json?raw";
 import { activeCase, projectFromScene } from "../core/project/project";
 import { parseProject } from "../core/project/serialize";
@@ -305,5 +306,16 @@ export const GALLERY: readonly GalleryExample[] = [
       en: "Brick wall and concrete column built from rectangles, edge to edge. With object snap a new rectangle snaps to these edges. In variant B the column is shortened and insulated on the outside: “Changes” shows it, “Reset” brings back the column of A. “Compute all” and “Compare” show how much the insulation saves.",
     },
     gpu: false,
+  },
+  {
+    id: "kombi-kleinbus",
+    category: "cases",
+    ...fromProject(kombiKleinbusProject),
+    title: { de: "Kombi gegen Kleinbus im Windkanal", en: "Estate car versus minibus in a wind tunnel" },
+    text: {
+      de: "Zwei aus Fotos nachgezeichnete Fahrzeugsilhouetten als Modelle 1:20 (23 und 25 cm lang) im Windkanal, Anströmung 10 cm/s, warmer Motorraum (80 °C). A ist ein Kombi mit flach abfallendem Heck, B ein Kleinbus mit hohem, steilem Heck; „Änderungen“ zeigt: sonst ist alles gleich. „Alle rechnen“ (je 20 s), dann „Vergleich“: Am steilen Heck des Kleinbusses reißt die Strömung ab, sein Nachlauf ist größer – durch den unteren Kanalteil hinter dem Fahrzeug strömt rund ein Drittel weniger Luft, über dem höheren Dach strömt die verdrängte Luft schneller. Feld „Wirbelstärke“ und Stromlinien zeigen die Wirbel. Auftrieb ist aus, damit die Motorwärme wie im echten Fahrtwind nur mitgetragen wird. Grenzen: 2D-Längsschnitt (unendlich breites Fahrzeug, keine seitliche Umströmung) bei Re ≈ 1700 statt ≈ 10⁷ auf der Straße – kein cw-Wert, nur der Vergleich der Formen.",
+      en: "Two vehicle silhouettes traced from photos, as 1:20 models (23 and 25 cm long) in a wind tunnel with a 10 cm/s inflow and a warm engine bay (80 °C). A is an estate car with a gently sloping tail, B a minibus with a tall, steep tail; “Changes” shows that nothing else differs. “Compute all” (20 s each), then “Compare”: the flow separates at the minibus’s steep tail and its wake is larger – about a third less air passes through the lower part of the tunnel behind the vehicle, while the displaced air flows faster over the taller roof. The “vorticity” field and streamlines show the vortices. Buoyancy is off so that the engine heat is only carried along, as in real driving wind. Limits: a 2D longitudinal section (infinitely wide vehicle, no flow around the sides) at Re ≈ 1700 instead of ≈ 10⁷ on the road – no drag coefficient, only a comparison of the shapes.",
+    },
+    gpu: true,
   },
 ];

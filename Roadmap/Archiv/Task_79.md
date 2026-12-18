@@ -42,13 +42,29 @@ Ein neues Galerie-Beispiel mit Varianten zeigt zwei reale Fahrzeugsilhouetten im
 - **Kanal und Strömung:** Gebiet 1,2 m × 0,4 m, Gitter 960 × 320 (Δx = 1,25 mm, Motorraum 11,2 Zellen dick), Versperrung Kleinbus 24 %. Einlass 0,10 m/s → Re_L ≈ 1700 (Kleinbus, ν = 1,506·10⁻⁵ m²/s), Re_H ≈ 640. **Auftrieb aus** (Schwerkraft 0): Erster Versuch mit Erdschwere (0,08 m/s, Motor 80 °C) gab Ri = gβΔT·H/U² ≈ 30, die Motorfahne trieb die Strömung (u_max 0,3 m/s statt 0,08) – auf der Straße ist Ri ≈ 0, die Wärme wird nur mitgetragen. Motorraum fest 80 °C (Edelstahl) im Aluminiumkörper; Lauf „Dauer 20 s, Interaktiv“ (≈ 2 Durchströmzeiten hinter dem Fahrzeug). GPU-Wandzeit beider Varianten zusammen ≈ 50 s (Vitest-Browser, echte GPU), Ampel „ok“ (Auflösung 11,2 Zellen, Zeitschritt, Bilanz < 0,001 %).
 - **Sensoren:** U1 Anemometer über dem Dach (x = 0,45 m, y = 0,15 m), T1 Thermometer im Nachlauf (x = 0,65 m, y = 0,03 m), V1 Volumenstrom durch die senkrechte Linie im Nachlauf 0–15 cm (x = 0,65 m). Ein Anemometer **im** Nachlauf war ungeeignet (Betrag im schwankenden Ablösegebiet) und wurde nach oben verlegt.
 - **Plausibilität (GPU-Lauf, Mittel der zweiten Hälfte):** V1 Kombi 0,0098 m²/s, Kleinbus 0,0068 m²/s (−30 %: größerer Nachlauf/Ablösung am steilen Heck); U1 Kombi 0,134 m/s, Kleinbus 0,156 m/s (+16 %: Verdrängung über dem höheren Dach); T1 Kombi 22,5 °C, Kleinbus 21,1 °C (nicht behauptet). Keine absoluten cw-Werte; Beispieltext nennt 2D ≠ 3D und Re.
-- **Galerie-Eintrag:** Kategorie „Varianten und Optimierung“, `gpu: true`, Badge „2 Varianten“. **Offen: Freigabe des Nutzers nötig**, weil fünf bestehende Aufzählungstests angepasst werden müssten (Liste im Abschnitt „Offene Fragen“). Bis dahin ist der Eintrag nicht committet.
+- **Galerie-Eintrag:** Kategorie „Varianten und Optimierung“, `gpu: true`, Badge „2 Varianten“. Die Karte zeigt wie alle Strömungsbeispiele das Badge „WebGPU“ mit Hinweis (`gpu: true`, `GalleryDialog.svelte`); geprüft im Unit-Test und in der App.
 - **Bildschirmfoto:** `docs/screens/task79-kombi-kleinbus.png` (Vergleichsansicht nach „Alle rechnen“, keine Nutzerfotos).
 
-## Offene Fragen
+## Angepasste bestehende Tests
 
-- **Freigabe für bestehende Tests (ausstehend):** Der Galerie-Eintrag macht fünf bestehende Prüfungen rot, die die Galerie fest aufzählen: (1) `tests/unit/gallery/gallery.test.ts:16` `GALLERY.length ≤ 20` (jetzt 21); (2) `tests/unit/gallery/project-examples.test.ts` „Kategorie … mit den vier Beispielen“: Kategorie-Liste = `SOURCES` und Projektliste = drei IDs; (3)/(4) „Jede Variante erfüllt die Galerie-Regeln“ verlangt in der Kategorie „cases“ `flow` undefined und `gpu: false` (das neue Beispiel braucht Strömung); (5) `tests/e2e/gallery.spec.ts:16` `toHaveCount(20)`. Vorschlag: Obergrenze auf 25, Kategorie-/Projektliste um `kombi-kleinbus` ergänzen, Regel „ohne Strömung“ nur für Beispiele mit `gpu: false`, E2E-Zahl 21 (wie in Task_56 die Kartenzahl).
+Freigabe des Nutzers am 2026-12-18 (gewählte Option „Tests anpassen“). Begründung: Die Tests zählen die Galerie fest auf; das vom Nutzer beauftragte zusätzliche Beispiel macht sie zwangsläufig rot, an der Prüfabsicht ändert sich nichts.
+
+1. `tests/unit/gallery/gallery.test.ts`: Obergrenze `GALLERY.length` 20 → 25 (Testname „10–25 Szenen“).
+2. `tests/unit/gallery/project-examples.test.ts`, „Kategorie … mit den fünf Beispielen“: Kategorie-Liste und Projektliste um `kombi-kleinbus` ergänzt.
+3. und 4. Gleiche Datei, „Jede Variante erfüllt die Galerie-Regeln“ (ohne Strömung, 100 f64-Schritte): gilt nur noch für Beispiele mit `gpu: false`; das Strömungsbeispiel prüfen `vehicle-ab.test.ts` (Materialien, Zellen) und die GPU-Smoke-Tests (`gallery-projects.test.ts`, `vehicle-ab.test.ts`).
+5. `tests/e2e/gallery.spec.ts`: `toHaveCount(20)` → 21.
+
+## Ergebnis
+
+Umgesetzt. Task-Tests grün: `npx vitest run tests/unit/gallery/vehicle-ab.test.ts tests/unit/gallery/project-examples.test.ts tests/unit/gallery/gallery.test.ts` 75/75; Browser (GPU) `tests/browser/ui/vehicle-ab.test.ts`, `gallery-projects.test.ts`, `gallery.test.ts` 17 + 23 grün; E2E `npx playwright test tests/e2e/gallery.spec.ts --project app` 1/1; `npm run check` 0 Fehler; Biome auf den geänderten Dateien sauber. Sichtprüfung in der App (Playwright, echte GPU): Galerie → Öffnen → Vergleich → Alle rechnen (≈ 56 s), Bildschirmfoto `docs/screens/task79-kombi-kleinbus.png`.
 
 ## Erkenntnisse für Folge-Agenten
 
-(beim Abschluss eintragen)
+- **Glatte Silhouetten von Hand:** `pathFromSegments` mit Geraden, Hobby-Splines (`smooth` an den Übergängen) und Bögen über drei Punkte (Rad: hinterer Schwellerpunkt → Aufstandspunkt (cx, 0) → vorderer Schwellerpunkt) reicht für ≈ 24 Knoten bei Ø 1,3 px. Hülle danach mit `pathLocalBox`/`mapPath` exakt an Front und Boden legen und auf 1 µm runden. Ein Glätte-Maß als Vorlage für Task_80 steht in `vehicle-ab.test.ts`.
+- **Fotos sind nicht verzerrungsfrei:** Länge/Radstand im Kombi-Foto 1,53 statt 1,72 (Hersteller). Länge und Höhe getrennt auf Herstellermaße skalieren; Räder dann als Kreis mit mittlerem Radius.
+- **Auftrieb im langsamen Modell:** Bei 0,08 m/s und 80-°C-Motor ist Ri ≈ 30, die Motorfahne treibt die Strömung (u_max 0,3 m/s). Für Fahrtwind-Vergleiche Schwerkraft 0.
+- **Sensoren im Nachlauf:** Ein Anemometer misst nur den Betrag und schwankt im Ablösegebiet – für den Nachlauf-Vergleich taugt ein Volumenstrom über eine senkrechte Linie (V1) viel besser.
+- **Aluminiumkörper mit fester Motortemperatur** speichert anfangs zehntausende W/m („Zugeführt“ in der Bilanz); abgeführt werden nur wenige W/m. Für Wärmeabfuhr-Vergleiche wäre ein hohler bzw. schlecht leitender Körper mit Kühler an der Oberfläche besser.
+- **Projekt-JSON und Biome:** nach `HEAT2D_WRITE_EXAMPLES=1` die Datei mit `npx biome format --write` nachformatieren (siehe README).
+- **Sichtprüfung:** Der eingebaute Browser-Bereich drosselt verborgene Tabs (Lauf bleibt bei wenigen Schritten stehen); kopfloses Playwright mit `--use-angle=d3d11 --disable-dawn-features=use_dxc` gegen den Dev-Server funktioniert (Skript `…\scratchpad\t79\shot.mjs`).
+- **Mangel (nicht behoben):** Die Achsbeschriftungen der Sensorkurven in der Vergleichsansicht zeigen ungerundete Zahlen (z. B. „0,128455892205238 … 0,157901391386986“, „t 0 … 19,9958538764622 s“) – sollten auf sinnvolle Stellen gerundet werden.

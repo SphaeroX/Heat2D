@@ -14,6 +14,7 @@ import { parseProject, serializeProject } from "../../../src/core/project/serial
 import { shapeBounds } from "../../../src/core/scene/geometry";
 import { flattenPath, type PathGeometry, pathArea, segmentsOf } from "../../../src/core/scene/path";
 import type { PathNode, SceneDocument, Shape } from "../../../src/core/scene/types";
+import { GALLERY, galleryCaseCount, galleryProject } from "../../../src/gallery/examples";
 import { minCellsAcrossBodies } from "../../../src/sim/balance";
 import { VEHICLE, vehicleProject } from "./vehicle-ab-builder";
 
@@ -181,10 +182,28 @@ describe("Kombi gegen Kleinbus (Task_79)", () => {
     }
   });
 
+  it("Galerie-Eintrag: „Varianten und Optimierung“, WebGPU-Hinweis, 2 Varianten, Texte DE/EN mit nächsten Schritten", () => {
+    const g = GALLERY.find((x) => x.id === "kombi-kleinbus");
+    expect(g).toBeDefined();
+    if (!g) return;
+    expect(g.category).toBe("cases");
+    // gpu: true → Karte zeigt das Badge „WebGPU“ mit Hinweis, wie die anderen Strömungsbeispiele
+    expect(g.gpu).toBe(true);
+    expect(galleryCaseCount(g)).toBe(2);
+    expect(galleryProject(g)).toEqual(vehicleProject());
+    expect(g.title.de).toBe("Kombi gegen Kleinbus im Windkanal");
+    for (const re of [/Alle rechnen/, /Vergleich/, /Änderungen/, /2D/, /kein cw-Wert/])
+      expect(g.text.de).toMatch(re);
+    for (const re of [/Compute all/, /Compare/, /Changes/, /2D/, /no drag coefficient/])
+      expect(g.text.en).toMatch(re);
+  });
+
   it("keine Marken- oder Modellnamen in Datei und Erzeuger", () => {
     const texts = [
       readFileSync(resolve(root, FILE), "utf8"),
       readFileSync(resolve(import.meta.dirname, "vehicle-ab-builder.ts"), "utf8"),
+      JSON.stringify(GALLERY.find((x) => x.id === "kombi-kleinbus")?.text),
+      JSON.stringify(GALLERY.find((x) => x.id === "kombi-kleinbus")?.title),
     ];
     // Sperrliste Base64-kodiert, damit die Namen auch hier nicht im Klartext stehen
     const banned = [

@@ -12,7 +12,7 @@ Erkannte und nachgezeichnete Konturen (KI-Maske, Pinsel, Schwelle, Kantenfang/Li
 ## Kontext & Abhängigkeiten
 
 - **Vorhanden:** `vectorizeContour(c, tol)` in `src/core/trace/trace.ts` (Kurvenanpassung, Detail-Toleranz in Arbeitspixeln, Standard 1 px → folgt jedem Pixelrauschen), `maxNodes` in `image.trace`, Live-Wire/Kantenfang übernimmt Polygonzüge mit 1 px Toleranz (Task_77), Freihand-Glättung (Task_23), Knotenbearbeitung „Automatisch glätten“ (Inspector), `fitSpline` (Task_57), Pfad-Segmente Linie/Spline/Bogen (`src/core/scene/mixed-path.ts`, `arc.ts`, Task_72/73).
-- **Task_79** glättet die Beispiel-Silhouetten bereits von Hand bzw. mit vorhandenen Mitteln; dessen Erkenntnisse (Knotenzahl, Abweichung) als Referenz nutzen.
+- **Task_79 (erledigt)** hat die Beispiel-Silhouetten von Hand mit `pathFromSegments` geglättet (Geraden, Hobby-Splines, Radbögen durch den Aufstandspunkt): **24/23 Knoten, mittlere Abweichung 1,35/1,34 px, max ≈ 8 px** gegen die Referenzkonturen (Maxima an Reifenflanken – Kreis statt im Foto elliptischem Rad – und weggelassenen Spiegeln/Antenne). Referenz für die Zielwerte; das Glätte-Maß (Knoten, Mindeststücklänge, Zahl der Knicke, Richtungssprung im Linienzug) steht in `tests/unit/gallery/vehicle-ab.test.ts` und kann als Vorlage dienen. Auswertungsskripte (Abweichung, Overlay) im Scratchpad `…\scratchpad\t79\` (`dev.py`, `sil.py`).
 - Abnahmebilder/Overlays aus Task_78 im Scratchpad `C:\Users\MGasc\AppData\Local\Temp\claude\s\934501549930\scratchpad\accept\` (nicht im Repo); Nutzerfotos lokal (`C:\Users\MGasc\Pictures\Screenshots\Screenshot 2026-12-17 181755.png`, `…182548.png`), **nie ins Repo**.
 
 ## Research vorab

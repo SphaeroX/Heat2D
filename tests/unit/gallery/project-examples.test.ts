@@ -64,16 +64,21 @@ describe("Dateien der Beispiele = Erzeuger", () => {
 });
 
 describe("Galerie trägt Projekte (Task_56)", () => {
-  it("Kategorie „Varianten und Optimierung“ (DE/EN) mit den vier Beispielen", () => {
+  it("Kategorie „Varianten und Optimierung“ (DE/EN) mit den fünf Beispielen", () => {
     expect(CATEGORY_TITLE.cases).toEqual({
       de: "Varianten und Optimierung",
       en: "Variants and optimisation",
     });
-    expect(GALLERY.filter((g) => g.category === "cases").map((g) => g.id)).toEqual(SOURCES.map((s) => s.id));
+    // Task_79 (Freigabe des Nutzers 2026-12-18): Beispielprojekt „Kombi gegen Kleinbus“ (eigener Test vehicle-ab)
+    expect(GALLERY.filter((g) => g.category === "cases").map((g) => g.id)).toEqual([
+      ...SOURCES.map((s) => s.id),
+      "kombi-kleinbus",
+    ]);
     expect(projects().map((g) => g.id)).toEqual([
       "daemmung-varianten",
       "kuehlkoerper-varianten",
       "buendig-stuetze",
+      "kombi-kleinbus",
     ]);
   });
 
@@ -135,7 +140,8 @@ function scenesOf(g: GalleryExample): { name: string; doc: SceneDocument }[] {
 }
 
 describe("Jede Variante erfüllt die Galerie-Regeln", () => {
-  for (const g of GALLERY.filter((x) => x.category === "cases"))
+  // Task_79 (Freigabe des Nutzers 2026-12-18): Strömungsbeispiele (gpu) prüft vehicle-ab.test.ts bzw. die GPU
+  for (const g of GALLERY.filter((x) => x.category === "cases" && !x.gpu))
     for (const { name, doc } of scenesOf(g)) {
       it(`${name}: Bibliotheksmaterialien, ≥ 10 Zellen je Körper, ohne Strömung`, () => {
         for (const [k, m] of Object.entries(doc.materials))

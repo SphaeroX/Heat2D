@@ -11,9 +11,9 @@ import { CpuEngine } from "../../../src/sim/cpu/engine";
 import { accuracyOf } from "../../../src/sim/metrics";
 
 describe("Beispielgalerie", () => {
-  it("10–20 Szenen, alle Kategorien, eindeutige IDs, Texte DE/EN", () => {
+  it("10–25 Szenen, alle Kategorien, eindeutige IDs, Texte DE/EN", () => {
     expect(GALLERY.length).toBeGreaterThanOrEqual(10);
-    expect(GALLERY.length).toBeLessThanOrEqual(20);
+    expect(GALLERY.length).toBeLessThanOrEqual(25);
     expect(new Set(GALLERY.map((g) => g.id)).size).toBe(GALLERY.length);
     for (const c of Object.keys(CATEGORY_TITLE))
       expect(
