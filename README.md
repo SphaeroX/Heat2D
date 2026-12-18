@@ -60,7 +60,7 @@ The GPU solver is profiled per phase with timestamp queries. Release 1.7.0 runs 
 ## Install
 
 - **Browser:** open <https://sphaerox.github.io/Heat2D/> in Chrome or Edge 113 or later; install it as an app via the install icon in the address bar.
-- **Windows:** download the installer `Heat2D_1.8.0_x64-setup.exe` or `.msi` from the [releases](https://github.com/SphaeroX/Heat2D/releases), or build it yourself (`npm run tauri build`, see below). The packages are not signed; SmartScreen shows a warning on first launch. WebView2 is installed if missing.
+- **Windows:** download the installer `Heat2D_1.9.0_x64-setup.exe` or `.msi` from the [releases](https://github.com/SphaeroX/Heat2D/releases), or build it yourself (`npm run tauri build`, see below). The packages are not signed; SmartScreen shows a warning on first launch. WebView2 is installed if missing.
 - **Without WebGPU** Heat2D starts in CPU mode automatically (with a notice in the app).
 
 ## Development

@@ -4,6 +4,8 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.9.0] – 2026-12-18
+
 ### Hinzugefügt
 
 - **Feste Farbskala je Anzeigegröße:** Klick auf die Legende öffnet ein Popover mit Automatisch/Fest, Min/Max in der Anzeigeeinheit, „Aktuellen Bereich übernehmen“ und „Zurücksetzen“ – für Temperatur, Energie, Geschwindigkeit, Wirbelstärke, Markierung und die Feuchte-Ansichten getrennt. Die Skalen werden in der Szene gespeichert (neues optionales Feld `scene.colorScales`, ohne Versionssprung; Teilen-Link, Projektvarianten, Undo) und ändern weder Rechnung noch Ergebnis-Status. API: `view.set` mit `range` für die angezeigte Größe oder `scales` für mehrere, `view.get` meldet `scales`.
