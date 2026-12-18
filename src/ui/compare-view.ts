@@ -5,9 +5,12 @@
 import type { Direction } from "../core/project/compare";
 
 export {
+  type CompareScale,
   CURVE_DASH,
   type CurveCase,
   commonRange,
+  compareColormap,
+  compareScale,
   diffPixels,
   fieldPixels,
   type SensorCurves,

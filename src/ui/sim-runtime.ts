@@ -1,3 +1,4 @@
+import type { HostExtraFields } from "../api/result-fields";
 import { physicsUnchanged, sceneSensors } from "../core/scene/sensors";
 import { shadesAt } from "../core/scene/shades";
 import type { SceneDocument } from "../core/scene/types";
@@ -1533,6 +1534,28 @@ export class SimRuntime implements Runtime {
     const theta = new Float32Array(T.length);
     for (let p = 0; p < T.length; p++) theta[p] = (T[p] as number) - s.tRef;
     return { nx: s.nx, ny: s.ny, tRef: s.tRef, theta };
+  }
+
+  /**
+   * Rohfelder weiterer Ergebnisgrößen (Task_84, „Variante rechnen“): ρc_p, MAC-Geschwindigkeiten (f64) und die
+   * Skalare Markierung/Feuchte der Kopplung – soweit vorhanden und auf dem Gitter des Temperaturfelds.
+   */
+  async readResultFields(): Promise<HostExtraFields | null> {
+    const s = this.solver;
+    if (!s) return null;
+    const out: HostExtraFields = { rhoCp: this.rhoCp };
+    const fl = this.flow;
+    if (fl && fl.nx === s.nx && fl.ny === s.ny) {
+      const st = await fl.readState();
+      out.flow = { u: st.u, v: st.v };
+    }
+    const sc = this.conv?.scalars;
+    const { marker, humidity } = this.scalarSlot;
+    if (sc && marker >= 0) out.marker = await sc.read(marker);
+    const h = this.humidity;
+    if (sc && humidity >= 0 && h)
+      out.humidity = { w: await sc.read(humidity), qb: h.qb, pressure: h.pressure };
+    return s === this.solver ? out : null;
   }
 
   async readViewData(o: { flux: boolean; flow: boolean }): Promise<ViewData | null> {

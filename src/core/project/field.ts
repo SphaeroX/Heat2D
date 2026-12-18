@@ -55,6 +55,38 @@ export function remapField(f: GridField, nx: number, ny: number): GridField & { 
   return { nx, ny, width: f.width, height: f.height, data: out };
 }
 
+/**
+ * Wie `remapField`, aber Zellen ohne Wert (NaN, z. B. kein Fluid) zählen nicht: Mittel über die Überlappung der
+ * Zellen mit Wert, NaN, wenn keine (Task_84, Markierung und Feuchte).
+ */
+export function remapMasked(f: GridField, nx: number, ny: number): GridField & { data: Float64Array } {
+  const out = new Float64Array(nx * ny);
+  if (nx === f.nx && ny === f.ny) {
+    for (let k = 0; k < out.length; k++) out[k] = f.data[k] as number;
+    return { nx, ny, width: f.width, height: f.height, data: out };
+  }
+  const wx = weights(f.nx, nx);
+  const wy = weights(f.ny, ny);
+  for (let J = 0; J < ny; J++) {
+    const ry = wy[J] as { from: number; w: number[] };
+    for (let I = 0; I < nx; I++) {
+      const rx = wx[I] as { from: number; w: number[] };
+      let s = 0;
+      let sw = 0;
+      for (let b = 0; b < ry.w.length; b++)
+        for (let a = 0; a < rx.w.length; a++) {
+          const v = f.data[(ry.from + b) * f.nx + rx.from + a] as number;
+          if (Number.isNaN(v)) continue;
+          const w = (ry.w[b] as number) * (rx.w[a] as number);
+          s += w * v;
+          sw += w;
+        }
+      out[J * nx + I] = sw > 0 ? s / sw : Number.NaN;
+    }
+  }
+  return { nx, ny, width: f.width, height: f.height, data: out };
+}
+
 /** Feld mit längerer Seite ≤ `max` Zellen (Seitenverhältnis bleibt); kleinere Felder unverändert. */
 export function reduceField(f: GridField, max: number): GridField {
   if (Math.max(f.nx, f.ny) <= max) return f;

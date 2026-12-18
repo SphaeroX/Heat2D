@@ -2,6 +2,8 @@
 // Vergleichsansicht der Varianten (Task_52): Lauf-Einstellungen und „Alle rechnen“, Tabelle (Kennwerte × Varianten
 // mit Δ zur Bezugsvariante, bester Wert je Richtung als Form + Text, Sortierung, Status und Ampel je Variante),
 // Feldbilder mit gemeinsamer Farbskala, Differenzfeld (divergierend um 0 K), Sensorkurven mit Strichmustern, CSV.
+// Task_84: Feldbilder und Differenzfeld je Größe (Temperatur, |u|, ω, Energie, Markierung, Feuchte – soweit die
+// Ergebnisse Felder haben), feste Skala aus den Szenen der Varianten (`compareScale`), sonst gemeinsamer Auto-Bereich.
 // Gestaltung: docs/design.md, „Ergebnisse und Vergleich“; nur Tokens.
 import type { CaseRunState } from "../../api/case-results";
 import { formatAxisRange } from "../../core/format/number";
@@ -14,8 +16,9 @@ import {
 } from "../../core/project/compare";
 import { differenceField } from "../../core/project/field";
 import type { CaseResult, ResultStatus, RunSettings } from "../../core/project/results";
-import { resultField } from "../../core/project/results";
+import { RESULT_FIELD_NAMES, resultGrid } from "../../core/project/results";
 import type { CompareSettings } from "../../core/project/types";
+import type { ColorScales, ScaledField } from "../../core/scene/color-scales";
 import { formatNumberLocale, formatQuantityValue, type TempUnit, toUnit } from "../../core/units/units";
 import {
   buildLut,
@@ -24,8 +27,16 @@ import {
   colormapGradient,
   DIFF_COLORMAP,
 } from "../../render/colormap";
-import { commonRange, diffPixels, fieldPixels, nextDirection, sensorCurves } from "../compare-view";
+import {
+  compareColormap,
+  compareScale,
+  diffPixels,
+  fieldPixels,
+  nextDirection,
+  sensorCurves,
+} from "../compare-view";
 import type { Translate } from "../i18n/translate";
+import { scaleDisplay } from "../scale-display";
 import Icon from "./Icon.svelte";
 
 export interface CompareCaseInput {
@@ -33,6 +44,8 @@ export interface CompareCaseInput {
   name: string;
   status: ResultStatus;
   result?: CaseResult;
+  /** Task_84: feste Farbskalen der Szene dieser Variante */
+  colorScales?: ColorScales;
 }
 
 let {
@@ -164,8 +177,37 @@ const progressText = $derived.by(() => {
 
 // ---------------------------------------------------------------- Feldbilder und Differenzfeld
 const shownResults = $derived(order.map((id) => cases.find((c) => c.id === id)));
-const range = $derived(commonRange(shownResults.map((c) => c?.result?.temperature ?? null)));
-const lut = $derived(buildLut(COLORMAPS[colormap]));
+/** Größen mit Ergebnisfeld in mindestens einer Variante (Temperatur immer) */
+const fieldOptions = $derived<ScaledField[]>([
+  "temperature",
+  ...RESULT_FIELD_NAMES.filter((f) => cases.some((c) => c.result?.fields?.[f])),
+]);
+let fieldChoice = $state<ScaledField>("temperature");
+const field = $derived<ScaledField>(fieldOptions.includes(fieldChoice) ? fieldChoice : "temperature");
+const FIELD_LABEL: Record<ScaledField, string> = {
+  temperature: "view.fieldTemperature",
+  energy: "view.fieldEnergy",
+  speed: "view.fieldSpeed",
+  vorticity: "view.fieldVorticity",
+  marker: "view.fieldMarker",
+  humidity: "view.fieldHumidity",
+  mixingRatio: "view.fieldMixingRatio",
+  dewPoint: "view.fieldDewPoint",
+};
+const fieldLabel = (f: ScaledField) => t(FIELD_LABEL[f] as Parameters<Translate>[0]);
+const gridOf = (r: CaseResult | undefined) =>
+  !r ? null : field === "temperature" ? r.temperature : (r.fields?.[field] ?? null);
+const scale = $derived(
+  compareScale(
+    shownResults
+      .filter((c): c is CompareCaseInput => !!c)
+      .map((c) => ({ id: c.id, grid: gridOf(c.result), scales: c.colorScales })),
+    field,
+    table.reference,
+  ),
+);
+const range = $derived(scale ? { minK: scale.min, maxK: scale.max } : null);
+const lut = $derived(buildLut(COLORMAPS[compareColormap(field, colormap)]));
 const diffLut = buildLut(DIFF_COLORMAP, 255);
 function paint(canvas: HTMLCanvasElement, px: Uint8ClampedArray, nx: number, ny: number) {
   canvas.width = nx;
@@ -174,10 +216,10 @@ function paint(canvas: HTMLCanvasElement, px: Uint8ClampedArray, nx: number, ny:
 }
 function fieldImage(
   canvas: HTMLCanvasElement,
-  arg: { r: CaseResult; range: { minK: number; maxK: number }; lut: Uint8Array },
+  arg: { r: CaseResult; field: ScaledField; range: { minK: number; maxK: number }; lut: Uint8Array },
 ) {
   const draw = (a: typeof arg) => {
-    const f = resultField(a.r);
+    const f = resultGrid(a.r, a.field);
     if (f) paint(canvas, fieldPixels(f, a.range, a.lut), f.nx, f.ny);
   };
   draw(arg);
@@ -190,8 +232,8 @@ const diffTarget = $derived(
 const diff = $derived.by(() => {
   const a = cases.find((c) => c.id === diffTarget)?.result;
   const b = cases.find((c) => c.id === table.reference)?.result;
-  const fa = a ? resultField(a) : null;
-  const fb = b ? resultField(b) : null;
+  const fa = a ? resultGrid(a, field) : null;
+  const fb = b ? resultGrid(b, field) : null;
   if (!fa || !fb) return { kind: "missing" as const };
   const d = differenceField(fa, fb);
   return d.ok ? { kind: "ok" as const, field: d.field, maxAbs: d.maxAbs } : { kind: "domain" as const };
@@ -204,9 +246,21 @@ function diffImage(
   draw(d);
   return { update: draw };
 }
-const tempText = (k: number) => formatQuantityValue(k, "temperature", locale, { unit: tempUnit, digits: 2 });
-const spanText = (k: number) =>
-  `±${formatNumberLocale(tempUnit === "°F" ? 1.8 * k : k, locale, 2)} ${tempUnit === "°F" ? "°F" : "K"}`;
+/** Anzeigeeinheit der gewählten Größe (wie Legende und Skalen-Popover) */
+const display = $derived(
+  scaleDisplay(field, tempUnit, scale ? { min: scale.min, max: scale.max } : { min: 0, max: 1 }),
+);
+const legendText = $derived.by(() => {
+  if (!scale) return null;
+  const [a, b] = formatAxisRange(display.toDisplay(scale.min), display.toDisplay(scale.max), locale);
+  return { min: `${a}\u00a0${display.unit}`, max: `${b}\u00a0${display.unit}` };
+});
+/** Abstand in der Anzeigeeinheit (Temperatur: K bzw. °F) */
+const spanText = (v: number) => {
+  const d = display.toDisplay(v) - display.toDisplay(0);
+  const unit = (field === "temperature" || field === "dewPoint") && tempUnit !== "°F" ? "K" : display.unit;
+  return `±${formatNumberLocale(d, locale, "auto")}\u00a0${unit}`;
+};
 const aspect = (r: CaseResult | undefined) =>
   r?.temperature ? `${r.temperature.width} / ${r.temperature.height}` : "1";
 
@@ -381,25 +435,37 @@ function onKey(e: KeyboardEvent) {
         </div>
 
         <h3 class="ed-cmp-h">{t("res.images")}</h3>
+        <div class="ed-cmp-ctl">
+          <label class="ed-cmp-field">
+            <span class="ed-cmp-label">{t("res.fieldQuantity")}</span>
+            <select class="select" data-testid="compare-field" value={field} onchange={(e) => (fieldChoice = (e.currentTarget as HTMLSelectElement).value as ScaledField)}>
+              {#each fieldOptions as f (f)}<option value={f}>{fieldLabel(f)}</option>{/each}
+            </select>
+          </label>
+          {#if scale?.mixed}
+            <span class="help" data-testid="compare-scale-mixed">{t(scale.fixed ? "res.scaleMixedRef" : "res.scaleMixedAuto")}</span>
+          {/if}
+        </div>
         <div class="ed-cmp-figs">
           {#each shownResults as c (c?.id)}
             {#if c}
               <figure class="ed-cmp-fig" data-testid="compare-image">
-                {#if c.result?.temperature && range}
-                  <canvas class="ed-cmp-canvas" style:aspect-ratio={aspect(c.result)} use:fieldImage={{ r: c.result, range, lut }}></canvas>
+                {#if c.result && gridOf(c.result) && range}
+                  <canvas class="ed-cmp-canvas" style:aspect-ratio={aspect(c.result)} use:fieldImage={{ r: c.result, field, range, lut }}></canvas>
                 {:else}
-                  <div class="ed-cmp-none" style:aspect-ratio={aspect(c.result)}>{t("res.status.missing")}</div>
+                  <div class="ed-cmp-none" style:aspect-ratio={aspect(c.result)}>{t(c.result ? "res.noField" : "res.status.missing")}</div>
                 {/if}
                 <figcaption>{c.name}{#if c.status === "stale"} · {t("res.status.stale")}{/if}</figcaption>
               </figure>
             {/if}
           {/each}
         </div>
-        {#if range}
-          <div class="ed-cmp-legend" data-testid="compare-legend">
-            <span class="num">{tempText(range.minK)}</span>
-            <span class="ed-cmp-ramp" style:background={colormapGradient(colormap, "to right")}></span>
-            <span class="num">{tempText(range.maxK)}</span>
+        {#if scale && legendText}
+          <div class="ed-cmp-legend" data-testid="compare-legend" data-fixed={scale.fixed ? "true" : "false"}>
+            <span class="ed-cmp-scalemode">{#if scale.fixed}<Icon name="lock" />{/if}{t(scale.fixed ? "res.scaleFixed" : "res.scaleAuto")}</span>
+            <span class="num">{legendText.min}</span>
+            <span class="ed-cmp-ramp" style:background={colormapGradient(compareColormap(field, colormap), "to right")}></span>
+            <span class="num">{legendText.max}</span>
           </div>
         {/if}
 

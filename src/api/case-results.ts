@@ -6,11 +6,13 @@ import { reduceField } from "../core/project/field";
 import {
   type CaseResult,
   encodeField,
+  RESULT_BUDGET_BYTES,
   RESULT_FIELD_MAX,
   RESULT_IMAGE_MAX,
   type ResultBody,
   type ResultSensor,
   type RunSettings,
+  resultBytes,
   resultStatus,
   runSettingsOf,
   SERIES_POINTS,
@@ -29,6 +31,12 @@ import { sensorStatistics } from "../sim/sensors/stats";
 import type { SteadyResult } from "../sim/solver";
 import { ApiError } from "./errors";
 import type { ApiHost, ApiStats } from "./host";
+import {
+  cellResultFields,
+  type HostExtraFields,
+  RESULT_FIELD_STEPS,
+  reduceResultFields,
+} from "./result-fields";
 import type { SimScheduler } from "./scheduler";
 
 /** Temperaturfeld der Laufzeit (wie `FieldSnapshot`): T = tRef + θ, zeilenweise j·nx + i, j = 0 unten */
@@ -48,6 +56,8 @@ export interface CollectInput {
   field: HostField;
   mode: "interactive" | "accurate";
   colormap?: ColormapName;
+  /** Task_84: Rohfelder weiterer Größen (Strömung, ρc_p, Skalare); ohne: kein `fields` */
+  extra?: HostExtraFields | null;
 }
 
 /** Zeitreihe auf höchstens `n` Punkte (gleichmäßige Auswahl, erster und letzter bleiben). */
@@ -192,7 +202,7 @@ export async function collectCaseResult(o: CollectInput): Promise<CaseResult> {
     { nx: field.nx, ny: field.ny, width: doc.domain.width, height: doc.domain.height, data: T },
     RESULT_FIELD_MAX,
   );
-  return {
+  const result: CaseResult = {
     fingerprint: sceneFingerprint(doc),
     settings: { ...o.settings },
     time: stats.simTime,
@@ -232,6 +242,31 @@ export async function collectCaseResult(o: CollectInput): Promise<CaseResult> {
       data: encodeField(reduced.data),
     },
   };
+  if (o.extra) fitResultFields(result, T, field.nx, field.ny, doc, o.extra);
+  return result;
+}
+
+/**
+ * Task_84: weitere Ergebnisfelder anhängen – so fein wie die Temperatur (`RESULT_FIELD_MAX`), gröber, wenn
+ * das Ergebnis sonst das Budget `RESULT_BUDGET_BYTES` überschreitet; passt keine Stufe, entfallen sie.
+ */
+function fitResultFields(
+  result: CaseResult,
+  T: Float64Array,
+  nx: number,
+  ny: number,
+  doc: SceneDocument,
+  extra: HostExtraFields,
+): void {
+  const g = { nx, ny, width: doc.domain.width, height: doc.domain.height };
+  const cells = cellResultFields({ ...g, initialTemperature: doc.initialTemperature }, T, extra);
+  if (Object.keys(cells).length === 0) return;
+  for (const max of RESULT_FIELD_STEPS) {
+    if (max > RESULT_FIELD_MAX) continue;
+    result.fields = reduceResultFields(cells, g, max);
+    if (resultBytes(result) <= RESULT_BUDGET_BYTES) return;
+  }
+  delete result.fields;
 }
 
 // ------------------------------------------------------------------ Lauf
@@ -407,6 +442,7 @@ async function runOne(
   const stats = host.stats();
   const field = await host.readField?.();
   if (!stats || !field) throw new Error("kein Feld der Laufzeit");
+  const extra = (await host.readResultFields?.()) ?? null;
   const doc = session.project.cases.find((c) => c.id === id)?.scene ?? host.doc();
   const view = host.viewSettings?.();
   const result = await collectCaseResult({
@@ -417,6 +453,7 @@ async function runOne(
     log: host.log(),
     field,
     mode: settings.mode,
+    extra,
     ...(view && isColormapName(view.colormap) ? { colormap: view.colormap } : {}),
   });
   session.setResult(id, result);

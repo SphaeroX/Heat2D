@@ -873,6 +873,9 @@
 .ed-cmp-canvas { display: block; width: 100%; height: auto; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--border-subtle); image-rendering: pixelated; }
 .ed-cmp-none { display: flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--text-muted); font-size: var(--fs-sm); }
 .ed-cmp-legend { display: flex; align-items: center; gap: var(--space-2); max-width: 420px; color: var(--text-secondary); font-size: var(--fs-xs); }
+.ed-cmp-scalemode { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); text-transform: none; }
+.ed-cmp-scalemode svg { width: 12px; height: 12px; }
+.ed-cmp-legend[data-fixed="true"] .ed-cmp-scalemode { color: var(--text-primary); font-weight: var(--fw-medium); }
 .ed-cmp-ramp { flex: 1; height: 10px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border-subtle); }
 .ed-cmp-curves { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-3); }
 .ed-cmp-curve { margin: 0; }

@@ -1,6 +1,7 @@
 // Gemeinsame Schnittstelle der Laufzeiten (Task_12): `SimRuntime` (WebGPU) und `CpuRuntime` (f64-Referenzlöser
 // im Web Worker, Canvas 2D). Die Oberfläche (`App.svelte`) kennt nur diese Schnittstelle.
 
+import type { HostExtraFields } from "../api/result-fields";
 import type { SceneDocument } from "../core/scene/types";
 import type { HeatBrush } from "../sim/dynamics";
 import type { HistoryThumb } from "../sim/history/journal";
@@ -83,6 +84,11 @@ export interface Runtime {
   readonly settled: boolean;
   /** Temperaturfeld für den Bildexport (Task_19): θ = T − T_ref zeilenweise, j = 0 unten; null ohne Feld. */
   readField(): Promise<FieldSnapshot | null>;
+  /**
+   * Rohfelder weiterer Ergebnisgrößen für „Variante rechnen“ (Task_84: Strömung, ρc_p, Skalare); fehlt im
+   * CPU-Modus (dort nur das Temperaturfeld).
+   */
+  readResultFields?(): Promise<HostExtraFields | null>;
   /** Zusatzansichten (Task_33): Feld und je nach Wunsch Wärmestrom/Geschwindigkeit; null ohne Feld. */
   readViewData(o: { flux: boolean; flow: boolean }): Promise<ViewData | null>;
   /** Strahlungsmodell der Szene (Task_33); null ohne Strahlung bzw. solange es rechnet oder im CPU-Modus. */

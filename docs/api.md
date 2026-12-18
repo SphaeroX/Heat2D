@@ -387,7 +387,7 @@ await heat.call("case.setRunSettings", {"kind":"duration","duration":60,"mode":"
 
 ### `case.run`
 
-Rechnet Varianten nacheinander mit den Lauf-Einstellungen (case.setRunSettings) und hält je Variante das Ergebnis fest (Kennwerte, Sensoren, Bilanz, Ampel, Feldbild, reduziertes Feld; gespeichert in der Projektdatei). Ohne ids/all: die aktive Variante. Aktuelle Ergebnisse werden übersprungen (force rechnet neu). Danach ist die vorher aktive Variante wieder aktiv (t = 0). Abgelehnt, solange ein Lauf läuft (case.cancel bricht ab).
+Rechnet Varianten nacheinander mit den Lauf-Einstellungen (case.setRunSettings) und hält je Variante das Ergebnis fest (Kennwerte, Sensoren, Bilanz, Ampel, Feldbild, reduziertes Temperaturfeld und – soweit die Laufzeit sie liefert – reduzierte Felder weiterer Größen: Energie, |u|, ω, Markierung, Feuchte; gespeichert in der Projektdatei). Ohne ids/all: die aktive Variante. Aktuelle Ergebnisse werden übersprungen (force rechnet neu). Danach ist die vorher aktive Variante wieder aktiv (t = 0). Abgelehnt, solange ein Lauf läuft (case.cancel bricht ab).
 
 - Bearbeitung: nein
 - Rückgabe: { cases: [{ id, status: computed|skipped|failed|cancelled, error? }], active }
@@ -415,7 +415,7 @@ await heat.call("case.cancel", {});
 
 ### `case.results`
 
-Festgehaltene Ergebnisse der Varianten mit Status current (passt zu Szene und Lauf-Einstellungen), stale (veraltet) oder missing. Ohne full ohne Feldbild, Temperaturfeld und Zeitreihen.
+Festgehaltene Ergebnisse der Varianten mit Status current (passt zu Szene und Lauf-Einstellungen), stale (veraltet) oder missing. Ohne full ohne Feldbild, Temperaturfeld, weitere Felder (fields: nur Gitter und Gebiet) und Zeitreihen.
 
 - Bearbeitung: nein
 - Rückgabe: { run, cases: [{ id, name, status, result }] } (result: CaseResult wie in docs/project-format.md oder null)
@@ -462,6 +462,22 @@ Speichert die Einstellungen der Vergleichsansicht im Projekt: Bezugsvariante und
 
 ```js
 await heat.call("case.setCompare", {"reference":"C1","directions":{"field.max":"min"}});
+```
+
+### `case.applyColorScales`
+
+Überträgt die festen Farbskalen (scene.colorScales, je Größe; view.set { scales }) einer Variante auf andere Varianten (Task_84): die Skalen der Ziele werden ersetzt, auch entfernt, wenn die Vorlage für eine Größe keine feste Skala hat. Je geänderter Variante ein Schritt in deren Historie (edit.undo in dieser Variante nimmt ihn zurück). Neue Varianten (case.add, auch leer, und erzeugte Schnitte) übernehmen die Skalen ihrer Vorlage ohnehin.
+
+- Bearbeitung: nein
+- Rückgabe: { from, changed: IDs der geänderten Varianten }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `from` | Text | nein | Vorlage (Standard: aktive Variante) |
+| `to` | Liste von Text | nein | Ziele (Standard: alle übrigen Varianten) |
+
+```js
+await heat.call("case.applyColorScales", {"from":"C1"});
 ```
 
 ### `optimize.run`

@@ -4,11 +4,18 @@
 // Ohne DOM. Gestaltung: docs/design.md, „Ergebnisse und Vergleich“.
 
 import { decodeField, type ResultTemperature, type SensorUnit } from "../../core/project/results";
-import { diffIndex } from "../../render/colormap";
+import { type ColorScales, colorScaleOf, type ScaledField } from "../../core/scene/color-scales";
+import { type ColormapName, diffIndex } from "../../render/colormap";
 import { lutIndex } from "../../render/scale";
+import {
+  HUMIDITY_COLORMAP,
+  MARKER_COLORMAP,
+  SPEED_COLORMAP,
+  VORTICITY_COLORMAP,
+} from "../../render/view-settings";
 import { REPORT_THEME } from "../theme";
 
-/** gemeinsamer Bereich (K) aller Felder; null ohne Feld */
+/** gemeinsamer Bereich aller Felder (K bzw. SI der Größe), Lücken (NaN) zählen nicht; null ohne Feld */
 export function commonRange(temps: readonly (ResultTemperature | null | undefined)[]): {
   minK: number;
   maxK: number;
@@ -19,6 +26,7 @@ export function commonRange(temps: readonly (ResultTemperature | null | undefine
     if (!t) continue;
     const d = decodeField(t.data, t.nx * t.ny);
     for (const v of d) {
+      if (Number.isNaN(v)) continue;
       if (v < minK) minK = v;
       if (v > maxK) maxK = v;
     }
@@ -32,18 +40,91 @@ interface Grid {
   data: ArrayLike<number>;
 }
 
+/** Farbe der Zellen ohne Wert (NaN, z. B. kein Fluid bei Markierung und Feuchte) */
+export const NO_DATA_RGB: readonly [number, number, number] = [128, 128, 128];
+
 function pixels(f: Grid, index: (v: number) => number, lut: Uint8Array): Uint8ClampedArray {
   const out = new Uint8ClampedArray(f.nx * f.ny * 4);
   for (let j = 0; j < f.ny; j++)
     for (let i = 0; i < f.nx; i++) {
-      const k = index(f.data[j * f.nx + i] as number) * 4;
+      const v = f.data[j * f.nx + i] as number;
       const o = ((f.ny - 1 - j) * f.nx + i) * 4; // Bildzeilen von oben
+      if (Number.isNaN(v)) {
+        out.set([...NO_DATA_RGB, 255], o);
+        continue;
+      }
+      const k = index(v) * 4;
       out[o] = lut[k] as number;
       out[o + 1] = lut[k + 1] as number;
       out[o + 2] = lut[k + 2] as number;
       out[o + 3] = 255;
     }
   return out;
+}
+
+/** Skala der Feldbilder einer Größe im Vergleich (SI der Größe) */
+export interface CompareScale {
+  min: number;
+  max: number;
+  /** feste Skala aus der Szene (sonst automatisch aus den Feldern) */
+  fixed: boolean;
+  /** die gezeigten Varianten haben unterschiedliche feste Skalen dieser Größe (Hinweis) */
+  mixed: boolean;
+}
+
+const sameScale = (a: { min: number; max: number } | null, b: { min: number; max: number } | null) =>
+  a === b || (!!a && !!b && a.min === b.min && a.max === b.max);
+
+/**
+ * Skala der Feldbilder einer Größe über die gezeigten Varianten (Task_84). Es zählen nur Varianten mit Feld:
+ * haben alle dieselbe feste Skala (`scene.colorScales`), gilt sie; sonst die feste Skala der Bezugsvariante
+ * (Hinweis `mixed`); hat der Bezug keine, der gemeinsame Auto-Bereich (Hinweis, wenn eine andere eine feste hat).
+ * Automatisch: |u| ab 0, ω symmetrisch um 0, sonst Minimum … Maximum. null ohne Feld.
+ */
+export function compareScale(
+  cases: readonly {
+    id: string;
+    grid: ResultTemperature | null | undefined;
+    scales?: ColorScales | undefined;
+  }[],
+  field: ScaledField,
+  reference: string | null,
+): CompareScale | null {
+  const shown = cases.filter((c) => c.grid);
+  if (shown.length === 0) return null;
+  const fixedOf = shown.map((c) => colorScaleOf(c.scales, field));
+  const first = fixedOf[0] ?? null;
+  if (first && fixedOf.every((f) => sameScale(f, first))) return { ...first, fixed: true, mixed: false };
+  const mixed = fixedOf.some((f) => f !== null);
+  const ref = shown.find((c) => c.id === reference);
+  const refFixed = ref ? colorScaleOf(ref.scales, field) : null;
+  if (refFixed) return { ...refFixed, fixed: true, mixed: true };
+  const r = commonRange(shown.map((c) => c.grid));
+  if (!r) return null;
+  if (field === "vorticity") {
+    const m = Math.max(Math.abs(r.minK), Math.abs(r.maxK));
+    return { min: -m, max: m, fixed: false, mixed };
+  }
+  if (field === "speed") return { min: 0, max: r.maxK, fixed: false, mixed };
+  return { min: r.minK, max: r.maxK, fixed: false, mixed };
+}
+
+/** Farbskala der Feldbilder je Größe wie die Ansicht (Temperatur und Energie: die gewählte) */
+export function compareColormap(field: ScaledField, chosen: ColormapName): ColormapName {
+  switch (field) {
+    case "speed":
+      return SPEED_COLORMAP;
+    case "vorticity":
+      return VORTICITY_COLORMAP;
+    case "marker":
+      return MARKER_COLORMAP;
+    case "humidity":
+    case "mixingRatio":
+    case "dewPoint":
+      return HUMIDITY_COLORMAP;
+    default:
+      return chosen;
+  }
 }
 
 /** RGBA eines Temperaturfelds im gemeinsamen Bereich (256er-LUT) */

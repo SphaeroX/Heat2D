@@ -16,6 +16,7 @@ import type { HistoryEntryInfo, HistoryInfo } from "../sim/history/ring";
 import type { AccuracyMode } from "../sim/modes";
 import type { SensorLog } from "../sim/sensors/log";
 import type { EnergyReport, SteadyResult, StepPlan } from "../sim/solver";
+import type { HostExtraFields } from "./result-fields";
 
 export interface ApiImage {
   mimeType: "image/png";
@@ -170,6 +171,11 @@ export interface ApiHost {
    * unten; null ohne Feld. Fehlt: `case.run` ist nicht verfügbar.
    */
   readField?(): Promise<{ nx: number; ny: number; tRef: number; theta: ArrayLike<number> } | null>;
+  /**
+   * Rohfelder weiterer Größen für die Ergebnisse je Variante (Task_84; gleiches Gitter wie `readField`):
+   * MAC-Geschwindigkeiten, ρc_p, Markierung, Feuchte – soweit vorhanden. Fehlt: nur das Temperaturfeld.
+   */
+  readResultFields?(): Promise<HostExtraFields | null>;
   /**
    * Wartet, bis die aktuelle Szene in der Laufzeit liegt und `stats()`/`log()` den letzten Stand zeigen
    * (Task_52; App: Szene übernommen und Sensorwerte zurückgelesen). Fehlt: sofort.

@@ -1,0 +1,56 @@
+# Task_84: Feste Skalen an Varianten vererben, Ergebnisse aller Größen, Vergleichsansicht mit fester Skala
+
+> ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
+>
+> 1. **Lies als Allererstes die Datei `AGENTS.md` im übergeordneten Ordner `Roadmap/`** (von hier: `../AGENTS.md`) und befolge sie strikt.
+> 2. **Deine allererste Aktion** ist, diese Datei in `RUN_Task_84.md` umzubenennen, um den Task als laufend zu markieren. Das passiert **noch bevor irgendein Code geschrieben** wird.
+
+## Ziel
+
+Varianten eines Projekts lassen sich **mit denselben festen Farbskalen** direkt vergleichen: Eine neu angelegte Variante übernimmt die festen Skalen (Task_83) der Ausgangsvariante – auch leere Varianten und erzeugte Schnitte; die Skalen lassen sich mit einem Klick auf alle Varianten übertragen. Die Vergleichsansicht (`CompareDialog`) zeigt die Feldbilder **wahlweise für jede Größe** (nicht nur Temperatur) und nutzt eine feste Skala, wenn eine gesetzt ist, sonst den gemeinsamen Auto-Bereich. Auftrag des Nutzers (2026-12-18): „Wird in einem Projekt eine zweite Variante angelegt, übernimmt sie die festen Skalen … Vergleichsansicht nutzt sie ebenfalls.“
+
+## Kontext & Abhängigkeiten
+
+- Hängt ab von **Task_83** (Skalen je Größe in der Szene) – dessen „Erkenntnisse für Folge-Agenten“ lesen.
+- `addCase` (`src/core/project/project.ts`): kopiert die Szene (`structuredClone`) – feste Skalen kommen dann schon mit; auch bei `empty` (`emptyScene` behält `colorScales`, geprüft in Task_83 – nur noch mit Test absichern), **nicht** bei vorgegebener Szene (`opts.scene`, Schnitte Task_53). Projektformat: `docs/project-format.md` (Version 1).
+- Aus Task_83: Skalenmodell `src/core/scene/color-scales.ts` (`colorScaleOf`, `withColorScale`), Änderung über `updateScene { colorScales }` bzw. `view.set { scales }`; `shownScale`/`resolveVisual(…, scales)` in `src/render/view-settings.ts`, Anzeigeeinheit `src/ui/scale-display.ts`. `diffScenes` und `sceneFingerprint` ignorieren `colorScales`.
+- Ergebnisse je Variante (`src/core/project/results.ts`, Sammeln in `src/api/case-results.ts`): heute nur `temperature`-Feld (≤ 128 Zellen, Float32 Base64) + `image`. Budget `RESULT_BUDGET_BYTES` = 512 KiB je Ergebnis (Test `tests/unit/api/case-results-api.test.ts`).
+- Vergleichsansicht: `src/ui/components/CompareDialog.svelte`, `src/ui/compare-view.ts` (`commonRange`, `fieldPixels`, `diffPixels`), Bericht-Bilder `src/report/compare/figures.ts` (nutzen dieselben Pixel).
+
+## Umfang
+
+1. **Vererbung:** `addCase` übernimmt die festen Skalen der Quelle auch bei `empty` und bei vorgegebener Szene (wenn diese keine eigenen hat). Neue Projektoperation + API-Kommando, z. B. `case.applyColorScales { from?, to?: "all" | ids[] }` („Skalen auf alle Varianten übertragen“), mit Verlaufsschritt; UI-Eintrag in der Variantenleiste bzw. im Legenden-Popover („Für alle Varianten übernehmen“, nur im Projekt sichtbar).
+2. **Ergebnisse weiterer Größen:** `CaseResult` um optionale reduzierte Felder für die übrigen Anzeigegrößen erweitern (mindestens Geschwindigkeit |u| und Wirbelstärke bei Strömung, Energie; Feuchte/Markierung wenn aktiv), gleiches Format wie `temperature` (Entscheidung per Delegation: gemeinsame Map `fields: { speed?, vorticity?, energy?, … }`, ältere Ergebnisse ohne Felder bleiben gültig, Vergleich fällt dann auf „kein Bild“ zurück). Budget prüfen und einhalten (ggf. Felder gröber), `docs/project-format.md` aktualisieren; Fingerabdruck/Status unverändert.
+3. **Vergleichsansicht:** Auswahl der Größe (Segment/Select wie in der Ansicht), Bilder je Variante in dieser Größe; Skala: feste Skala der Größe, wenn **alle** gezeigten Varianten dieselbe haben bzw. die der Bezugsvariante (Entscheidung per Delegation, festhalten), sonst gemeinsamer Auto-Bereich; Legende zeigt Einheit und „fest/auto“. Differenzbild für die gewählte Größe. Hinweis, wenn Varianten unterschiedliche feste Skalen haben.
+4. **Doku:** `docs/project-format.md` (Vererbung, neue Ergebnisfelder, neues Kommando), `docs/api.md` (generiert), `docs/user-guide.md`, `docs/design.md` falls neues UI-Muster, `CHANGELOG.md`.
+
+## Tests
+
+- Unit: `addCase` (Kopie, `empty`, vorgegebene Szene) übernimmt Skalen; `case.applyColorScales` (alle / Auswahl, Undo); Ergebnis mit zusätzlichen Feldern bleibt unter Budget, alte Ergebnisse ohne Felder laden; `commonRange`/Skalenwahl für feste vs. auto vs. gemischte Skalen; Feldpixel für Geschwindigkeit/Wirbelstärke.
+- Browser: Vergleichsansicht mit zwei Varianten, Größe umschalten, feste Skala angezeigt.
+- Task-Testbefehl: `npx vitest run tests/unit/core/project/case-color-scales.test.ts tests/unit/core/project/result-fields.test.ts tests/unit/api/case-scales-api.test.ts tests/unit/api/result-fields.test.ts tests/unit/report/compare-scale.test.ts tests/unit/api/api-doc.test.ts tests/unit/ui/theme/design-copy-results.test.ts && npx vitest run --project browser tests/browser/ui/compare-fields.test.ts`
+- **Ergebnis (2026-12-18):** Unit 7 Dateien / 36 Tests grün, Browser 1 Datei / 5 Tests grün (darunter GPU-Lauf „Kanal mit Hindernis“ mit Feuchte: Felder energy/speed/vorticity/humidity/mixingRatio/dewPoint im Ergebnis, max |u| ≤ umax). `npm run check` 0 Fehler; Biome (`--line-ending=lf`, alle geänderten .ts/.svelte/.css) sauber. Zusätzlich gezielt mitgelaufen: Unit `tests/unit/core/project`, `core/scene`, `api`, `report`, `ui`, `mcp` (201 Dateien / 1520 Tests grün), Browser `case-results`, `scale-popover`, `report-compare`, `cases`, `flow`, `humidity` (alle grün), E2E `tests/e2e/case-results.spec.ts` (grün). Kein bestehender Test geändert.
+
+## Entscheidungen per Delegation
+
+- **Vererbung:** `addCase` mit vorgegebener Szene (Schnitte, Optimierer) übernimmt die Skalen der Vorlage nur, wenn die Szene **keine eigenen** hat (eigene bleiben). Kopie und `empty` hatten sie schon (jetzt per Test abgesichert).
+- **Übertragen = ersetzen:** `case.applyColorScales { from?, to? }` (Standard: aktive → alle übrigen) setzt die Skalen der Ziele **gleich** denen der Vorlage – Größen ohne feste Skala in der Vorlage werden in den Zielen auch entfernt (sonst wären die Varianten nicht sicher gleich skaliert). Je geänderter Variante ein `updateScene { colorScales }`-Schritt in **deren eigener** Historie (Undo in dieser Variante), unveränderte Varianten bekommen keinen Schritt; unbekannte IDs → abgelehnt, nichts geändert. Rückgabe `{ from, changed }`.
+- **UI-Ort:** nur im Legenden-Popover (`scale-apply-all`, `btn--ghost`, sichtbar ab zwei Varianten), kein zusätzlicher Eintrag in der Variantenleiste – das Popover ist der Ort der Skalen; überträgt alle Größen (Tooltip sagt das).
+- **Ergebnisfelder:** gemeinsame optionale Map `CaseResult.fields` mit Schlüsseln = `SCALED_FIELDS` ohne Temperatur (`RESULT_FIELD_NAMES`: energy, speed, vorticity, marker, humidity, mixingRatio, dewPoint), gleiches Format wie `temperature`, Werte in SI wie `scene.colorScales` (Energie ρc_p·(T − T₀) J/m³ wie die Ansicht, Wasserbeladung kg/kg). Ältere Ergebnisse ohne `fields` bleiben gültig, unbekannte Schlüssel abgelehnt. Zellen ohne Fluid (Markierung, Feuchte) = NaN, beim Mitteln ausgelassen (`remapMasked`), im Bild grau. Feuchte ohne die Tauwasser-/Übersättigungsmarken der Ansicht (reine φ, x, T_d).
+- **Budget:** weitere Felder so fein wie `temperature` (128), stufenweise gröber 96/64/48/32/24/16 (alle Größen gleich), bis `resultBytes ≤ RESULT_BUDGET_BYTES`; passt nichts, entfallen sie. `temperature`/`image`/Fingerabdruck/Status unverändert. Test mit 640 × 480 Zellen, sieben Feldern und Rauschen (schlechteste PNG-Kompression) bleibt unter 512 KiB.
+- **Rohfelder:** neues optionales `ApiHost.readResultFields()` → `HostExtraFields { rhoCp?, flow? (MAC u/v), marker?, humidity? { w, qb, pressure } }`; App: `SimRuntime.readResultFields` (ρc_p, `flow.readState()` f64, `scalars.read`), Headless: ρc_p (`CpuEngine.rhoCpField`). **CPU-Modus der App liefert keine weiteren Felder** (Worker hält ρc_p; keine Strömung) – dokumentiert. |u| und ω wie `flow.wgsl` (Zellmitten-Mittel, zentrale Differenzen, einseitig am Rand). `case.results` ohne `full` nennt `fields` nur mit Gitter/Gebiet.
+- **Skala im Vergleich (`compareScale`):** zählt nur gezeigte Varianten mit Feld der Größe. (1) alle dieselbe feste Skala → fest; (2) sonst feste Skala der **Bezugsvariante** → fest + Hinweis; (3) sonst gemeinsamer Auto-Bereich (|u| ab 0, ω symmetrisch, sonst min…max) + Hinweis, falls eine andere Variante eine feste hat. Begründung: Der Bezug ist der Anker des Vergleichs (Δ, Differenzfeld), seine Skala ist die naheliegende; „alle gleich“ ist der Normalfall nach Vererbung/Übertragen.
+- **Vergleichsansicht:** `.select` „Größe“ (bis zu acht Größen – Segment wäre zu breit), nur Größen mit Feld in mindestens einer Variante; Farbskala je Größe wie die Ansicht (`compareColormap`); Legende mit Skalenmodus (Schloss + „fest“ / „auto“), Grenzen über `formatAxisRange` und Einheit über `scaleDisplay`; Differenzfeld der gewählten Größe mit Einheit der Größe; Variante ohne Feld: „kein Feld dieser Größe“. CSS-Zusatz `.ed-cmp-scalemode` in Design-Block und `editor.css` (wortgleich).
+
+## Offene Fragen
+
+_(keine; Empfehlungen umsetzen und hier festhalten)_
+
+## Erkenntnisse für Folge-Agenten
+
+- **Kern:** `CaseResult.fields` + `RESULT_FIELD_NAMES`, `ResultGrid`, `resultGrid(result, größe)` (Temperatur oder weitere Größe, decodiert, SI) in `src/core/project/results.ts`; `remapMasked` in `field.ts`. Ableitung/Budget `src/api/result-fields.ts` (`HostExtraFields`, `cellResultFields`, `speedField`, `vorticityField`, `energyField`, `reduceResultFields`, `RESULT_FIELD_STEPS`), angehängt in `collectCaseResult` (`extra`) bzw. `runOne` über `host.readResultFields`.
+- **Vergleich/Bericht (Task_85):** `compareScale(cases[{ id, grid, scales }], field, reference)` → `{ min, max, fixed, mixed }` und `compareColormap(field, chosen)` liegen in `src/report/compare/view.ts` (vom Bericht nutzbar, ohne DOM); `fieldPixels`/`diffPixels` zeichnen NaN grau (`NO_DATA_RGB`), `commonRange` überspringt NaN. Die festen Skalen je Variante kommen aus `project.cases[i].scene.colorScales` (der Vergleichsbericht hat das Projekt in `CompareReportInput`). Legenden: `scaleDisplay(field, tempUnit, range)` (Einheit + Umrechnung) und `formatAxisRange`. `src/report/compare/figures.ts` nutzt weiterhin nur Temperatur und `commonRange` – unverändert.
+- **CompareDialog:** Prop `cases[i].colorScales` (App reicht `c.scene.colorScales` durch), Testids `compare-field`, `compare-legend[data-fixed]`, `compare-scale-mixed`; Auswahl der Größe ist lokaler Zustand (nicht im Projekt gespeichert) – Task_85 entscheidet, ob die Auswahl gemerkt wird.
+- **Sitzung:** `ProjectSession.applyColorScales` führt Kommandos auf Historien **nicht aktiver** Varianten aus und schreibt deren Szene selbst ins Projekt (nur die aktive Historie ist abonniert) – Muster für künftige „auf alle Varianten“-Operationen.
+- **Tests:** Browser-Test `compare-fields.test.ts` montiert `CompareDialog` direkt mit erfundenen Ergebnissen (schnell) und prüft die GPU-Verdrahtung mit der Galerie „Kanal mit Hindernis“ + `scene.update { changes: { flow: { …, humidity: { ambient: 0.5 } } } }` (Parameter heißt `changes`!) und `case.run` mit 0,5 s.
+- **Grenze:** Im CPU-Modus der App keine weiteren Felder (Vergleich zeigt dort nur Temperatur); Headless nur Energie.

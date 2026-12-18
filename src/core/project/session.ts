@@ -3,6 +3,7 @@
 // eine `SceneHistory` (doc, execute, undo, redo, reset, subscribe) – Editor und Kommando-API wirken so
 // unverändert auf die aktive Variante. Ohne DOM.
 
+import { type ColorScales, normalizeColorScales } from "../scene/color-scales";
 import type { Command } from "../scene/commands";
 import { SceneHistory } from "../scene/history";
 import type { SceneDocument } from "../scene/types";
@@ -180,6 +181,31 @@ export class ProjectSession {
   setCompare(compare: CompareSettings): void {
     this.setProject(setCompareSettings(this.p, compare));
   }
+  /**
+   * Feste Farbskalen (Task_83) einer Variante (`from`, Standard: aktive) auf andere übertragen (`to`, Standard:
+   * alle übrigen) – die Skalen der Ziele werden ersetzt (auch entfernt). Je geänderter Variante ein Schritt in
+   * deren eigener Historie (Task_84). Unbekannte IDs: ProjectError, nichts geändert. Liefert die geänderten IDs.
+   */
+  applyColorScales(opts: { from?: string; to?: readonly string[] } = {}): string[] {
+    const src = findCase(this.p, opts.from ?? this.p.active);
+    const targets = opts.to
+      ? opts.to.map((id) => findCase(this.p, id))
+      : this.p.cases.filter((c) => c.id !== src.id);
+    const scales = normalizeColorScales(src.scene.colorScales);
+    const changed: string[] = [];
+    for (const c of targets) {
+      if (c.id === src.id || changed.includes(c.id) || sameScales(c.scene.colorScales, scales)) continue;
+      const doc = this.historyOf(c.id).execute({
+        type: "updateScene",
+        changes: { colorScales: scales ? structuredClone(scales) : null },
+      });
+      // die aktive Variante folgt über ihr Abonnement, die übrigen hier
+      if (c.id !== this.p.active) this.p = setCaseScene(this.p, c.id, doc);
+      changed.push(c.id);
+    }
+    if (changed.length > 0) this.emitProject();
+    return changed;
+  }
   /** Löscht eine Variante (nicht die letzte); war sie aktiv, wird ein Nachbar aktiv (Wechsel). */
   remove(id: string): void {
     const wasActive = id === this.p.active;
@@ -236,4 +262,9 @@ export class ProjectSession {
   private emitProject(): void {
     for (const fn of this.projectListeners) fn(this.p);
   }
+}
+
+/** gleiche feste Skalen (normalisiert verglichen) */
+function sameScales(a: ColorScales | undefined, b: ColorScales | undefined): boolean {
+  return JSON.stringify(normalizeColorScales(a) ?? null) === JSON.stringify(normalizeColorScales(b) ?? null);
 }

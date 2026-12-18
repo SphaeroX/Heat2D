@@ -348,6 +348,9 @@ export const en: Record<MessageKey, string> = {
   "scale.take": "Use current range",
   "scale.takeHint": "Fixes the limits shown right now",
   "scale.reset": "Reset",
+  "scale.applyAll": "Apply to all variants",
+  "scale.applyAllHint":
+    "Copies this variant’s fixed scales (all quantities) to all other variants – for comparing on the same scale",
   "legend.isoEvery": "every {v}",
   "legend.arrowLog": "log.",
   "legend.arrowLinear": "linear",
@@ -1367,6 +1370,14 @@ export const en: Record<MessageKey, string> = {
   "res.diffMax": "largest deviation {v}",
   "res.diffDomain": "Different domain – no difference field",
   "res.diffMissing": "Result missing – compute first",
+  "res.fieldQuantity": "Quantity",
+  "res.scaleFixed": "fixed",
+  "res.scaleAuto": "auto",
+  "res.scaleMixedRef":
+    "The variants have different fixed scales for this quantity – the reference variant’s scale is shown.",
+  "res.scaleMixedAuto":
+    "The variants have different fixed scales for this quantity – the common automatic range is shown.",
+  "res.noField": "no field of this quantity",
   "res.curves": "Sensor curves",
   "res.csv": "CSV",
   "res.csvHint": "Download the table as CSV",

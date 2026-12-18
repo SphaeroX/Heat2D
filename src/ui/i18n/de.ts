@@ -353,6 +353,9 @@ export const de = {
   "scale.take": "Aktuellen Bereich übernehmen",
   "scale.takeHint": "Hält die gerade angezeigten Grenzen fest",
   "scale.reset": "Zurücksetzen",
+  "scale.applyAll": "Auf alle Varianten übertragen",
+  "scale.applyAllHint":
+    "Übernimmt die festen Skalen dieser Variante (alle Größen) in alle übrigen Varianten – zum Vergleichen mit gleicher Skala",
   "legend.isoEvery": "alle {v}",
   "legend.arrowLog": "log.",
   "legend.arrowLinear": "linear",
@@ -1378,6 +1381,14 @@ export const de = {
   "res.diffMax": "größte Abweichung {v}",
   "res.diffDomain": "Anderes Gebiet – kein Differenzfeld",
   "res.diffMissing": "Ergebnis fehlt – erst rechnen",
+  "res.fieldQuantity": "Größe",
+  "res.scaleFixed": "fest",
+  "res.scaleAuto": "auto",
+  "res.scaleMixedRef":
+    "Die Varianten haben unterschiedliche feste Skalen dieser Größe – gezeigt wird die Skala der Bezugsvariante.",
+  "res.scaleMixedAuto":
+    "Die Varianten haben unterschiedliche feste Skalen dieser Größe – gezeigt wird der gemeinsame automatische Bereich.",
+  "res.noField": "kein Feld dieser Größe",
   "res.curves": "Sensorkurven",
   "res.csv": "CSV",
   "res.csvHint": "Tabelle als CSV herunterladen",

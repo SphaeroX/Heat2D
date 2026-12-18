@@ -770,7 +770,7 @@ function caseIds(s: ProjectSession, ids: unknown): string[] {
 /** Ergebnis ohne große Daten (Bild, Feld, Zeitreihen), außer `full` */
 function resultView(r: NonNullable<ProjectSession["project"]["cases"][number]["result"]>, full: boolean) {
   if (full) return structuredClone(r);
-  const { image, temperature, sensors, ...rest } = structuredClone(r);
+  const { image, temperature, fields, sensors, ...rest } = structuredClone(r);
   return {
     ...rest,
     sensors: sensors.map(({ series: _s, ...x }) => x),
@@ -786,6 +786,17 @@ function resultView(r: NonNullable<ProjectSession["project"]["cases"][number]["r
     temperature: temperature
       ? { nx: temperature.nx, ny: temperature.ny, width: temperature.width, height: temperature.height }
       : null,
+    // Task_84: weitere Ergebnisfelder nur mit Gitter und Gebiet (Daten mit full)
+    ...(fields
+      ? {
+          fields: Object.fromEntries(
+            Object.entries(fields).map(([k, f]) => [
+              k,
+              { nx: f.nx, ny: f.ny, width: f.width, height: f.height },
+            ]),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -1133,7 +1144,7 @@ export const COMMANDS: readonly CommandDef[] = [
     name: "case.run",
     group: "project",
     summary:
-      "Rechnet Varianten nacheinander mit den Lauf-Einstellungen (case.setRunSettings) und hält je Variante das Ergebnis fest (Kennwerte, Sensoren, Bilanz, Ampel, Feldbild, reduziertes Feld; gespeichert in der Projektdatei). Ohne ids/all: die aktive Variante. Aktuelle Ergebnisse werden übersprungen (force rechnet neu). Danach ist die vorher aktive Variante wieder aktiv (t = 0). Abgelehnt, solange ein Lauf läuft (case.cancel bricht ab).",
+      "Rechnet Varianten nacheinander mit den Lauf-Einstellungen (case.setRunSettings) und hält je Variante das Ergebnis fest (Kennwerte, Sensoren, Bilanz, Ampel, Feldbild, reduziertes Temperaturfeld und – soweit die Laufzeit sie liefert – reduzierte Felder weiterer Größen: Energie, |u|, ω, Markierung, Feuchte; gespeichert in der Projektdatei). Ohne ids/all: die aktive Variante. Aktuelle Ergebnisse werden übersprungen (force rechnet neu). Danach ist die vorher aktive Variante wieder aktiv (t = 0). Abgelehnt, solange ein Lauf läuft (case.cancel bricht ab).",
     params: {
       ids: {
         type: "array",
@@ -1173,7 +1184,7 @@ export const COMMANDS: readonly CommandDef[] = [
     name: "case.results",
     group: "project",
     summary:
-      "Festgehaltene Ergebnisse der Varianten mit Status current (passt zu Szene und Lauf-Einstellungen), stale (veraltet) oder missing. Ohne full ohne Feldbild, Temperaturfeld und Zeitreihen.",
+      "Festgehaltene Ergebnisse der Varianten mit Status current (passt zu Szene und Lauf-Einstellungen), stale (veraltet) oder missing. Ohne full ohne Feldbild, Temperaturfeld, weitere Felder (fields: nur Gitter und Gebiet) und Zeitreihen.",
     params: {
       ids: {
         type: "array",
@@ -1301,6 +1312,31 @@ export const COMMANDS: readonly CommandDef[] = [
         ...(directions ? { directions } : {}),
       });
       return structuredClone(s.project.compare ?? {});
+    },
+  },
+  {
+    name: "case.applyColorScales",
+    group: "project",
+    summary:
+      "Überträgt die festen Farbskalen (scene.colorScales, je Größe; view.set { scales }) einer Variante auf andere Varianten (Task_84): die Skalen der Ziele werden ersetzt, auch entfernt, wenn die Vorlage für eine Größe keine feste Skala hat. Je geänderter Variante ein Schritt in deren Historie (edit.undo in dieser Variante nimmt ihn zurück). Neue Varianten (case.add, auch leer, und erzeugte Schnitte) übernehmen die Skalen ihrer Vorlage ohnehin.",
+    params: {
+      from: { type: "string", optional: true, description: "Vorlage (Standard: aktive Variante)" },
+      to: {
+        type: "array",
+        items: { type: "string", description: "ID der Variante" },
+        optional: true,
+        description: "Ziele (Standard: alle übrigen Varianten)",
+      },
+    },
+    returns: "{ from, changed: IDs der geänderten Varianten }",
+    example: { from: "C1" },
+    run: ({ host }, p) => {
+      const s = sessionOf(host);
+      const from = (p.from as string | undefined) ?? s.activeId;
+      caseIds(s, [from]);
+      const to = p.to !== undefined ? caseIds(s, p.to) : undefined;
+      const changed = s.applyColorScales({ from, ...(to ? { to } : {}) });
+      return { from, changed };
     },
   },
   {

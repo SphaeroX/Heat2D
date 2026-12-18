@@ -202,6 +202,11 @@ export class CpuEngine {
   }
 
   /** zuletzt übernommene Szene */
+  /** ρc_p je Zelle der übernommenen Szene, J/(m³·K) (Ergebnisfeld „Energie“, Task_84); Kopie, null ohne Szene */
+  rhoCpField(): Float64Array | null {
+    return this.rhoCp ? this.rhoCp.slice() : null;
+  }
+
   get appliedScene(): SceneDocument | null {
     return this.applied;
   }

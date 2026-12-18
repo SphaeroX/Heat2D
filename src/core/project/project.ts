@@ -158,8 +158,10 @@ export function addCase(p: Project, opts: AddCaseOptions = {}): { project: Proje
       throw new ProjectError((e as Error).message);
     }
   }
+  // Task_84: feste Farbskalen der Vorlage gehen mit – Kopie und leere Szene haben sie schon, eine vorgegebene
+  // Szene (Schnitt, Optimierung) ohne eigene Skalen erbt sie
   const scene = opts.scene
-    ? structuredClone(opts.scene)
+    ? withInheritedScales(structuredClone(opts.scene), src.scene)
     : opts.empty
       ? emptyScene(src.scene)
       : structuredClone(src.scene);
@@ -167,6 +169,12 @@ export function addCase(p: Project, opts: AddCaseOptions = {}): { project: Proje
   if (!opts.empty) c.basedOn = src.id;
   if (origin) c.origin = origin;
   return { project: { ...p, cases: [...p.cases, orderCase(c)] }, id };
+}
+
+/** vorgegebene Szene ohne eigene feste Skalen: die der Vorlage übernehmen (Task_84) */
+function withInheritedScales(scene: SceneDocument, from: SceneDocument): SceneDocument {
+  if (scene.colorScales !== undefined || from.colorScales === undefined) return scene;
+  return { ...scene, colorScales: structuredClone(from.colorScales) };
 }
 
 /** feste Feldreihenfolge (deterministische Ausgabe) */

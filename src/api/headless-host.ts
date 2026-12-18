@@ -237,6 +237,11 @@ export class HeadlessHost implements ApiHost {
     const f = this.frame;
     return f ? { nx: f.nx, ny: f.ny, tRef: f.tRef, theta: f.theta.slice() } : null;
   }
+  /** Task_84: ρc_p für das Ergebnisfeld „Energie“ (keine Strömung im kopflosen Rechenkern) */
+  async readResultFields(): Promise<{ rhoCp: Float64Array | null }> {
+    await this.pending;
+    return { rhoCp: this.engine.rhoCpField() };
+  }
   /** Task_52: Szene liegt im Rechenkern, letztes Bild ausgewertet */
   async settle(): Promise<void> {
     while (this.looping) await new Promise((r) => setTimeout(r, 0));

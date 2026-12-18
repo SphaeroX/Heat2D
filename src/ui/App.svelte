@@ -1121,6 +1121,8 @@ const apiHost: ApiHost = {
   download: (name, mime, bytes) => downloadBlob(name, new Blob([bytes as BlobPart], { type: mime })),
   // Task_52: Ergebnisse je Variante – Feld lesen, auf übernommene Szene und zurückgelesene Sensoren warten
   readField: async () => (await runtime?.readField()) ?? null,
+  // Task_84: Strömung, Energie, Markierung, Feuchte als weitere Ergebnisfelder (GPU-Laufzeit)
+  readResultFields: async () => (await runtime?.readResultFields?.()) ?? null,
   settle: async () => {
     const t0 = performance.now();
     const done = () => {
@@ -3642,6 +3644,7 @@ function openProps(id: string | null) {
                 fixed={scaleInfo.fixed}
                 placement={layout === "tablet-p" ? "above" : "left"}
                 onScale={setScale}
+                onApplyAll={hasCases ? () => caseCall("case.applyColorScales", {}) : undefined}
                 onClose={() => closeScale()}
               />
             {/key}
@@ -4123,7 +4126,7 @@ function openProps(id: string | null) {
       {locale}
       tempUnit={units.temperature}
       colormap={viewSettings.colormap}
-      cases={project.cases.map((c) => ({ id: c.id, name: c.name, status: caseStatus[c.id] ?? "missing", ...(c.result ? { result: c.result } : {}) }))}
+      cases={project.cases.map((c) => ({ id: c.id, name: c.name, status: caseStatus[c.id] ?? "missing", ...(c.result ? { result: c.result } : {}), ...(c.scene.colorScales ? { colorScales: c.scene.colorScales } : {}) }))}
       run={runSettings}
       compare={project.compare ?? {}}
       runState={caseRun}

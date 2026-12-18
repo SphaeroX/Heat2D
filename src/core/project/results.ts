@@ -2,6 +2,7 @@
 // einer Variante, Lauf-Einstellungen des Projekts und der Fingerabdruck der Szene. Rein, ohne DOM und ohne
 // Laufzeit – das Sammeln aus der Laufzeit liegt in `src/api/case-results.ts`. Format: docs/project-format.md.
 
+import { SCALED_FIELDS, type ScaledField } from "../scene/color-scales";
 import type { SceneDocument, SensorKind } from "../scene/types";
 import { SceneValidationError } from "../scene/validate";
 
@@ -91,6 +92,21 @@ export interface ResultTemperature {
   data: string;
 }
 
+/** reduziertes Gitterfeld einer Größe (Format wie `ResultTemperature`, Werte in SI der Größe) */
+export type ResultGrid = ResultTemperature;
+
+/**
+ * Größen mit eigenem Ergebnisfeld neben der Temperatur (Task_84): alle Anzeigegrößen mit Farbskala
+ * (`SCALED_FIELDS`) außer `temperature`. Einheiten wie `scene.colorScales`: Energie J/m³ (ρc_p·(T − T₀)),
+ * |u| m/s, ω 1/s, Markierung 0…1, relative Feuchte 0…1, Wasserbeladung kg/kg, Taupunkt K. Zellen ohne Fluid
+ * (Markierung, Feuchte) tragen NaN.
+ */
+export const RESULT_FIELD_NAMES = SCALED_FIELDS.filter(
+  (f): f is Exclude<ScaledField, "temperature"> => f !== "temperature",
+);
+export type ResultFieldName = (typeof RESULT_FIELD_NAMES)[number];
+export type ResultFields = Partial<Record<ResultFieldName, ResultGrid>>;
+
 export interface CaseResult {
   /** Fingerabdruck der gerechneten Szene (`sceneFingerprint`) */
   fingerprint: string;
@@ -111,6 +127,11 @@ export interface CaseResult {
   metrics: { name: string; value: number }[];
   image: ResultImage | null;
   temperature: ResultTemperature | null;
+  /**
+   * Task_84: Felder weiterer Größen, soweit die Laufzeit sie liefert (Strömung, Energie, Markierung, Feuchte);
+   * fehlt bei älteren Ergebnissen. Gröber als `temperature`, wenn das Budget es verlangt.
+   */
+  fields?: ResultFields;
 }
 
 /** Lauf-Einstellungen eines Projekts (fehlen sie: Standard). */
@@ -245,6 +266,18 @@ export function resultField(
   return { nx: t.nx, ny: t.ny, width: t.width, height: t.height, data: decodeField(t.data, t.nx * t.ny) };
 }
 
+/** Feld einer Anzeigegröße (Temperatur oder `fields`) als Gitterfeld in SI; null ohne Feld. */
+export function resultGrid(
+  r: CaseResult,
+  field: ScaledField,
+): { nx: number; ny: number; width: number; height: number; data: Float64Array } | null {
+  if (field === "temperature") return resultField(r);
+  const g = r.fields?.[field];
+  return g
+    ? { nx: g.nx, ny: g.ny, width: g.width, height: g.height, data: decodeField(g.data, g.nx * g.ny) }
+    : null;
+}
+
 /** Größe des serialisierten Ergebnisses in Byte (UTF-8, wie in der Projektdatei ohne Einrückung). */
 export function resultBytes(r: CaseResult): number {
   return new TextEncoder().encode(JSON.stringify(r)).length;
@@ -328,27 +361,48 @@ function stats(v: unknown, path: string, extra: readonly string[] = []): Obj {
   return o;
 }
 
+/** reduziertes Gitterfeld (Temperatur bzw. weitere Größe) prüfen */
+function gridField(v: unknown, p: string): void {
+  const t = obj(v, p, ["nx", "ny", "width", "height", "data"]);
+  const nx = int(t.nx, `${p}.nx`, 1);
+  const ny = int(t.ny, `${p}.ny`, 1);
+  if (!(num(t.width, `${p}.width`) > 0)) fail(`${p}.width`, "muss > 0 sein");
+  if (!(num(t.height, `${p}.height`) > 0)) fail(`${p}.height`, "muss > 0 sein");
+  try {
+    decodeField(str(t.data, `${p}.data`), nx * ny);
+  } catch (e) {
+    if (e instanceof SceneValidationError) throw e;
+    fail(`${p}.data`, (e as Error).message);
+  }
+}
+
 /**
  * Prüft ein gespeichertes Ergebnis (Projektdatei, Feld `cases[i].result`) und liefert eine tiefe Kopie.
  * @throws SceneValidationError mit Pfad
  */
 export function decodeCaseResult(v: unknown, path = "result"): CaseResult {
-  const o = obj(v, path, [
-    "fingerprint",
-    "settings",
-    "time",
-    "steady",
-    "backend",
-    "grid",
-    "field",
-    "bodies",
-    "sensors",
-    "balance",
-    "accuracy",
-    "metrics",
-    "image",
-    "temperature",
-  ]);
+  const o = obj(
+    v,
+    path,
+    [
+      "fingerprint",
+      "settings",
+      "time",
+      "steady",
+      "backend",
+      "grid",
+      "field",
+      "bodies",
+      "sensors",
+      "balance",
+      "accuracy",
+      "metrics",
+      "image",
+      "temperature",
+      "fields",
+    ],
+    ["fields"],
+  );
   str(o.fingerprint, `${path}.fingerprint`);
   decodeRunSettings(o.settings, `${path}.settings`);
   num(o.time, `${path}.time`);
@@ -404,19 +458,10 @@ export function decodeCaseResult(v: unknown, path = "result"): CaseResult {
     num(im.minK, `${p}.minK`);
     num(im.maxK, `${p}.maxK`);
   }
-  if (o.temperature !== null) {
-    const p = `${path}.temperature`;
-    const t = obj(o.temperature, p, ["nx", "ny", "width", "height", "data"]);
-    const nx = int(t.nx, `${p}.nx`, 1);
-    const ny = int(t.ny, `${p}.ny`, 1);
-    if (!(num(t.width, `${p}.width`) > 0)) fail(`${p}.width`, "muss > 0 sein");
-    if (!(num(t.height, `${p}.height`) > 0)) fail(`${p}.height`, "muss > 0 sein");
-    try {
-      decodeField(str(t.data, `${p}.data`), nx * ny);
-    } catch (e) {
-      if (e instanceof SceneValidationError) throw e;
-      fail(`${p}.data`, (e as Error).message);
-    }
+  if (o.temperature !== null) gridField(o.temperature, `${path}.temperature`);
+  if (o.fields !== undefined) {
+    const f = obj(o.fields, `${path}.fields`, RESULT_FIELD_NAMES, RESULT_FIELD_NAMES);
+    for (const k of RESULT_FIELD_NAMES) if (f[k] !== undefined) gridField(f[k], `${path}.fields.${k}`);
   }
   return structuredClone(o) as unknown as CaseResult;
 }

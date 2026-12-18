@@ -2,6 +2,7 @@
 // Popover der Farbskala an der Legende (Task_83): Automatisch/Fest, Min/Max in der Anzeigeeinheit, „Aktuellen
 // Bereich übernehmen“, „Zurücksetzen“. Die Skala gilt je Anzeigegröße und liegt in der Szene (jede Änderung ein
 // Schritt der Historie). Esc oder Klick daneben schließt; der Aufrufer gibt den Fokus an die Legende zurück.
+// Task_84: im Projekt „Auf alle Varianten übertragen“ (case.applyColorScales).
 import { onMount } from "svelte";
 import type { ScaledField } from "../../core/scene/color-scales";
 import type { TempUnit } from "../../core/units/units";
@@ -19,6 +20,7 @@ let {
   fixed,
   onScale,
   onClose,
+  onApplyAll,
   placement = "left",
 }: {
   t: Translate;
@@ -31,6 +33,8 @@ let {
   fixed: boolean;
   onScale: (r: ColorRange | null) => void;
   onClose: () => void;
+  /** Task_84: feste Skalen dieser Variante auf alle übrigen übertragen (nur im Projekt mit mehreren Varianten) */
+  onApplyAll?: () => void;
   /** links neben der senkrechten Legende bzw. über der waagerechten */
   placement?: "left" | "above";
 } = $props();
@@ -60,6 +64,9 @@ onMount(() => box?.focus());
   <div class="ed-scalepop-actions">
     <button class="btn" type="button" data-testid="scale-take" title={t("scale.takeHint")} onclick={() => onScale({ ...range })}>{t("scale.take")}</button>
     <button class="btn" type="button" data-testid="scale-reset" disabled={!fixed} onclick={() => onScale(null)}>{t("scale.reset")}</button>
+    {#if onApplyAll}
+      <button class="btn btn--ghost" type="button" data-testid="scale-apply-all" title={t("scale.applyAllHint")} onclick={onApplyAll}>{t("scale.applyAll")}</button>
+    {/if}
   </div>
 </div>
 
