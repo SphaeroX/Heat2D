@@ -5,7 +5,7 @@
 // Wegekarte je Anker zwischengespeichert und nur so weit ausgebreitet, wie der Zeiger es verlangt.
 
 import { quantile } from "./color";
-import { LiveWire, prepareWire, refine, type WirePrep } from "./livewire";
+import { LiveWire, localEdgeCost, prepareWire, refine, type WirePrep } from "./livewire";
 import type { RgbaImage } from "./trace";
 
 /** Lage einer Bild-Anmerkung in der Welt: Mitte (x, y), Breite × Höhe (m, y nach oben) */
@@ -106,9 +106,12 @@ export class EdgeSnapper {
   readonly prep: WirePrep;
   private readonly floor: number;
   private wire: LiveWire | null = null;
+  /** Knotenkosten des Wegs: lokal normiert (Task_78), damit schwache Silhouetten vor ähnlichem Grund tragen */
+  private readonly cost: Uint8Array;
 
   constructor(img: RgbaImage, maxSide = 1024) {
     this.prep = prepareWire(img, { maxSide });
+    this.cost = localEdgeCost(this.prep.grad, this.prep.w, this.prep.h);
     this.floor = EDGE_FLOOR * quantile(this.prep.grad, 0.98);
   }
 
@@ -200,7 +203,8 @@ export class EdgeSnapper {
    * sind exakt a und b. Die Wegekarte von a bleibt für weitere Ziele erhalten.
    */
   path(a: readonly [number, number], b: readonly [number, number], tol: number): [number, number][] {
-    const { w, h, grad, cost } = this.prep;
+    const { w, h, grad } = this.prep;
+    const cost = this.cost;
     const wa = this.toWork(a);
     const wb = this.toWork(b);
     const ia = this.index(wa);

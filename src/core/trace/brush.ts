@@ -16,8 +16,10 @@ import {
   type ObjectPrep,
   prepareObject,
 } from "./object";
+import { applyWheels, polygonField, refineContours } from "./refine";
 import {
   DEFAULT_SELECTION,
+  type Frame,
   gaussBlur,
   type PreparedTrace,
   type RgbaImage,
@@ -25,8 +27,10 @@ import {
   type TraceSelection,
   traceParts,
   traceResult,
+  UPSCALE_BELOW,
   type UV,
 } from "./trace";
+import { detectWheels, type WheelFit } from "./wheels";
 
 export interface BrushOptions {
   /** Striche als Punktfolgen in Bildanteilen */
@@ -38,6 +42,11 @@ export interface BrushOptions {
   minArea: number;
   detail: number;
   maxSide: number;
+  /** Task_78: Randverfeinerung im Band (seitenbewusst, global glatt), vorerst nur auf Anforderung (Abnahme offen);
+   * aus = Wasserscheide + Farbe (Task_46) */
+  refine: boolean;
+  /** Task_78: Räder als Kreise erkennen, Bodenlinie darunter als Hintergrund (Fahrzeuge in Seitenansicht) */
+  wheels: boolean;
 }
 
 export const DEFAULT_BRUSH: BrushOptions = {
@@ -48,6 +57,8 @@ export const DEFAULT_BRUSH: BrushOptions = {
   minArea: 0.001,
   detail: 1,
   maxSide: 1024,
+  refine: false,
+  wheels: false,
 };
 
 /** Standardauswahl beim Pinsel: alle Teile, Löcher bleiben (verschachtelte Striche sind gewollt) */
@@ -64,16 +75,22 @@ const ZONE = 2;
 /** Gewicht der Vorgabe zur Grenze der Wasserscheide dort, wo die Farbe nichts sagt (|ℓ| klein) */
 const PRIOR = 0.5;
 
-/** Vorbereitung: ganzes Bild in Arbeitsgröße (Farbkanäle, Gradient) */
+/** Vorbereitung: ganzes Bild in Arbeitsgröße (Farbkanäle, Gradient); kleine Bilder (lange Seite < 640 px) × 2
+ * hochgerechnet (Task_78) */
 export function prepareBrush(
   img: RgbaImage,
-  options: Partial<Pick<BrushOptions, "blur" | "maxSide">> = {},
+  options: Partial<Pick<BrushOptions, "blur" | "maxSide" | "refine">> = {},
 ): ObjectPrep {
-  return prepareObject(img, {
-    frame: [0, 0, 1, 1],
-    blur: options.blur ?? 1,
-    maxSide: options.maxSide ?? 1024,
-  });
+  return prepareObject(
+    img,
+    {
+      frame: [0, 0, 1, 1],
+      blur: options.blur ?? 1,
+      maxSide: options.maxSide ?? 1024,
+    },
+    // ×2-Vergrößerung kleiner Bilder nur mit Randverfeinerung (Task_78); ohne bleibt der Pinsel wie in Task_46
+    options.refine ? UPSCALE_BELOW : 0,
+  );
 }
 
 /** Streifen der Striche als Maske (Arbeitspixel); offene Striche mit kleiner Lücke werden geschlossen */
@@ -364,11 +381,13 @@ export function watershed(
   return lab;
 }
 
-/** Entscheidungsfeld v ∈ [0, 1] aus Strichen (sicher außerhalb des Streifens, Farbmodell + Vorgabe im Streifen) */
+/** Entscheidungsfeld v ∈ [0, 1] aus Strichen: sicher außerhalb des Streifens; im Streifen Randverfeinerung
+ * (Task_78) bzw. ohne `refine` Farbmodell + Vorgabe um die Grenze der Wasserscheide (Task_46). `wheels` = erkannte
+ * Räder (null = keine gefunden oder nicht gesucht). */
 export function brushField(
   op: ObjectPrep,
-  options: Partial<Pick<BrushOptions, "strokes" | "radius" | "tolerateLightness">> = {},
-): PreparedTrace & { closed: boolean } {
+  options: Partial<Pick<BrushOptions, "strokes" | "radius" | "tolerateLightness" | "refine" | "wheels">> = {},
+): PreparedTrace & { closed: boolean; wheels: WheelFit | null } {
   const o = { ...DEFAULT_BRUSH, ...options };
   const { w, h } = op;
   const n = w * h;
@@ -386,11 +405,13 @@ export function brushField(
     sx: op.sx,
     sy: op.sy,
   };
-  if (!closed) return { ...base, closed };
+  if (!closed) return { ...base, closed, wheels: null };
   // 1) Wasserscheide im Streifen: Fronten von beiden sicheren Seiten, Rangfolge = Kantenstärke + Abstand zur eigenen
   //    Seite (kompakt); die Fronten treffen sich an der stärksten Kante, ohne Kante in der Mitte des Streifens
   const st = statsOf(op);
-  const lab = watershed(op.grad, region, w, h, o.radius / Math.min(op.sx, op.sy), st.g98);
+  const rw = o.radius / Math.min(op.sx, op.sy);
+  const lab = watershed(op.grad, region, w, h, rw, st.g98);
+  if (o.refine) return { ...base, ...refinedField(op, band, region, lab, rw, o), closed };
   // Ab hier nur im Rechteck um den Streifen mit Rand (Zone, Nachbarschaft, Glättung): außerhalb ist die Lage sicher
   const near = Math.max(2, o.radius / Math.min(op.sx, op.sy));
   const M = Math.ceil(Math.max(ZONE, near) + 3 * FIELD_SIGMA + 2);
@@ -433,13 +454,13 @@ export function brushField(
     }
   const pO = colorModel(hO, nL);
   const pU = colorModel(hU, nL);
-  const rw = R.x1 - R.x0;
+  const rwid = R.x1 - R.x0;
   const rh = R.y1 - R.y0;
-  const l = new Float32Array(rw * rh);
+  const l = new Float32Array(rwid * rh);
   for (let y = R.y0; y < R.y1; y++)
     for (let x = R.x0; x < R.x1; x++) {
       const p = y * w + x;
-      const k = (y - R.y0) * rw + (x - R.x0);
+      const k = (y - R.y0) * rwid + (x - R.x0);
       const sd = lab[p] === 1 ? (dB[p] as number) - 0.5 : 0.5 - (dF[p] as number);
       if (Math.abs(sd) > ZONE) l[k] = sd > 0 ? LOG_CLAMP : -LOG_CLAMP;
       else {
@@ -451,14 +472,67 @@ export function brushField(
         l[k] = lp + PRIOR * (1 - Math.abs(lp) / LOG_CLAMP) * (sd / ZONE);
       }
     }
-  const ls = gaussBlur(l, rw, rh, FIELD_SIGMA);
+  const ls = gaussBlur(l, rwid, rh, FIELD_SIGMA);
   for (let p = 0; p < n; p++) v[p] = region[p] === 1 ? 1 : 0;
   for (let y = R.y0; y < R.y1; y++)
     for (let x = R.x0; x < R.x1; x++) {
       const p = y * w + x;
-      if (region[p] === 2) v[p] = 1 / (1 + Math.exp(-(ls[(y - R.y0) * rw + (x - R.x0)] as number)));
+      if (region[p] === 2) v[p] = 1 / (1 + Math.exp(-(ls[(y - R.y0) * rwid + (x - R.x0)] as number)));
     }
-  return { ...base, closed };
+  return { ...base, closed, wheels: null };
+}
+
+/** Rechteck um die Pixel mit mask[p] ≠ 0, um m erweitert (halboffen, im Bild) */
+export function boundsOf(mask: Uint8Array, w: number, h: number, m: number) {
+  const R = { x0: w, y0: h, x1: 0, y1: 0 };
+  for (let p = 0; p < w * h; p++)
+    if (mask[p]) {
+      const x = p % w;
+      const y = (p - x) / w;
+      if (x < R.x0) R.x0 = x;
+      if (x >= R.x1) R.x1 = x + 1;
+      if (y < R.y0) R.y0 = y;
+      if (y >= R.y1) R.y1 = y + 1;
+    }
+  return {
+    x0: Math.max(0, R.x0 - m),
+    y0: Math.max(0, R.y0 - m),
+    x1: Math.min(w, R.x1 + m),
+    y1: Math.min(h, R.y1 + m),
+  };
+}
+
+/** Task_78: Startlage (Wasserscheide) → Randverfeinerung im Band → Feld; optional Räder */
+function refinedField(
+  op: ObjectPrep,
+  band: Uint8Array,
+  region: Uint8Array,
+  lab: Uint8Array,
+  rw: number,
+  o: Pick<BrushOptions, "tolerateLightness" | "wheels">,
+): { v: Float32Array<ArrayBuffer>; wheels: WheelFit | null } {
+  const { w, h } = op;
+  const start = new Float32Array(w * h);
+  for (let p = 0; p < w * h; p++) start[p] = lab[p] === 1 ? 1 : 0;
+  const polys = refineContours(op, region, start, { radius: rw + 1, tolerateLightness: o.tolerateLightness });
+  const R = boundsOf(band, w, h, 3);
+  const v = polygonField(polys, w, h, R, start);
+  let wheels: WheelFit | null = null;
+  if (o.wheels) {
+    wheels = detectWheels(op, frameOf(op, R));
+    if (wheels) applyWheels(v, op, wheels, rw);
+  }
+  return { v, wheels };
+}
+
+/** Rechteck in Arbeitspixeln → Rahmen in Bildanteilen */
+export function frameOf(op: ObjectPrep, R: { x0: number; y0: number; x1: number; y1: number }): Frame {
+  return [
+    (op.ox + R.x0 * op.sx) / op.imageWidth,
+    (op.oy + R.y0 * op.sy) / op.imageHeight,
+    (op.ox + R.x1 * op.sx) / op.imageWidth,
+    (op.oy + R.y1 * op.sy) / op.imageHeight,
+  ];
 }
 
 /** Gesamtablauf mit dem Pinsel (Standardauswahl: alle Teile, Löcher bleiben) */

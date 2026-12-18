@@ -18,6 +18,7 @@ import {
   traceParts,
   traceResult,
   type UV,
+  upscale2,
 } from "./trace";
 
 export interface ObjectOptions {
@@ -96,6 +97,8 @@ export interface ObjectPrep {
 export function prepareObject(
   img: RgbaImage,
   options: Partial<Pick<ObjectOptions, "frame" | "blur" | "maxSide">> = {},
+  /** Task_78: lange Seite des Ausschnitts darunter → Kanäle × 2 hochrechnen (0 = nie) */
+  upscaleBelow = 0,
 ): ObjectPrep {
   const o = { ...DEFAULT_OBJECT, ...options };
   const f = framePixels(img, o.frame ?? [INSET, INSET, 1 - INSET, 1 - INSET]);
@@ -108,9 +111,12 @@ export function prepareObject(
   };
   const sub = cropImage(img, e);
   const [L0, A0, B0] = oklabChannels(sub);
-  const dl = downscale(L0, sub.width, sub.height, o.maxSide);
-  const da = downscale(A0, sub.width, sub.height, o.maxSide);
-  const db = downscale(B0, sub.width, sub.height, o.maxSide);
+  const up = Math.max(sub.width, sub.height) < upscaleBelow;
+  const toWork = (c: Float32Array) =>
+    up ? upscale2(c, sub.width, sub.height) : downscale(c, sub.width, sub.height, o.maxSide);
+  const dl = toWork(L0);
+  const da = toWork(A0);
+  const db = toWork(B0);
   const w = dl.w;
   const h = dl.h;
   const sx = sub.width / w;

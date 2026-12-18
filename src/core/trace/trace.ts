@@ -192,6 +192,51 @@ export function downscale(
   return { v: out, w: W, h: H };
 }
 
+/** Kleine Bilder (Task_78): lange Seite unter dieser Größe wird vor Gradient und Kontur × 2 hochgerechnet */
+export const UPSCALE_BELOW = 640;
+
+/** Kubischer Faltungskern nach Keys (1981), a = −½ */
+function keys(t: number): number {
+  const x = Math.abs(t);
+  if (x < 1) return 1.5 * x * x * x - 2.5 * x * x + 1;
+  if (x < 2) return -0.5 * x * x * x + 2.5 * x * x - 4 * x + 2;
+  return 0;
+}
+
+/** × 2 bikubisch hochrechnen (Keys, separabel, Rand geklemmt); Pixel i der Ausgabe deckt [i/2, (i + 1)/2) */
+export function upscale2(v: Float32Array, w: number, h: number): { v: Float32Array; w: number; h: number } {
+  const W = 2 * w;
+  const H = 2 * h;
+  // Lage der Ausgabe-Pixelmitte im Eingabegitter: (i + ½)/2 − ½ → Gewichte je Ausgabe-Phase (gerade/ungerade)
+  const taps = [0, 1].map((ph) => {
+    const x = (ph + 0.5) / 2 - 0.5; // −¼ bzw. +¼
+    const i0 = Math.floor(x) - 1;
+    return { i0, w: [0, 1, 2, 3].map((k) => keys(x - (i0 + k))) };
+  });
+  const tmp = new Float32Array(W * h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < W; i++) {
+      const t = taps[i & 1] as { i0: number; w: number[] };
+      const base = (i >> 1) + t.i0;
+      let s = 0;
+      for (let k = 0; k < 4; k++)
+        s += (t.w[k] as number) * (v[j * w + Math.min(w - 1, Math.max(0, base + k))] as number);
+      tmp[j * W + i] = s;
+    }
+  const out = new Float32Array(W * H);
+  for (let j = 0; j < H; j++) {
+    const t = taps[j & 1] as { i0: number; w: number[] };
+    const base = (j >> 1) + t.i0;
+    for (let i = 0; i < W; i++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++)
+        s += (t.w[k] as number) * (tmp[Math.min(h - 1, Math.max(0, base + k)) * W + i] as number);
+      out[j * W + i] = s;
+    }
+  }
+  return { v: out, w: W, h: H };
+}
+
 /** Separable Gauß-Glättung (Kern bis 3σ, Rand geklemmt) */
 export function gaussBlur(v: Float32Array, w: number, h: number, sigma: number): Float32Array {
   if (!(sigma > 0)) return v.slice();

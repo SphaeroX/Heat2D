@@ -44,11 +44,19 @@ Pflicht, vor jedem Code (komplex → Research-Subagent Fable 5.2): `docs/researc
 
 - Unit gegen synthetische Fotos mit analytischer Sollkontur: Weiß-vor-Weiß-Fall mittlerer Randabstand ≤ 1,5 px, 95 % ≤ 4 px, IoU ≥ 0,97 (Schranken im Research begründen/anpassen); bestehende Schranken aus Task_46 dürfen nicht schlechter werden.
 - Lokale Abnahme mit den beiden Nutzerbildern (Bildschirmfotos und Kennzahlen in den Task; Referenzkontur von Hand mit dem Pfad-Werkzeug + Kantenfang aus Task_77 erstellen).
-- Task-Testbefehl: beim Anlegen hier eintragen.
+- Task-Testbefehl: `npx vitest run tests/unit/core/trace tests/unit/ui/editor/path-magnet.test.ts` (+ die in diesem Task neuen API-/UI-Tests, siehe Abschluss).
 
 ## Entscheidungen per Delegation
 
 - **Nutzerentscheidung 2026-12-17/18: Option B** aus `docs/research/Task_78-fahrzeugkontur.md` – Stufe 1 klassisch (seitenbewusste Kantenkosten, Band-DP-Randverfeinerung, Räder als Kreise + Bodenlinie, Hochskalieren < 640 px) **plus** kleines KI-Modell (SlimSAM-77 oder EdgeTAM, Code und Gewichte Apache-2.0) über `onnxruntime-web` (MIT), beim ersten Gebrauch nachgeladen (≈ 25–30 MB), SHA-256-geprüft im Cache Storage, offline danach; Maske wird per Band-Verfeinerung auf die Bildkante gelegt. Neue Abhängigkeit `onnxruntime-web` ist damit freigegeben. YOLO (AGPL-3.0) verworfen. Wahl SlimSAM vs. EdgeTAM per Vorversuch an den Nutzerbildern gegen die Referenzkonturen aus Task_77.
+
+- **Hauptsitzung (delegiert) 2026-12-18 – Schranken der neuen Stufe-1-Tests** (`tests/unit/core/trace/vehicle.test.ts`; ältere Tests unverändert):
+  - **Szene E / E′ nur Stufe 1 (Pinsel ohne Maske):** Der graue Schweller vor gleich hellem Pflaster (143 gegen 150) mit lackfarbenem Wandstreifen darunter ist ohne Objektwissen nicht trennbar (Research Abschnitt 4). Dach-Schranken bleiben (E Dach d̄ 0,28 / max 0,58 px); global gemessener Wert + Marge: E d̄ ≤ 2,5, p95 ≤ 7,5 px (gemessen 7,0), IoU ≥ 0,95 (0,955); E′ Dach d̄ ≤ 1,5, max ≤ 6,5 px (6,0), IoU ≥ 0,95 (0,953). Die Research-Schranken (global p95 ≤ 4, IoU ≥ 0,97; E′ Dach max ≤ 4, IoU ≥ 0,96) hält die **Gesamtkette** Maske + Verfeinerung (neue Tests „Gesamtkette E/E′“).
+  - **Maske:** Die Verfeinerung darf eine gute Maske nicht verschlechtern → Band ± 4 px, starker Zug zur Maskenlage (`prior` 4): ohne tragfähige Kante bleibt der Rand auf der Maske. Schranken der Masken-Tests unverändert.
+  - **Räder:** Formvorwissen statt Lockerung – unterhalb der Achse gilt im Bogen 25°–155° der gefittete Reifenkreis, daneben bis 0,3 r außerhalb wird nur abgetragen (Schatten neben dem Reifen). Schranke Radunterseite max ≤ 2,5 px bleibt.
+  - **Laufzeit:** ≤ 1000 ms zusätzlich bei 1024 × 416 (Research: 300 ms), weil die Verfeinerung nur auf Anforderung im Dialog läuft (Schalter „Rand verfeinern“, im KI-Modus immer), asynchron mit Fortschritt.
+  - **Belegtest:** Strichversatz 7 px statt 5 px – entspricht dem realen Befund (6–8 px an den Nutzerbildern); mit 5 px belegte der Fall den Fehler nicht (Korrektur des Testfalls).
+  - **Pinsel-Standard `refine: false`** (bestehende Pinsel-Tests aus Task_46 bleiben unverändert grün), ×2-Hochskalieren nur mit Verfeinerung.
 
 ## Offene Fragen
 

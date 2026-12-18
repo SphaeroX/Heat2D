@@ -44,6 +44,57 @@ export function edgeCost(grad: Float32Array): Uint8Array {
   return out;
 }
 
+/** Blockgröße (Arbeitspixel) des lokalen Gradientenmaßes in `localEdgeCost` */
+const LOCAL_BLOCK = 16;
+/** Kante gilt lokal als voll, wenn G ≥ LOCAL_K · lokales Rauschmaß (unteres Quartil im Block) */
+const LOCAL_K = 4;
+/** Untergrenze des lokalen Maßes relativ zu G₉₈ (sonst wird Rauschen in glatten Flächen zur Kante) */
+const LOCAL_FLOOR = 0.02;
+
+/**
+ * Knotenkosten mit lokaler Normierung (Task_78): g = max(G / G₉₈, G / (K · σ)), σ = unteres Quartil des Gradienten im Block (Rauschen
+ * der glatten Anteile, unempfindlich gegen Kanten im Block)
+ * um das Pixel (bilinear zwischen Blockmitten), mindestens LOCAL_FLOOR · G₉₈. Eine schwache, aber im Umfeld klar
+ * herausragende Kante (Weiß vor Weiß am Dach) wird so billig wie eine starke; Kosten wie `edgeCost` in {8 … 32}.
+ */
+export function localEdgeCost(grad: Float32Array, w: number, h: number): Uint8Array {
+  const g98 = quantile(grad, 0.98);
+  const out = new Uint8Array(grad.length);
+  if (!(g98 > 0)) return out.fill(MAX_COST);
+  const bw = Math.ceil(w / LOCAL_BLOCK);
+  const bh = Math.ceil(h / LOCAL_BLOCK);
+  const med = new Float32Array(bw * bh);
+  const buf: number[] = [];
+  for (let bj = 0; bj < bh; bj++)
+    for (let bi = 0; bi < bw; bi++) {
+      buf.length = 0;
+      for (let j = bj * LOCAL_BLOCK; j < Math.min(h, (bj + 1) * LOCAL_BLOCK); j++)
+        for (let i = bi * LOCAL_BLOCK; i < Math.min(w, (bi + 1) * LOCAL_BLOCK); i++)
+          buf.push(grad[j * w + i] as number);
+      buf.sort((a, b) => a - b);
+      med[bj * bw + bi] = Math.max(LOCAL_FLOOR * g98, (buf[buf.length >> 2] as number) ?? 0);
+    }
+  for (let j = 0; j < h; j++) {
+    const fy = Math.min(bh - 1, Math.max(0, (j + 0.5) / LOCAL_BLOCK - 0.5));
+    const j0 = Math.min(bh - 1, Math.floor(fy));
+    const j1 = Math.min(bh - 1, j0 + 1);
+    const ty = fy - j0;
+    for (let i = 0; i < w; i++) {
+      const fx = Math.min(bw - 1, Math.max(0, (i + 0.5) / LOCAL_BLOCK - 0.5));
+      const i0 = Math.min(bw - 1, Math.floor(fx));
+      const i1 = Math.min(bw - 1, i0 + 1);
+      const tx = fx - i0;
+      const sigma =
+        (1 - ty) * ((1 - tx) * (med[j0 * bw + i0] as number) + tx * (med[j0 * bw + i1] as number)) +
+        ty * ((1 - tx) * (med[j1 * bw + i0] as number) + tx * (med[j1 * bw + i1] as number));
+      const G = grad[j * w + i] as number;
+      const g = Math.min(1, Math.max(G / g98, G / (LOCAL_K * sigma))) ** GAMMA;
+      out[j * w + i] = MIN_COST + Math.round((MAX_COST - MIN_COST) * (1 - g));
+    }
+  }
+  return out;
+}
+
 /** Wegekarte vom Anker (Pixelindex): Distanzen und Vorgänger, Ausbreitung in Scheiben */
 export class LiveWire {
   readonly dist: Int32Array;
