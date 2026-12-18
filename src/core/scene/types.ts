@@ -2,6 +2,10 @@
 // Einheiten: docs/scene-format.md. Dokumente sind unveränderlich: Änderungen laufen über Kommandos
 // (`commands.ts`), die ein neues Dokument mit struktureller Teilung liefern.
 
+import type { ColorScales } from "./color-scales";
+
+export type { ColorScales } from "./color-scales";
+
 export type Side = "west" | "east" | "south" | "north";
 export const SIDES: readonly Side[] = ["west", "east", "south", "north"];
 
@@ -508,6 +512,11 @@ export interface SceneDocument {
   particleCoupling?: boolean;
   /** Verschatter der Sonne (Task_41, optional) */
   sunShades?: SunShade[];
+  /**
+   * Feste Farbskalen je Anzeigegröße (Task_83, optional; reines Darstellungsfeld): Grenzen in SI der Größe,
+   * fehlender Eintrag = automatisch. Ohne Einfluss auf Rechnung und Fingerabdruck.
+   */
+  colorScales?: ColorScales;
 }
 
 /**

@@ -134,10 +134,10 @@ export const RESULT_BUDGET_BYTES = 512 * 1024;
 
 /**
  * Darstellungsfelder ohne Einfluss auf die Rechnung: Szenenname, Notizen/Feldobjekte, Namen von Formen und
- * Sensoren, Sperren, Materialname, -farbe und -muster.
+ * Sensoren, Sperren, Materialname, -farbe und -muster, feste Farbskalen (Task_83).
  */
 function physicsView(scene: SceneDocument): unknown {
-  const { name: _n, annotations: _a, ...rest } = scene;
+  const { name: _n, annotations: _a, colorScales: _cs, ...rest } = scene;
   return {
     ...rest,
     shapes: scene.shapes.map(({ name: _s, locked: _l, ...s }) => s),

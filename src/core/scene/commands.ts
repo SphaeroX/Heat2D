@@ -11,6 +11,7 @@ import { sceneSensors } from "./sensors";
 import type {
   Annotation,
   BoundarySpec,
+  ColorScales,
   Container,
   DepthLoss,
   FlowSettings,
@@ -77,6 +78,8 @@ export interface SceneChanges {
   particleCollisions?: boolean | null;
   /** Rückwirkung der Partikel (Task_39); null entfernt */
   particleCoupling?: boolean | null;
+  /** feste Farbskalen je Anzeigegröße (Task_83, ganze Liste); `null` entfernt alle (automatisch) */
+  colorScales?: ColorScales | null;
 }
 
 /** Änderbare Felder eines Sensors (nur die zum Typ passenden; das Ergebnis wird streng geprüft). */
@@ -422,6 +425,11 @@ function applyRaw(doc: SceneDocument, cmd: Command): CommandResult {
         back.particleCoupling = doc.particleCoupling ?? null;
         if (c.particleCoupling === null) delete next.particleCoupling;
         else next.particleCoupling = c.particleCoupling;
+      }
+      if (c.colorScales !== undefined) {
+        back.colorScales = doc.colorScales ?? null;
+        if (c.colorScales === null) delete next.colorScales;
+        else next.colorScales = c.colorScales;
       }
       return { doc: next, inverse: { type: "updateScene", changes: back } };
     }

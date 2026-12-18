@@ -3,6 +3,12 @@
 // `resolveVisual` übersetzt Einstellung + Feldstatistik in die Darstellung (Bereich in K,
 // Isothermen-Abstand, Pfeilreferenz) – dieselben Werte nutzen Renderer und Legende.
 
+import {
+  type ColorScale,
+  type ColorScales,
+  type ScaledField,
+  scaledFieldOf,
+} from "../core/scene/color-scales";
 import { type ColormapName, isColormapName } from "./colormap";
 import {
   type ArrowMode,
@@ -53,8 +59,13 @@ export interface ViewSettings {
   colormap: ColormapName;
   isotherms: boolean;
   arrows: boolean;
+  /**
+   * Alte Browser-Einstellung „Temperaturskala fest“ (bis Task_82). Seit Task_83 liegen feste Skalen je Größe in
+   * der Szene (`scene.colorScales`); die App setzt hier immer „auto“ (Migration: verworfen), `resolveVisual`
+   * beachtet den Wert nur noch ohne Szenenskala der Temperatur.
+   */
   rangeMode: "auto" | "fixed";
-  /** feste Grenzen, K */
+  /** feste Grenzen, K (siehe `rangeMode`) */
   fixedMin: number;
   fixedMax: number;
   /** Isothermen-Abstand in der Abstandseinheit (K; bei °F in °F) oder automatisch */
@@ -215,7 +226,8 @@ export interface Visual {
 
 /**
  * Darstellung aus Einstellung und Statistik. Ohne Statistik bleibt der vorige automatische Bereich,
- * sonst gilt die Mindestspanne ab `tRefK` (Anfangszustand).
+ * sonst gilt die Mindestspanne ab `tRefK` (Anfangszustand). `scales` = feste Farbskalen der Szene (Task_83, SI
+ * der Größe): die der angezeigten Größe ersetzt deren automatischen Bereich.
  */
 export function resolveVisual(
   s: ViewSettings,
@@ -225,12 +237,19 @@ export function resolveVisual(
   tRefK: number,
   flow: FlowFieldStats | null = null,
   energy: { min: number; max: number } | null = null,
+  scales: ColorScales | null = null,
 ): Visual {
   const auto = stats ? autoRange(stats.minK, stats.maxK, unit) : null;
-  const range =
-    s.rangeMode === "fixed"
-      ? { min: s.fixedMin, max: s.fixedMax }
-      : (auto ?? prevAuto ?? autoRange(tRefK, tRefK, unit) ?? { min: tRefK, max: tRefK + AUTO_MIN_SPAN });
+  const fixedT: ColorScale | null =
+    scales?.temperature ?? (s.rangeMode === "fixed" ? { min: s.fixedMin, max: s.fixedMax } : null);
+  /** feste Skala einer Größe (Kopie) oder null */
+  const fixedOf = (f: ScaledField): ColorRange | null => {
+    const v = scales?.[f];
+    return v ? { min: v.min, max: v.max } : null;
+  };
+  const range = fixedT
+    ? { min: fixedT.min, max: fixedT.max }
+    : (auto ?? prevAuto ?? autoRange(tRefK, tRefK, unit) ?? { min: tRefK, max: tRefK + AUTO_MIN_SPAN });
   const ts = tempScale(unit);
   const stepK =
     (s.isoStep === "auto" ? autoIsoStep(range.min * ts.factor, range.max * ts.factor) : s.isoStep) /
@@ -258,7 +277,7 @@ export function resolveVisual(
   if (s.field === "energy") {
     return {
       field: "energy",
-      speedRange: energy ?? { min: -1, max: 1 },
+      speedRange: fixedOf("energy") ?? energy ?? { min: -1, max: 1 },
       colormap: s.colormap,
       range,
       isotherms: null,
@@ -272,7 +291,7 @@ export function resolveVisual(
   if (s.field === "marker" && flow?.marker) {
     return {
       field: "marker",
-      speedRange: { min: 0, max: 1 },
+      speedRange: fixedOf("marker") ?? { min: 0, max: 1 },
       colormap: MARKER_COLORMAP,
       range,
       isotherms: null,
@@ -285,8 +304,13 @@ export function resolveVisual(
   }
   if (isHumidityField(s.field) && flow?.humidity) {
     const h = flow.humidity;
-    const speedRange =
-      s.field === "humidity"
+    const fx = fixedOf(s.field);
+    // Wasserbeladung: Datei in kg/kg, Ansicht in g/kg
+    const speedRange = fx
+      ? s.field === "mixingRatio"
+        ? { min: fx.min * 1000, max: fx.max * 1000 }
+        : fx
+      : s.field === "humidity"
         ? { min: 0, max: 1 }
         : s.field === "mixingRatio"
           ? niceBand(h.xMin, h.xMax)
@@ -309,7 +333,7 @@ export function resolveVisual(
     const r = m > 0 ? niceUp(m) : 1;
     return {
       field: "vorticity",
-      speedRange: { min: -r, max: r },
+      speedRange: fixedOf("vorticity") ?? { min: -r, max: r },
       colormap: VORTICITY_COLORMAP,
       range,
       isotherms: null,
@@ -324,7 +348,7 @@ export function resolveVisual(
     const m = flow.maxSpeed;
     return {
       field: "speed",
-      speedRange: { min: 0, max: m > 0 ? niceUp(m) : 1 },
+      speedRange: fixedOf("speed") ?? { min: 0, max: m > 0 ? niceUp(m) : 1 },
       colormap: SPEED_COLORMAP,
       range,
       isotherms: null,
@@ -342,11 +366,27 @@ export function resolveVisual(
     range,
     isotherms: s.isotherms ? { stepK, offsetK: ts.offsetK } : null,
     arrows: s.arrows ? { mode: s.arrowMode, qRef: qm > 0 ? niceUp(qm) : Number.NaN } : null,
-    stats: s.rangeMode === "auto" || s.arrows,
+    stats: !fixedT || s.arrows,
     flowOverlay,
     materialLayer,
     extras,
   };
+}
+
+/**
+ * Angezeigte Größe einer Darstellung mit ihrem Bereich in SI der Größe (wie `scene.colorScales`; Wasserbeladung
+ * kg/kg statt g/kg der Ansicht) und ob er fest ist (Task_83: Legende, Popover, „Aktuellen Bereich übernehmen“).
+ */
+export function shownScale(
+  v: Visual,
+  scales: ColorScales | null | undefined,
+): { field: ScaledField; range: ColorRange; fixed: boolean } | null {
+  const field = scaledFieldOf(v.field);
+  if (!field) return null;
+  const r = field === "temperature" ? v.range : v.speedRange;
+  const range =
+    field === "mixingRatio" ? { min: r.min / 1000, max: r.max / 1000 } : { min: r.min, max: r.max };
+  return { field, range, fixed: !!scales?.[field] };
 }
 
 /** Gleichheit zweier Werte für `sameVisual`: Zahlen mit NaN = NaN, Objekte rekursiv nach Schlüsseln. */

@@ -43,6 +43,7 @@ import type { Project } from "../core/project/types";
 import { isAirMass, restingFluidShapes } from "../core/scene/air-mass";
 import { sceneAnnotations, shareableScene } from "../core/scene/annotations";
 import { BooleanError, booleanShapes, splitShape } from "../core/scene/boolean";
+import type { ScaledField } from "../core/scene/color-scales";
 import { applyCommand, type Command } from "../core/scene/commands";
 import exampleScene from "../core/scene/examples/kupferstab.json?raw";
 import type { FilletMode } from "../core/scene/fillet";
@@ -129,6 +130,7 @@ import MaterialLibrary from "./components/MaterialLibrary.svelte";
 import MeasurePanel from "./components/MeasurePanel.svelte";
 import type { MenuEntry } from "./components/MenuButton.svelte";
 import type { MeshSeries } from "./components/MeshSliceDialog.svelte";
+import ScalePopover from "./components/ScalePopover.svelte";
 import Select from "./components/Select.svelte";
 import SensorGraph from "./components/SensorGraph.svelte";
 import type { ExportKind } from "./components/ShareDialog.svelte";
@@ -206,6 +208,7 @@ import { type PwaHandle, registerPwa } from "./pwa";
 import { reportFigure } from "./report-figures";
 import { saveReportFile } from "./report-save";
 import type { Runtime, ViewData } from "./runtime";
+import { formatScaleInput, scaleDisplay } from "./scale-display";
 import { openProjectFile, saveProjectFile, saveSceneFile, sceneFileName } from "./scene-file";
 import { type LiveStats, type RuntimeStats, SimRuntime } from "./sim-runtime";
 import {
@@ -231,6 +234,7 @@ import {
   parseViewSettings,
   resolveVisual,
   serializeViewSettings,
+  shownScale,
   VIEW_SETTINGS_STORAGE_KEY,
   type ViewSettings,
 } from "./view-settings";
@@ -321,8 +325,14 @@ function setUnits(u: DisplayUnits) {
   units = u;
   write(DISPLAY_UNITS_STORAGE_KEY, JSON.stringify(u));
 }
-/** Ansichtseinstellungen der Feldvisualisierung (Task_10) – Einstellung, nicht Teil der Szene */
-let viewSettings = $state<ViewSettings>(parseViewSettings(read(VIEW_SETTINGS_STORAGE_KEY)));
+/**
+ * Ansichtseinstellungen der Feldvisualisierung (Task_10) – Einstellung, nicht Teil der Szene. Die frühere feste
+ * Temperaturskala der Einstellung wird verworfen (Task_83: feste Skalen je Größe liegen in der Szene).
+ */
+let viewSettings = $state<ViewSettings>({
+  ...parseViewSettings(read(VIEW_SETTINGS_STORAGE_KEY)),
+  rangeMode: "auto",
+});
 // Einbettung (Task_25): `materials=0|1` gibt die Materialdarstellung vor (nicht gespeichert)
 untrack(() => {
   const m = embed.embed ? materialsFromUrl(globalThis.location?.href ?? "") : null;
@@ -724,6 +734,7 @@ const visual = $derived.by(() => {
     shown.initialTemperature,
     flowView,
     energyRng,
+    shown.colorScales ?? null,
   );
   return v;
 });
@@ -844,7 +855,7 @@ $effect(() => {
   };
 });
 $effect(() => {
-  if (viewSettings.rangeMode === "auto") lastAuto = visual.range;
+  if (!shown.colorScales?.temperature) lastAuto = visual.range;
 });
 const isoAutoStep = $derived.by(() => {
   const f = tempScale(units.temperature).factor;
@@ -854,12 +865,36 @@ $effect(() => {
   const v = visual;
   runtime?.setVisual(v);
 });
-function toggleRangeFixed() {
-  if (viewSettings.rangeMode === "fixed") updateView({ rangeMode: "auto" });
-  else updateView({ rangeMode: "fixed", fixedMin: visual.range.min, fixedMax: visual.range.max });
+// Feste Farbskala je Größe (Task_83): in der Szene, Popover an der Legende
+/** angezeigte Größe mit Bereich (SI) und ob er fest ist */
+const scaleInfo = $derived(shownScale(visual, shown.colorScales));
+let scaleOpen = $state(false);
+let legendLock = $state<HTMLButtonElement | undefined>();
+/** feste Grenzen der angezeigten Größe als Text mit Einheit (Legende) */
+const fixedLimits = $derived.by(() => {
+  if (!scaleInfo?.fixed) return null;
+  const d = scaleDisplay(scaleInfo.field, units.temperature, scaleInfo.range);
+  const f = (v: number) => `${formatScaleInput(d.toDisplay(v), locale)}\u00a0${d.unit}`;
+  return { min: f(scaleInfo.range.min), max: f(scaleInfo.range.max) };
+});
+/** feste Skala der angezeigten Größe setzen (null = automatisch); ein Schritt der Historie */
+function setScale(r: { min: number; max: number } | null) {
+  if (!scaleInfo) return;
+  api.callSync("view.set", { scales: { [scaleInfo.field]: r ?? "auto" } });
+}
+/** Kurzname der Größe wie im Legendentitel */
+function legendQuantity(f: ScaledField): string {
+  if (f === "temperature") return "T";
+  if (f === "dewPoint") return t("legend.dewPoint");
+  return t(`legend.${f}`);
+}
+function closeScale(focusBack = true) {
+  scaleOpen = false;
+  if (focusBack) legendLock?.focus();
 }
 function onWindowPointer(e: PointerEvent) {
   if (optionsOpen && optsAnchor && !optsAnchor.contains(e.target as Node)) optionsOpen = false;
+  if (scaleOpen && !legendLock?.closest(".legend")?.contains(e.target as Node)) closeScale(false);
 }
 const selected = $derived(shown.shapes.find((s) => s.id === selectedId) ?? null);
 
@@ -3265,7 +3300,7 @@ function openProps(id: string | null) {
             >
               <h4>{t("view.options")}</h4>
               <div class="field">{@render materialsSwitch("switch-materials-options")}</div>
-              <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} objectSnap={editorSettings.objectSnap} onObjectSnap={(v) => updateEditor({ objectSnap: v })} origin={hasCases ? editorSettings.origin : undefined} onOrigin={setOrigin} />
+              <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} scale={scaleInfo} onScale={setScale} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} objectSnap={editorSettings.objectSnap} onObjectSnap={(v) => updateEditor({ objectSnap: v })} origin={hasCases ? editorSettings.origin : undefined} onOrigin={setOrigin} />
             </div>
           {/if}
         </span>
@@ -3575,17 +3610,43 @@ function openProps(id: string | null) {
           colormap={visual.field === "marker" || isHumidityField(visual.field) ? visual.colormap : viewSettings.colormap}
           range={visual.field === "dewPoint" ? visual.speedRange : visual.range}
           unit={units.temperature}
-          fixed={viewSettings.rangeMode === "fixed"}
+          fixed={!!scaleInfo?.fixed}
           isoStep={isHumidityField(visual.field) ? null : (visual.isotherms?.stepK ?? null)}
           arrows={visual.arrows}
           orientation={layout === "tablet-p" ? "h" : "v"}
           height={layout === "tablet-p" ? undefined : legendH}
-          speed={visual.field === "marker" || visual.field === "humidity" ? { min: 0, max: 100 } : visual.field !== "temperature" && visual.field !== "dewPoint" ? visual.speedRange : null}
+          speed={visual.field === "marker" || visual.field === "humidity" ? { min: visual.speedRange.min * 100, max: visual.speedRange.max * 100 } : visual.field !== "temperature" && visual.field !== "dewPoint" ? visual.speedRange : null}
           flowKind={visual.field === "vorticity" ? "vorticity" : visual.field === "energy" ? "energy" : visual.field === "marker" ? "marker" : visual.field === "humidity" ? "humidity" : visual.field === "mixingRatio" ? "mixingRatio" : "speed"}
           tempTitle={visual.field === "dewPoint" ? t("legend.dewPoint") : "T"}
           humidityMarks={isHumidityField(visual.field)}
-          onToggleFixed={toggleRangeFixed}
-        />
+          {fixedLimits}
+          {scaleOpen}
+          bind:lockButton={legendLock}
+          onOpenScale={() => {
+            if (scaleOpen) closeScale();
+            else {
+              optionsOpen = false;
+              scaleOpen = true;
+            }
+          }}
+        >
+          {#if scaleOpen && scaleInfo}
+            {#key scaleInfo.field}
+              <ScalePopover
+                {t}
+                {locale}
+                field={scaleInfo.field}
+                title={legendQuantity(scaleInfo.field)}
+                unit={units.temperature}
+                range={scaleInfo.range}
+                fixed={scaleInfo.fixed}
+                placement={layout === "tablet-p" ? "above" : "left"}
+                onScale={setScale}
+                onClose={() => closeScale()}
+              />
+            {/key}
+          {/if}
+        </Legend>
         {#if visual.materialLayer === "full" && shown.shapes.length > 0}
           <MaterialLegend {t} doc={shown} />
         {/if}
@@ -3885,7 +3946,7 @@ function openProps(id: string | null) {
           />
         </div>
         {@render overlaySwitches()}
-        <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} range={visual.range} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} objectSnap={editorSettings.objectSnap} onObjectSnap={(v) => updateEditor({ objectSnap: v })} origin={hasCases ? editorSettings.origin : undefined} onOrigin={setOrigin} />
+        <ViewOptions {t} {locale} settings={viewSettings} unit={units.temperature} scale={scaleInfo} onScale={setScale} isoAutoStep={isoAutoStep} onChange={updateView} {extrasBlocked} objectSnap={editorSettings.objectSnap} onObjectSnap={(v) => updateEditor({ objectSnap: v })} origin={hasCases ? editorSettings.origin : undefined} onOrigin={setOrigin} />
         <div class="ed-zoom">
           <button class="icon-btn" type="button" aria-label={t("view.zoomOut")} onclick={() => zoomBy(0.8)}><Icon name="minus" /></button>
           <span class="num zoom-level">{zoomText}</span>

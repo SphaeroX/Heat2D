@@ -245,7 +245,8 @@ const SCENE_FIELDS: readonly string[] = [
   "particleCoupling",
 ];
 const OBJECT_LISTS: readonly ObjectList[] = ["annotations", "particles", "particleFeeders", "sunShades"];
-const SCENE_SKIP = new Set<string>(["name", "shapes", "sensors", ...OBJECT_LISTS]);
+// feste Farbskalen (Task_83) sind Darstellung, kein Unterschied des Modells
+const SCENE_SKIP = new Set<string>(["name", "shapes", "sensors", "colorScales", ...OBJECT_LISTS]);
 
 function diffSceneValues(base: SceneDocument, target: SceneDocument): SceneValueChange[] {
   const out: SceneValueChange[] = [];

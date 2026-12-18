@@ -4,6 +4,7 @@
 // Feldbilder mit gemeinsamer Farbskala, Differenzfeld (divergierend um 0 K), Sensorkurven mit Strichmustern, CSV.
 // Gestaltung: docs/design.md, „Ergebnisse und Vergleich“; nur Tokens.
 import type { CaseRunState } from "../../api/case-results";
+import { formatAxisRange } from "../../core/format/number";
 import {
   type CompareRow,
   compareCsv,
@@ -219,8 +220,11 @@ const curves = $derived(
     CURVE,
   ),
 );
-function curveValue(unit: string, v: number): string {
-  return unit === "K" ? tempText(v) : formatNumberLocale(v, locale, "auto");
+/** Achsenbereich „a … b“ gerundet (Task_83: sonst z. B. „0,128455892205238“), Temperatur in der Anzeigeeinheit */
+function curveRange(unit: string, y: readonly [number, number]): string {
+  const conv = (v: number) => (unit === "K" ? toUnit(v, "temperature", tempUnit) : v);
+  const [a, b] = formatAxisRange(conv(y[0]), conv(y[1]), locale);
+  return `${a} … ${b}`;
 }
 
 function exportCsv() {
@@ -435,7 +439,7 @@ function onKey(e: KeyboardEvent) {
                     <path class="ed-cmp-line" data-series={l.series} d={l.d} stroke-dasharray={l.dash || undefined}></path>
                   {/each}
                 </svg>
-                <div class="ed-cmp-axis num"><span>{curveValue(s.unit, s.y[0])} … {curveValue(s.unit, s.y[1])}</span><span>t {formatNumberLocale(s.t[0], locale, "auto")} … {formatNumberLocale(s.t[1], locale, "auto")} s</span></div>
+                <div class="ed-cmp-axis num"><span>{curveRange(s.unit, s.y)}</span><span>t {curveRange("s", s.t)} s</span></div>
                 <ul class="ed-cmp-keys">
                   {#each s.lines as l (l.id)}
                     <li><svg class="ed-cmp-key" viewBox="0 0 24 6" aria-hidden="true"><path class="ed-cmp-line" data-series={l.series} d="M0 3H24" stroke-dasharray={l.dash || undefined}></path></svg>{l.name}</li>

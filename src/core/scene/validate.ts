@@ -2,6 +2,7 @@
 // Jeder Fehler nennt den Pfad des Feldes und den Grund. Feldbeschreibung: docs/scene-format.md.
 
 import { validImageSource } from "./annotations";
+import { type ColorScales, isScaledField, SCALED_FIELDS, type ScaledField } from "./color-scales";
 import { hasCavity } from "./container";
 import { isSimplePolygon, type Point } from "./geometry";
 import { edgeCount, isValidEdge } from "./outlet";
@@ -905,6 +906,23 @@ function annotation(v: unknown, path: string, ids: Set<string>): Annotation {
   return a;
 }
 
+/** Feste Farbskalen je Anzeigegröße (Task_83): nur bekannte Größen, je { min, max } endlich mit max > min. */
+function colorScales(v: unknown, path: string): ColorScales {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) fail(path, "muss ein Objekt sein");
+  const o = v as Obj;
+  const out: ColorScales = {};
+  for (const key of Object.keys(o)) {
+    const kp = join(path, key);
+    if (!isScaledField(key)) fail(kp, `unbekannte Größe (erlaubt: ${SCALED_FIELDS.join(", ")})`);
+    const s = obj(o[key], kp, ["min", "max"]);
+    const min = num(s, "min", kp);
+    const max = num(s, "max", kp);
+    if (!(max > min)) fail(kp, "max muss größer als min sein");
+    out[key as ScaledField] = { min, max };
+  }
+  return out;
+}
+
 /**
  * Prüft `v` als Szenendokument und gibt eine normalisierte Kopie zurück (nur bekannte Felder).
  * @throws SceneValidationError mit Pfad (Präfix `path`) und Grund
@@ -928,6 +946,7 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
       "particleCollisions",
       "particleCoupling",
       "sunShades",
+      "colorScales",
     ],
   );
   const dp = join(path, "domain");
@@ -1020,6 +1039,7 @@ export function decodeScene(v: unknown, path = "scene"): SceneDocument {
     if (!Array.isArray(o.sunShades)) fail(sp, "muss eine Liste sein");
     doc.sunShades = (o.sunShades as unknown[]).map((v, i) => sunShade(v, `${sp}[${i}]`, ids));
   }
+  if (o.colorScales !== undefined) doc.colorScales = colorScales(o.colorScales, join(path, "colorScales"));
   // Sensoren an Partikeln: Partikel muss existieren
   doc.sensors?.forEach((s, i) => {
     if ((s.kind === "thermometer" || s.kind === "anemometer") && s.particle !== undefined) {

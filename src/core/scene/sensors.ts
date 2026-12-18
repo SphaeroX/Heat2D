@@ -77,6 +77,7 @@ const DISPLAY_ONLY = new Set([
   "particles",
   "particleFeeders",
   "particleCollisions",
+  "colorScales",
 ]);
 
 const PARTICLE_KEYS = new Set(["particles", "particleFeeders", "particleCollisions"]);

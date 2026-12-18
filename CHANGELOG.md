@@ -4,9 +4,18 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Feste Farbskala je Anzeigegröße:** Klick auf die Legende öffnet ein Popover mit Automatisch/Fest, Min/Max in der Anzeigeeinheit, „Aktuellen Bereich übernehmen“ und „Zurücksetzen“ – für Temperatur, Energie, Geschwindigkeit, Wirbelstärke, Markierung und die Feuchte-Ansichten getrennt. Die Skalen werden in der Szene gespeichert (neues optionales Feld `scene.colorScales`, ohne Versionssprung; Teilen-Link, Projektvarianten, Undo) und ändern weder Rechnung noch Ergebnis-Status. API: `view.set` mit `range` für die angezeigte Größe oder `scales` für mehrere, `view.get` meldet `scales`.
+
 ### Geändert
 
+- Klick auf „auto/fest“ in der Legende friert den Bereich nicht mehr sofort ein, sondern öffnet das Skalen-Popover. Die bisher im Browser gespeicherte feste Temperaturskala (`heat2d.view`, `rangeMode: "fixed"`) wird verworfen.
 - **KI-Verbindung (MCP):** Ist nichts verbunden, zeigt der Dialog einen kopierfertigen Prompt, mit dem Claude (oder ein anderer Assistent) den MCP-Server per `npx -y heat2d-mcp` einrichtet und Heat2D koppelt; verbunden zeigt er nur noch „Verbunden“ und „Trennen“.
+
+### Behoben
+
+- Vergleichsansicht: Achsbeschriftungen der Sensorkurven sind gerundet (drei signifikante Stellen, so dass sich Anfang und Ende unterscheiden) statt z. B. „0,128455892205238“.
 
 ## [1.8.0] – 2026-12-18
 

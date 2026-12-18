@@ -12,6 +12,7 @@ Der Variantenbericht („Als Bericht exportieren“ aus dem Vergleich) zeigt neb
 ## Kontext & Abhängigkeiten
 
 - Hängt ab von **Task_83** und **Task_84** (Skalen je Größe, Ergebnisfelder weiterer Größen, Skalenwahl im Vergleich) – deren Erkenntnisse lesen.
+- Aus Task_83: gerundete Achsen-/Grenzwerte mit `formatAxisRange` (`src/core/format/number.ts`), Einheit und Umrechnung der Skalengrenzen je Größe mit `scaleDisplay` (`src/ui/scale-display.ts`, rein – für Legenden im Bericht nutzbar).
 - Heute: Vergleichsbericht `src/report/compare/` (`build.ts`, `sections.ts`, `figures.ts` – Feldbild je Variante nur Temperatur mit gemeinsamer Skala + Differenzfeld, `rows.ts`, `graph.ts`), Optionen `src/report/options.ts`, Dialog `src/ui/components/ReportDialog.svelte`, Aufruf aus `CompareDialog.svelte`; API/MCP `report-compare` (Test `report-compare-mcp`). Vergleichstabelle `compareTable(entries, { reference?, ids?, directions? })` in `src/core/project/compare.ts`.
 
 ## Umfang

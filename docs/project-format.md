@@ -82,7 +82,7 @@ Mehrere Schnitte eines Modells werden je eine Variante. **Herkunft** `origin` (s
 
 | Feld | Bedeutung |
 |---|---|
-| `fingerprint` | `sceneFingerprint(scene)` der gerechneten Szene: FNV-1a (2 × 32 bit, 16 Hex-Zeichen) über kanonisches JSON (sortierte Schlüssel) **ohne Darstellungsfelder** – Szenenname, Notizen/Feldobjekte (`annotations`), Namen und Sperren von Formen, Sensornamen, Materialname/-farbe/-muster. Jede physikalisch wirksame Änderung ändert ihn. |
+| `fingerprint` | `sceneFingerprint(scene)` der gerechneten Szene: FNV-1a (2 × 32 bit, 16 Hex-Zeichen) über kanonisches JSON (sortierte Schlüssel) **ohne Darstellungsfelder** – Szenenname, Notizen/Feldobjekte (`annotations`), Namen und Sperren von Formen, Sensornamen, Materialname/-farbe/-muster, feste Farbskalen (`colorScales`, Task_83). Jede physikalisch wirksame Änderung ändert ihn. |
 | `settings` | Lauf-Einstellungen des Laufs (wie `run`) |
 | `time`, `steady` | simulierte Zeit am Ende (s); stationär gelöst und konvergiert |
 | `backend`, `grid` | `gpu` \| `cpu`; Rechengitter (im CPU-Modus ggf. heruntergerechnet) |

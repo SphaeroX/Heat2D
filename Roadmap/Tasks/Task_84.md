@@ -12,7 +12,8 @@ Varianten eines Projekts lassen sich **mit denselben festen Farbskalen** direkt 
 ## Kontext & Abhängigkeiten
 
 - Hängt ab von **Task_83** (Skalen je Größe in der Szene) – dessen „Erkenntnisse für Folge-Agenten“ lesen.
-- `addCase` (`src/core/project/project.ts`): kopiert die Szene (`structuredClone`) – feste Skalen kommen dann schon mit; **nicht** bei `empty` (`emptyScene(src.scene)`) und bei vorgegebener Szene (`opts.scene`, Schnitte Task_53). Projektformat: `docs/project-format.md` (Version 1).
+- `addCase` (`src/core/project/project.ts`): kopiert die Szene (`structuredClone`) – feste Skalen kommen dann schon mit; auch bei `empty` (`emptyScene` behält `colorScales`, geprüft in Task_83 – nur noch mit Test absichern), **nicht** bei vorgegebener Szene (`opts.scene`, Schnitte Task_53). Projektformat: `docs/project-format.md` (Version 1).
+- Aus Task_83: Skalenmodell `src/core/scene/color-scales.ts` (`colorScaleOf`, `withColorScale`), Änderung über `updateScene { colorScales }` bzw. `view.set { scales }`; `shownScale`/`resolveVisual(…, scales)` in `src/render/view-settings.ts`, Anzeigeeinheit `src/ui/scale-display.ts`. `diffScenes` und `sceneFingerprint` ignorieren `colorScales`.
 - Ergebnisse je Variante (`src/core/project/results.ts`, Sammeln in `src/api/case-results.ts`): heute nur `temperature`-Feld (≤ 128 Zellen, Float32 Base64) + `image`. Budget `RESULT_BUDGET_BYTES` = 512 KiB je Ergebnis (Test `tests/unit/api/case-results-api.test.ts`).
 - Vergleichsansicht: `src/ui/components/CompareDialog.svelte`, `src/ui/compare-view.ts` (`commonRange`, `fieldPixels`, `diffPixels`), Bericht-Bilder `src/report/compare/figures.ts` (nutzen dieselben Pixel).
 

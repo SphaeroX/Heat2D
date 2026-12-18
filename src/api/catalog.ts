@@ -136,7 +136,7 @@ import {
 } from "./optimize-run";
 import type { SimScheduler } from "./scheduler";
 import { type ParamsSpec, quantityParam } from "./schema";
-import { apiView, VIEW_FIELDS, viewPatch } from "./view";
+import { apiView, applyScales, VIEW_FIELDS, viewPatch } from "./view";
 
 export interface ApiContext {
   host: ApiHost;
@@ -4184,25 +4184,30 @@ export const COMMANDS: readonly CommandDef[] = [
     name: "view.get",
     group: "sim",
     summary:
-      'Ansicht der App (Task_42): dargestelltes Feld, Farbskala, Bereich ("auto" oder { min, max } in K), Isothermen und Abstand, Wärmestrompfeile, Overlays (Schalter über dem Feld) und Temperatureinheit. Browser-Einstellung, nicht in der Szene.',
+      'Ansicht der App (Task_42): dargestelltes Feld, Farbskala, Bereich der angezeigten Größe ("auto" oder { min, max } in SI der Größe, Temperatur in K), scales = alle festen Farbskalen der Szene je Größe (Task_83), Isothermen und Abstand, Wärmestrompfeile, Overlays (Schalter über dem Feld) und Temperatureinheit. Feste Skalen gehören zur Szene, alles andere ist Browser-Einstellung.',
     params: {},
-    returns: "{ field, colormap, range, isotherms, isoStep, arrows, arrowMode, overlays, unit }",
+    returns: "{ field, colormap, range, scales, isotherms, isoStep, arrows, arrowMode, overlays, unit }",
     example: {},
     run: ({ host }) => {
       if (!host.viewSettings)
         throw new ApiError("unavailable", "Ansicht wird von dieser Anwendung nicht unterstützt");
-      return apiView(host.viewSettings(), host.csvUnits().temperature);
+      return apiView(host.viewSettings(), host.csvUnits().temperature, host.doc().colorScales);
     },
   },
   {
     name: "view.set",
     group: "sim",
     summary:
-      'Ansicht ändern (Task_42, wie die Ansichtsbefehle von Skripten): nur die genannten Teile. range = "auto" oder { min, max } (Temperaturen, auch als Text mit Einheit); overlays = { Name: true|false } für materials, tracers, streamlines, fluxLines, velocityArrows, rulers, grid, viewFactors, sunRays; unit = Temperatureinheit der Anzeige (°C, K, °F). Liefert die neue Ansicht.',
+      'Ansicht ändern (Task_42, wie die Ansichtsbefehle von Skripten): nur die genannten Teile. range = "auto" oder { min, max } für die angezeigte Größe (nach einem Feldwechsel im selben Aufruf; SI der Größe, Temperatur und Geschwindigkeit auch als Text mit Einheit); scales = { Größe: "auto" | { min, max } } für temperature, energy (J/m³), speed (m/s), vorticity (1/s), marker (0…1), humidity (0…1), mixingRatio (kg/kg), dewPoint (K). Feste Skalen werden in der Szene gespeichert (ein Schritt der Historie, Task_83); overlays = { Name: true|false } für materials, tracers, streamlines, fluxLines, velocityArrows, rulers, grid, viewFactors, sunRays; unit = Temperatureinheit der Anzeige (°C, K, °F). Liefert die neue Ansicht.',
     params: {
       field: { type: "string", enum: VIEW_FIELDS, optional: true, description: "dargestelltes Feld" },
       colormap: { type: "string", enum: FIELD_COLORMAP_NAMES, optional: true, description: "Farbskala" },
-      range: { type: "json", optional: true, description: '"auto" oder { min, max }' },
+      range: { type: "json", optional: true, description: '"auto" oder { min, max } der angezeigten Größe' },
+      scales: {
+        type: "json",
+        optional: true,
+        description: 'feste Farbskalen je Größe: { temperature: { min, max } | "auto", speed: …, … }',
+      },
       isotherms: { type: "boolean", optional: true, description: "Isothermen zeigen" },
       isoStep: {
         type: "json",
@@ -4221,17 +4226,24 @@ export const COMMANDS: readonly CommandDef[] = [
     },
     returns: "wie view.get",
     example: { colormap: "graustufen", range: { min: "20 °C", max: "80 °C" }, overlays: { grid: true } },
-    run: ({ host }, p) => {
+    run: (ctx, p) => {
+      const { host } = ctx;
       if (!host.viewSettings || !host.setViewSettings)
         throw new ApiError("unavailable", "Ansicht wird von dieser Anwendung nicht unterstützt");
-      const patch = viewPatch(p);
+      const patch = viewPatch(p, host.viewSettings().field);
       if (patch.unit) {
         if (!host.setTemperatureUnit)
           throw new ApiError("unavailable", "Temperatureinheit ist hier nicht änderbar");
         host.setTemperatureUnit(patch.unit);
       }
       host.setViewSettings(patch.settings);
-      return apiView(host.viewSettings(), host.csvUnits().temperature);
+      if (patch.scales) {
+        const cur = host.doc().colorScales;
+        const next = applyScales(cur, patch.scales);
+        if (JSON.stringify(next ?? null) !== JSON.stringify(cur ?? null))
+          execChecked(ctx, { type: "updateScene", changes: { colorScales: next ?? null } });
+      }
+      return apiView(host.viewSettings(), host.csvUnits().temperature, host.doc().colorScales);
     },
   },
   {

@@ -58,6 +58,7 @@
 | `particleCollisions` | boolesch, optional | – | Stöße der Partikel untereinander (seit Task_38); fehlt: an |
 | `particleCoupling` | boolesch, optional | – | Rückwirkung der Partikel (seit Task_39): Wärme, Stoßwärme und Widerstand gehen ins Feld bzw. die Strömung; fehlt: aus (Partikel ändern die Rechnung nicht) |
 | `sunShades` | Liste, optional | – | Verschatter der Sonne (seit Task_41, kein Versionssprung), siehe unten; fehlt: keine |
+| `colorScales` | Objekt, optional | SI der Größe | Feste Farbskalen je Anzeigegröße (seit Task_83, ohne Versionssprung), siehe „Feste Farbskalen“; fehlt bzw. fehlende Größe: automatisch |
 | `radiation` | Objekt, optional | – | graue, diffuse Flächenstrahlung (seit Task_16, ohne Versionssprung; fehlt das Feld, keine Strahlung). `radiation.boundary.west/east/south/north`: Strahlungsrand je Seite, siehe „Strahlungsränder“ |
 
 ### Material
@@ -273,12 +274,29 @@ Verschatter schwächen nur das **direkte Sonnenlicht** ab; sie nehmen nicht an L
 | `transmittance` | Zahl | 0…1: Durchlässigkeit τ für Sonnenlicht (0 undurchsichtig); jeder Verschatter zählt je gerader Strahlstrecke einmal |
 | `velocity` | Objekt, optional | `{ "x", "y" }` in m/s: gleichförmige Bewegung mit Wiedereintritt am Rand (Periode Gebietsbreite + Breite bzw. -höhe + Höhe); fehlt: ruhend |
 
+### Feste Farbskalen (`colorScales`, seit Task_83)
+
+Reines **Darstellungsfeld**: wirkt weder auf Rechnung noch auf Löser (`physicsUnchanged`), Fingerabdruck der Ergebnisse (`sceneFingerprint`, `docs/project-format.md`) oder die Unterschiede zweier Varianten (`diffScenes`). Schlüssel = Größe, Wert `{ "min": a, "max": b }` mit endlichen Zahlen, `max > min`, in **SI der Größe**; unbekannte Größen, zusätzliche Felder oder eine leere Spanne werden mit Pfad abgelehnt (z. B. `scene.colorScales.speed: max muss größer als min sein`). Werte werden unverändert gespeichert (keine Rundung).
+
+| Größe | Einheit | Ansicht |
+| --- | --- | --- |
+| `temperature` | K | Temperatur (auch unter der Ansicht „Material“) |
+| `energy` | J/m³ | Wärmeenergie (Task_33) |
+| `speed` | m/s | Geschwindigkeitsbetrag |
+| `vorticity` | 1/s | Wirbelstärke (Grenzen frei, nicht erzwungen symmetrisch) |
+| `marker` | 0…1 | Markierungsanteil (Task_60) |
+| `humidity` | 0…1 | relative Feuchte (Task_61) |
+| `mixingRatio` | kg/kg | Wasserbeladung (Anzeige g/kg) |
+| `dewPoint` | K | Taupunkt |
+
+Geändert wird das Feld nur als Ganzes über `updateScene { colorScales }` (`null` entfernt es; ein Schritt der Historie); Hilfen in `src/core/scene/color-scales.ts` (`withColorScale`, `colorScaleOf`, `normalizeColorScales`). Projektvarianten erben es über die Szenenkopie, Teilen-Links tragen es mit (ganze Szenendatei).
+
 ## Versionierung und Migration
 
 - `SCENE_VERSION` (`src/core/scene/serialize.ts`) ist die aktuelle Version. Eine Änderung, die alte Dateien nicht mehr gültig liest oder Bedeutungen ändert, erhöht die Version.
 - `MIGRATIONS[v]` überführt eine Rohdatei von Version `v` nach `v + 1` (Rohdaten → Rohdaten, vor der Prüfung); `parseScene` wendet sie der Reihe nach an und setzt `version` selbst. Fehlt eine Migration, lautet der Fehler `version: keine Migration von Version v auf v + 1 vorhanden`.
 - Neue Version anlegen: Typen und `decodeScene` anpassen, `SCENE_VERSION` erhöhen, Migration `MIGRATIONS[alt]` ergänzen, Test „ältere Datei lädt“ mit einer echten Datei der alten Version hinzufügen, diese Datei aktualisieren.
-- Nicht Teil des Formats: Simulationszustand (Temperaturfeld, Zeit), Sensorverläufe (Export als CSV), Ansichtseinstellungen (Browser-Einstellung `heat2d.view`; per API `view.get`/`view.set`, Task_42), Anzeigeeinheiten, Undo-Historie.
+- Nicht Teil des Formats: Simulationszustand (Temperaturfeld, Zeit), Sensorverläufe (Export als CSV), Ansichtseinstellungen (Browser-Einstellung `heat2d.view`; per API `view.get`/`view.set`, Task_42) außer den festen Farbskalen (`colorScales`, Task_83), Anzeigeeinheiten, Undo-Historie.
 - Lektionen (Task_42) sind kein Szenenformat: Sie liegen im Code (`src/gallery/lessons.ts`) und verweisen auf Galerieszenen; Adresse `?lesson=<id>&step=<n>` (n ab 1), mit `embed=1` auch eingebettet. Ein optionales Ansichtsfeld in der Szene wäre ohne Versionssprung ergänzbar, ist aber nicht umgesetzt.
 - „Alles verschieben/skalieren“ (Task_42, `scene.transformAll`) ändert nur vorhandene Felder (Lagen, Längen), keine neuen.
 
@@ -286,7 +304,7 @@ Verschatter schwächen nur das **direkte Sonnenlicht** ab; sie nehmen nicht an L
 
 - Fragment `#s=<base64url(deflate-raw(Szenendatei))>` – die Szenendatei wie oben (`format`, `version`, `units`, `scene`), ohne Leerraum. Das Fragment geht nicht an einen Server. Umsetzung: `src/core/scene/share.ts` (`encodeShareFragment`, `decodeShareFragment`, `shareUrl`); beim Laden gilt dieselbe strenge Prüfung und Migration wie für Dateien.
 - Grenze `MAX_SHARE_CHARS` = 32 000 Zeichen (Messenger und Lernplattformen kürzen längere Links); darüber Meldung „zu groß … als Datei speichern“.
-- Einbettung über Suchparameter: `?embed=1&controls=0|1&sensors=0|1&materials=0|1` (Zeitsteuerung, Messwerte, Materialdarstellung; `materials` seit Task_25, Standard an). Anzeigeeinstellungen, Einheiten und Sensorverlauf gehören nicht zum Link.
+- Einbettung über Suchparameter: `?embed=1&controls=0|1&sensors=0|1&materials=0|1` (Zeitsteuerung, Messwerte, Materialdarstellung; `materials` seit Task_25, Standard an). Anzeigeeinstellungen (außer den festen Farbskalen der Szene), Einheiten und Sensorverlauf gehören nicht zum Link.
 
 ## Laden und Speichern in der App
 

@@ -1,7 +1,9 @@
 <script lang="ts">
-// Farbskalen-Legende (Task_10): Titel mit Einheit und Schalter auto/fest, Verlauf der gewählten
+// Farbskalen-Legende (Task_10): Titel mit Einheit und Knopf auto/fest (Task_83: öffnet das Skalen-Popover, das
+// als `children` hineingereicht wird), Verlauf der gewählten
 // Farbskala mit Isothermen-Marken, Ticks nach Wert, darunter Isothermen-Abstand und Referenzpfeil.
 // Vertikal (Desktop/Tablet quer) oder horizontal (Tablet hoch). Werte aus `legendModel` (scale.ts).
+import type { Snippet } from "svelte";
 import { type ColormapName, colormapGradient } from "../../render/colormap";
 import {
   type ArrowMode,
@@ -30,7 +32,11 @@ let {
   flowKind = "speed",
   tempTitle = "T",
   humidityMarks = false,
-  onToggleFixed,
+  fixedLimits = null,
+  scaleOpen = false,
+  onOpenScale,
+  lockButton = $bindable(),
+  children = undefined,
 }: {
   t: Translate;
   locale: Locale;
@@ -52,7 +58,15 @@ let {
   tempTitle?: string;
   /** Feuchte-Ansichten (Task_61): Schlüssel der Markierungen Übersättigung und Tauwasser-Risiko */
   humidityMarks?: boolean;
-  onToggleFixed: () => void;
+  /** feste Grenzen als Text mit Einheit (Task_83), null = automatisch */
+  fixedLimits?: { min: string; max: string } | null;
+  /** Skalen-Popover offen (aria-expanded) */
+  scaleOpen?: boolean;
+  onOpenScale: () => void;
+  /** Knopf auto/fest (Fokus-Rückgabe nach dem Schließen des Popovers) */
+  lockButton?: HTMLButtonElement | undefined;
+  /** Skalen-Popover (Task_83) */
+  children?: Snippet | undefined;
 } = $props();
 
 const tempModel = $derived(legendModel({ range, unit, locale, isoStep }));
@@ -104,19 +118,18 @@ const LEGEND_TITLE = {
 >
   <div class="legend-title" data-quantity={speed ? flowKind : "temperature"}>
     {speed ? t(LEGEND_TITLE[flowKind]) : tempTitle} <span class="u">{model.unit}</span>
-    {#if speed || humidityMarks}
-      <span class="range-lock" title={t("legend.rangeAutoTitle")}>{t("legend.rangeAuto")}</span>
-    {:else}
     <button
+      bind:this={lockButton}
       class="range-lock"
       type="button"
-      title={fixed ? t("legend.rangeFixedTitle") : t("legend.rangeAutoTitle")}
-      aria-pressed={fixed}
-      onclick={onToggleFixed}
+      title={fixed && fixedLimits ? t("legend.rangeFixedTitle", fixedLimits) : t("legend.rangeAutoTitle")}
+      aria-haspopup="dialog"
+      aria-expanded={scaleOpen}
+      data-fixed={fixed}
+      onclick={onOpenScale}
     >
       {#if fixed}<Icon name="lock" />{t("legend.rangeFixed")}{:else}{t("legend.rangeAuto")}{/if}
     </button>
-    {/if}
   </div>
   <div class="ramp" style:background={ramp}>
     {#each model.isoMarks as m}
@@ -154,6 +167,9 @@ const LEGEND_TITLE = {
       {/if}
     </div>
   {/if}
+  {#if fixed && fixedLimits}
+    <div class="legend-extra" data-testid="legend-fixed"><span><Icon name="lock" />{t("legend.fixedRange", fixedLimits)}</span></div>
+  {/if}
   {#if humidityMarks}
     <div class="legend-extra" data-testid="legend-humidity-marks">
       <span><i class="mark-swatch" style:background="#ffffff"></i>{t("legend.supersaturated")}</span>
@@ -161,9 +177,13 @@ const LEGEND_TITLE = {
       <span class="mark-note">{t("legend.noCondensation")}</span>
     </div>
   {/if}
+  {@render children?.()}
 </div>
 
 <style>
+  .legend {
+    position: relative;
+  }
   .legend-box {
     flex: none;
     margin-right: var(--space-8);

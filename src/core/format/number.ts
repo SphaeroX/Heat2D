@@ -55,3 +55,22 @@ export function formatScientific(value: number, locale: Locale, digits = 1): str
     .join("");
   return `${formatNumber(Number(m), locale, digits)} · 10${exp}`;
 }
+
+/**
+ * Nachkommastellen für die Beschriftung einer Achse von `lo` bis `hi` (Task_83): drei signifikante Stellen des
+ * größeren Betrags, mindestens aber eine signifikante Stelle der Spanne (Anfang und Ende unterscheiden sich).
+ */
+export function axisDecimals(lo: number, hi: number): number {
+  const mag = Math.max(Math.abs(lo), Math.abs(hi));
+  if (!(mag > 0) || !Number.isFinite(mag)) return 0;
+  let d = 2 - Math.floor(Math.log10(mag));
+  const span = Math.abs(hi - lo);
+  if (span > 0 && Number.isFinite(span)) d = Math.max(d, Math.ceil(-Math.log10(span)));
+  return Math.min(Math.max(d, 0), 12);
+}
+
+/** Anfang und Ende einer Achse als Text im Sprachformat mit gemeinsamer Nachkommastellenzahl (`axisDecimals`). */
+export function formatAxisRange(lo: number, hi: number, locale: Locale): [string, string] {
+  const d = axisDecimals(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
+  return [formatNumberLocale(lo, locale, d), formatNumberLocale(hi, locale, d)];
+}

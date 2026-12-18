@@ -1,21 +1,24 @@
 <script lang="ts">
-// Zeilen der Anzeigeoptionen (Task_10): Skala automatisch/fest mit Min/Max, Isothermen-Abstand,
-// Pfeillänge. Genutzt im Popover der Ansicht-Leiste (Desktop) und im Ansicht-Popover (Tablet).
+// Zeilen der Anzeigeoptionen (Task_10): Skala automatisch/fest mit Min/Max (seit Task_83 je angezeigter Größe,
+// in der Szene), Isothermen-Abstand, Pfeillänge. Genutzt im Popover der Ansicht-Leiste (Desktop) und im
+// Ansicht-Popover (Tablet).
+import type { ScaledField } from "../../core/scene/color-scales";
 import { formatNumberLocale, type TempUnit } from "../../core/units/units";
 import { type ColorRange, tempScale, tempStepUnit } from "../../render/scale";
 import type { MessageKey } from "../i18n/de";
 import type { Locale, Translate } from "../i18n/translate";
 import { EXTRA_VIEWS, type ExtraView, ISO_STEP_OPTIONS, type ViewSettings } from "../view-settings";
+import ScaleFields from "./ScaleFields.svelte";
 import Select from "./Select.svelte";
 import Switch from "./Switch.svelte";
-import UnitInput from "./UnitInput.svelte";
 
 let {
   t,
   locale,
   settings,
   unit,
-  range,
+  scale,
+  onScale,
   isoAutoStep,
   onChange,
   extrasBlocked = {},
@@ -28,8 +31,10 @@ let {
   locale: Locale;
   settings: ViewSettings;
   unit: TempUnit;
-  /** aktueller Bereich in K (bei „Automatisch“ zur Anzeige) */
-  range: ColorRange;
+  /** Skala der angezeigten Größe (Task_83): Bereich in SI, fest oder automatisch; null = ohne Farbskala */
+  scale: { field: ScaledField; range: ColorRange; fixed: boolean } | null;
+  /** feste Skala der angezeigten Größe setzen (null = automatisch) */
+  onScale: (r: ColorRange | null) => void;
   /** automatischer Isothermen-Abstand in K (angezeigt in der Abstandseinheit) */
   isoAutoStep: number;
   onChange: (s: Partial<ViewSettings>) => void;
@@ -43,7 +48,6 @@ let {
   onObjectSnap?: ((v: boolean) => void) | undefined;
 } = $props();
 
-const fixed = $derived(settings.rangeMode === "fixed");
 /** Abstand in der Abstandseinheit (K, bei °F in °F; Task_42) */
 const stepText = (v: number) => `${formatNumberLocale(v, locale, "auto")} ${tempStepUnit(unit)}`;
 const isoOptions = $derived([
@@ -53,55 +57,13 @@ const isoOptions = $derived([
   },
   ...ISO_STEP_OPTIONS.map((v) => ({ value: v, label: stepText(v) })),
 ]);
-function setMin(v: number) {
-  if (v < settings.fixedMax) onChange({ fixedMin: v });
-}
-function setMax(v: number) {
-  if (v > settings.fixedMin) onChange({ fixedMax: v });
-}
 </script>
 
-<div class="field-row">
-  <span class="label">{t("view.scale")}</span>
-  <div class="segmented" role="group" aria-label={t("view.scale")}>
-    <button type="button" aria-pressed={!fixed} data-testid="scale-auto" onclick={() => onChange({ rangeMode: "auto" })}>{t("view.scaleAuto")}</button>
-    <button
-      type="button"
-      aria-pressed={fixed}
-      data-testid="scale-fixed"
-      onclick={() => onChange({ rangeMode: "fixed", fixedMin: range.min, fixedMax: range.max })}
-    >{t("view.scaleFixed")}</button>
-  </div>
-</div>
-<div class="field-row">
-  <span class="label">{t("view.range")}</span>
-  <div class="ed-pair">
-    <UnitInput
-      value={fixed ? settings.fixedMin : range.min}
-      kind="temperature"
-      {unit}
-      {locale}
-      prefix="min"
-      showUnit
-      disabled={!fixed}
-      label="min"
-      testid="range-min"
-      onCommit={setMin}
-    />
-    <UnitInput
-      value={fixed ? settings.fixedMax : range.max}
-      kind="temperature"
-      {unit}
-      {locale}
-      prefix="max"
-      showUnit
-      disabled={!fixed}
-      label="max"
-      testid="range-max"
-      onCommit={setMax}
-    />
-  </div>
-</div>
+{#if scale}
+  {#key scale.field}
+    <ScaleFields {t} {locale} field={scale.field} {unit} range={scale.range} fixed={scale.fixed} {onScale} testid="scale" inputTestid="range" />
+  {/key}
+{/if}
 <p class="help">{t("view.rangeHint")}</p>
 <div class="field-row">
   <span class="label">{t("view.isoStep")}</span>

@@ -1902,10 +1902,10 @@ await heat.call("view.setMaterials", {"visible":true});
 
 ### `view.get`
 
-Ansicht der App (Task_42): dargestelltes Feld, Farbskala, Bereich ("auto" oder { min, max } in K), Isothermen und Abstand, Wärmestrompfeile, Overlays (Schalter über dem Feld) und Temperatureinheit. Browser-Einstellung, nicht in der Szene.
+Ansicht der App (Task_42): dargestelltes Feld, Farbskala, Bereich der angezeigten Größe ("auto" oder { min, max } in SI der Größe, Temperatur in K), scales = alle festen Farbskalen der Szene je Größe (Task_83), Isothermen und Abstand, Wärmestrompfeile, Overlays (Schalter über dem Feld) und Temperatureinheit. Feste Skalen gehören zur Szene, alles andere ist Browser-Einstellung.
 
 - Bearbeitung: nein
-- Rückgabe: { field, colormap, range, isotherms, isoStep, arrows, arrowMode, overlays, unit }
+- Rückgabe: { field, colormap, range, scales, isotherms, isoStep, arrows, arrowMode, overlays, unit }
 
 ```js
 await heat.call("view.get", {});
@@ -1913,7 +1913,7 @@ await heat.call("view.get", {});
 
 ### `view.set`
 
-Ansicht ändern (Task_42, wie die Ansichtsbefehle von Skripten): nur die genannten Teile. range = "auto" oder { min, max } (Temperaturen, auch als Text mit Einheit); overlays = { Name: true|false } für materials, tracers, streamlines, fluxLines, velocityArrows, rulers, grid, viewFactors, sunRays; unit = Temperatureinheit der Anzeige (°C, K, °F). Liefert die neue Ansicht.
+Ansicht ändern (Task_42, wie die Ansichtsbefehle von Skripten): nur die genannten Teile. range = "auto" oder { min, max } für die angezeigte Größe (nach einem Feldwechsel im selben Aufruf; SI der Größe, Temperatur und Geschwindigkeit auch als Text mit Einheit); scales = { Größe: "auto" | { min, max } } für temperature, energy (J/m³), speed (m/s), vorticity (1/s), marker (0…1), humidity (0…1), mixingRatio (kg/kg), dewPoint (K). Feste Skalen werden in der Szene gespeichert (ein Schritt der Historie, Task_83); overlays = { Name: true|false } für materials, tracers, streamlines, fluxLines, velocityArrows, rulers, grid, viewFactors, sunRays; unit = Temperatureinheit der Anzeige (°C, K, °F). Liefert die neue Ansicht.
 
 - Bearbeitung: nein
 - Rückgabe: wie view.get
@@ -1922,7 +1922,8 @@ Ansicht ändern (Task_42, wie die Ansichtsbefehle von Skripten): nur die genannt
 |---|---|---|---|
 | `field` | `temperature` \\| `speed` \\| `vorticity` \\| `material` \\| `energy` | nein | dargestelltes Feld |
 | `colormap` | `inferno` \\| `viridis` \\| `cividis` \\| `waermebild` \\| `graustufen` | nein | Farbskala |
-| `range` | JSON | nein | "auto" oder { min, max } |
+| `range` | JSON | nein | "auto" oder { min, max } der angezeigten Größe |
+| `scales` | JSON | nein | feste Farbskalen je Größe: { temperature: { min, max } \| "auto", speed: …, … } |
 | `isotherms` | true/false | nein | Isothermen zeigen |
 | `isoStep` | JSON | nein | "auto" oder 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50 |
 | `arrows` | true/false | nein | Wärmestrompfeile zeigen |
