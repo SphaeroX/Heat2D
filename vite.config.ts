@@ -40,6 +40,16 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,json,wasm,webmanifest,ttf}"],
         // große Chunks (App, Materialbibliothek, Mediabunny) vollständig vorhalten
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+        // Task_78: onnxruntime-web-WASM (≈ 15 MB) nur für die KI-Erkennung – nicht vorab, sondern beim ersten Gebrauch
+        // laden und danach aus dem Laufzeit-Cache; die Modellgewichte legt der Modellspeicher selbst ab (src/ui/sam)
+        globIgnores: ["**/ort-wasm-*.wasm"],
+        runtimeCaching: [
+          {
+            urlPattern: /\/ort-wasm-[^/]*\.wasm$/,
+            handler: "CacheFirst",
+            options: { cacheName: "heat2d-ort-wasm", expiration: { maxEntries: 2 } },
+          },
+        ],
         navigateFallback: "index.html",
         cleanupOutdatedCaches: true,
         // erste Installation übernimmt die offene Seite sofort (offline ab dem ersten Besuch); Updates warten auf

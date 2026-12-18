@@ -53,6 +53,8 @@ export interface RefineOptions {
   /** Gewicht des Zugs zur Startlage (Standard 1); hoch, wenn die Startkontur selbst schon gut ist (Maske): ohne
    * tragfähige Kante im Band bleibt die Kontur dann auf ihr, statt einer fremden Kante zu folgen */
   prior?: number;
+  /** Faktor auf die Glättung des Wegs (Standard 1); größer = ruhigerer Rand bei verrauschten Fotos */
+  smooth?: number;
 }
 
 type P = [number, number];
@@ -179,6 +181,10 @@ export function refineContours(
         const j = Math.floor(py);
         valid[q] = i >= 0 && j >= 0 && i < w && j < h && near[j * w + i] ? 1 : 0;
       }
+      // keine zulässige Lage (Kontur auf dem Bildrand, außerhalb des Bands): Startlage bleibt zulässig
+      let any = false;
+      for (let k = 0; k < NK && !any; k++) any = valid[s * NK + k] === 1;
+      if (!any) valid[s * NK + K] = 1;
     }
     // Umgebungsstichproben je Stützstelle: die ersten Pixel sicheren Hintergrunds nach außen (Farbe und Ort)
     const bgL: number[][] = [];
@@ -234,7 +240,7 @@ export function refineContours(
       let prevStart = -1;
       let prevLen = 0;
       for (let d = -WINDOW; d <= WINDOW; d++) {
-        const s = (s0 + d + N) % N;
+        const s = (((s0 + d) % N) + N) % N;
         const l = bgL[s] as number[];
         const startIdx = L.length;
         for (let k = 0; k < l.length; k++) {
@@ -388,8 +394,17 @@ export function refineContours(
         outer += obj[base + k] as number;
       }
     }
-    const ks = viterbiCyclic(cost, N, NK);
-    if (!ks) continue;
+    const ks = viterbiCyclic(cost, N, NK, LAMBDA * (options.smooth ?? 1));
+    if (!ks) {
+      // kein durchgehender Weg: Startkontur unverändert übernehmen statt sie zu verlieren
+      const f = new Float64Array(2 * N);
+      c.forEach(([x, y], s) => {
+        f[2 * s] = x;
+        f[2 * s + 1] = y;
+      });
+      out.push(f);
+      continue;
+    }
     // Teilpixel: Maximum des Farbgradienten quer zur Kontur (± 1,5 px), nur über dem Rauschen
     const res: P[] = [];
     for (let s = 0; s < N; s++) {
@@ -434,7 +449,7 @@ export function refineContours(
 }
 
 /** Zyklischer Viterbi: zwei Durchläufe (frei, dann Start an der Mitte des ersten Wegs festgehalten) */
-function viterbiCyclic(cost: Float32Array, N: number, NK: number): Int32Array | null {
+function viterbiCyclic(cost: Float32Array, N: number, NK: number, lambda = LAMBDA): Int32Array | null {
   const run = (from: number, fixed: number | null): Int32Array | null => {
     const back = new Int8Array(N * NK);
     let prev = new Float64Array(NK);
@@ -451,7 +466,7 @@ function viterbiCyclic(cost: Float32Array, N: number, NK: number): Int32Array | 
         for (let d = -MAX_JUMP; d <= MAX_JUMP; d++) {
           const kp = k + d;
           if (kp < 0 || kp >= NK) continue;
-          const v = (prev[kp] as number) + LAMBDA * d * d;
+          const v = (prev[kp] as number) + lambda * d * d;
           if (v < best) {
             best = v;
             arg = d;
@@ -470,7 +485,7 @@ function viterbiCyclic(cost: Float32Array, N: number, NK: number): Int32Array | 
       if (fixed !== null) {
         const d = fixed - k;
         if (Math.abs(d) > MAX_JUMP) continue;
-        v += LAMBDA * d * d;
+        v += lambda * d * d;
       }
       if (v < bestEnd) {
         bestEnd = v;

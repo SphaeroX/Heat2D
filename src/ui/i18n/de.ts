@@ -1114,6 +1114,18 @@ export const de = {
   "trace.mode.object": "Objekt",
   "trace.mode.brush": "Pinsel",
   "trace.mode.path": "Nachfahren",
+  "trace.mode.ai": "KI (ein Klick)",
+  "trace.tool.object.ai": "Klick auf das Objekt (O)",
+  "trace.refine": "Rand verfeinern",
+  "trace.wheels": "Räder als Kreise (Fahrzeug von der Seite)",
+  "trace.ai.notice":
+    "Die KI-Erkennung lädt einmalig ein Modell (EdgeTAM, Apache-2.0) mit {mb} MB von Hugging Face; danach liegt es im Browser-Cache und arbeitet offline. Das Bild verlässt das Gerät nicht.",
+  "trace.ai.load": "Modell laden",
+  "trace.ai.loading": "Modell wird geladen … {p} %",
+  "trace.ai.running": "KI erkennt das Objekt …",
+  "trace.ai.error": "KI-Erkennung fehlgeschlagen: {msg}",
+  "trace.help.ai":
+    "Ohne Klick erkennt die KI das Objekt in der Bildmitte bzw. im Rahmen (R). Ein Klick auf das Objekt (O) wählt es gezielt; fehlt etwas, weitere Klicks darauf, hängt etwas an (Schatten, Boden), ein Hintergrund-Klick (H). Der Rand wird danach auf die Bildkante verfeinert. Rücktaste nimmt den letzten Klick zurück.",
   "trace.tools": "Werkzeuge",
   "trace.tool.select": "Auswählen (V)",
   "trace.tool.frame": "Rahmen (R)",

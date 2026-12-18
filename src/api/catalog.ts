@@ -3065,12 +3065,12 @@ export const COMMANDS: readonly CommandDef[] = [
     group: "image",
     edit: true,
     summary:
-      "Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. Verfahren (Task_45/46): threshold = Schwelle fest oder nach Otsu; object = Farbmodell im Rahmen mit Saaten; brush = Pinselstriche über der Kontur (innen Objekt, außen Hintergrund, Kante im Streifen); path = Anker, verbunden über Kantenwege. Auswahl per Punkt, größtes Teil, Löcher. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).",
+      "Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. Verfahren (Task_45/46/78): threshold = Schwelle fest oder nach Otsu; object = Farbmodell im Rahmen mit Saaten; brush = Pinselstriche über der Kontur (innen Objekt, außen Hintergrund, Kante im Streifen; refine = Rand im Band verfeinern); path = Anker, verbunden über Kantenwege; ai = KI-Segmentierer (EdgeTAM) mit Klicks (object/background) oder Rahmen, Rand danach auf die Bildkante verfeinert – nur in der App (Modell ≈ 21 MB, beim ersten Gebrauch geladen). Auswahl per Punkt, größtes Teil, Löcher. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).",
     params: {
       id: { type: "string", description: "ID des Bild-Feldobjekts" },
       mode: {
         type: "string",
-        enum: ["threshold", "object", "brush", "path"],
+        enum: ["threshold", "object", "brush", "path", "ai"],
         optional: true,
         description: "Verfahren (Standard threshold)",
       },
@@ -3079,10 +3079,10 @@ export const COMMANDS: readonly CommandDef[] = [
         optional: true,
         items: { type: "number", min: 0, max: 1, description: "Bildanteil" },
         description:
-          "Rahmen [u0, v0, u1, v1] (threshold, object, path; object ohne Rahmen: Bild mit 2 % Einzug)",
+          "Rahmen [u0, v0, u1, v1] (threshold, object, path, ai; object ohne Rahmen: Bild mit 2 % Einzug; ai: Rahmen-Prompt; ohne Klick und Rahmen Klick in die Bildmitte)",
       },
-      object: UV_LIST("object: Objekt-Saaten"),
-      background: UV_LIST("object: Hintergrund-Saaten"),
+      object: UV_LIST("object: Objekt-Saaten; ai: Klicks auf das Objekt"),
+      background: UV_LIST("object: Hintergrund-Saaten; ai: Klicks auf den Hintergrund"),
       tolerateLightness: {
         type: "boolean",
         optional: true,
@@ -3096,6 +3096,16 @@ export const COMMANDS: readonly CommandDef[] = [
         optional: true,
         description: "brush: Pinselradius in Bildpixeln (Standard 8)",
       },
+      refine: {
+        type: "boolean",
+        optional: true,
+        description: "brush: Rand im Band seitenbewusst verfeinern (Standard false; ai: immer)",
+      },
+      wheels: {
+        type: "boolean",
+        optional: true,
+        description: "brush, ai: Räder als Kreise und Bodenlinie (Fahrzeug in Seitenansicht; Standard false)",
+      },
       path: UV_LISTS("path: geschlossene Züge, je mindestens 3 Anker"),
       snap: {
         type: "boolean",
@@ -3107,12 +3117,12 @@ export const COMMANDS: readonly CommandDef[] = [
         type: "string",
         enum: ["all", "largest"],
         optional: true,
-        description: "Standardauswahl ohne select (Standard all; object: largest)",
+        description: "Standardauswahl ohne select (Standard all; object, ai: largest)",
       },
       fillHoles: {
         type: "boolean",
         optional: true,
-        description: "Löcher weglassen (Standard false; object: true)",
+        description: "Löcher weglassen (Standard false; object, ai: true)",
       },
       holes: UV_LIST("Punkte in Löchern: kehren fillHoles je Loch um"),
       maxNodes: {
@@ -3254,6 +3264,44 @@ export const COMMANDS: readonly CommandDef[] = [
           ...common,
           strokes,
           ...(p.radius !== undefined ? { radius: p.radius as number } : {}),
+          ...(p.refine !== undefined ? { refine: p.refine as boolean } : {}),
+          ...(p.wheels !== undefined ? { wheels: p.wheels as boolean } : {}),
+          ...sel,
+        });
+      } else if (mode === "ai") {
+        if (!ctx.host.segmentImage)
+          throw new ApiError(
+            "unavailable",
+            "KI-Segmentierung ist in dieser Laufzeit nicht verfügbar (Modell nur in der App: Bild nachzeichnen → KI)",
+          );
+        const pts = [
+          ...uvList(p.object, "object").map(([u, v]) => ({
+            x: u * img.width,
+            y: v * img.height,
+            label: 1 as const,
+          })),
+          ...uvList(p.background, "background").map(([u, v]) => ({
+            x: u * img.width,
+            y: v * img.height,
+            label: 0 as const,
+          })),
+        ];
+        // ohne Klick und Rahmen: Klick in die Bildmitte (Vorversuch: ganzes Bild als Rahmen greift daneben)
+        if (pts.length === 0 && !frame) pts.push({ x: img.width / 2, y: img.height / 2, label: 1 });
+        const f = frame;
+        const box = f
+          ? ([
+              (f[0] as number) * img.width,
+              (f[1] as number) * img.height,
+              (f[2] as number) * img.width,
+              (f[3] as number) * img.height,
+            ] as [number, number, number, number])
+          : undefined;
+        const mask = await ctx.host.segmentImage(img, { points: pts, ...(box ? { box } : {}) });
+        const { frame: _f, ...rest } = common as typeof common & { frame?: Frame };
+        res = (await import("../core/trace/mask")).maskTrace(img, mask, {
+          ...rest,
+          ...(p.wheels !== undefined ? { wheels: p.wheels as boolean } : {}),
           ...sel,
         });
       } else if (mode === "path") {

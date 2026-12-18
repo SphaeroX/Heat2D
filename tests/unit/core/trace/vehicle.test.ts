@@ -258,6 +258,28 @@ describe("KI-Maske → Randverfeinerung (ohne Modell: vergröberte Sollmaske)", 
     expect(m.roof.max).toBeLessThanOrEqual(4);
     expect(m.iou).toBeGreaterThanOrEqual(0.96);
   });
+  it("Maske mit kleinen Flecken (Kontur kürzer als das Stichprobenfenster): kein Absturz, Fahrzeug bleibt", () => {
+    const { w, h } = sizeAt(1);
+    const data = coarseMask(0, 0);
+    for (const [cx, cy] of [
+      [20, 20],
+      [600, 30],
+    ] as [number, number][])
+      for (let j = cy; j < cy + 3; j++) for (let i = cx; i < cx + 3; i++) data[j * w + i] = 1;
+    const r = maskTrace(hardPhoto("E"), { data, width: w, height: h }, {});
+    expect(r.stats.parts).toBe(1);
+  });
+  it("Maske läuft bis an den Bildrand (Auslaufen ins Umfeld): Fahrzeug geht nicht verloren", () => {
+    const { w, h } = sizeAt(1);
+    const data = coarseMask(0, 0);
+    for (let j = 150; j < 175; j++) for (let i = 0; i < 140; i++) data[j * w + i] = 1;
+    for (let j = h - 12; j < h; j++) for (let i = 150; i < 500; i++) data[j * w + i] = 1;
+    for (let j = 200; j < h; j++) for (let i = 300; i < 320; i++) data[j * w + i] = 1;
+    const r = maskTrace(hardPhoto("E"), { data, width: w, height: h }, {});
+    const m = measure(r);
+    expect(m.parts).toBe(1);
+    expect(m.roof.mean).toBeLessThanOrEqual(1.5);
+  });
   it("Maske ohne Objekt: kein Teil", () => {
     const { w, h } = sizeAt(1);
     const r = maskTrace(hardPhoto("E"), { data: new Float32Array(w * h), width: w, height: h }, {});

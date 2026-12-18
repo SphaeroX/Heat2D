@@ -6,6 +6,8 @@ import type { ProjectSession } from "../core/project/session";
 import type { Project } from "../core/project/types";
 import type { Command } from "../core/scene/commands";
 import type { SceneDocument } from "../core/scene/types";
+import type { ObjectMask } from "../core/trace/mask";
+import type { SamPrompt } from "../core/trace/sam";
 import type { RgbaImage } from "../core/trace/trace";
 import type { TempUnit } from "../core/units/units";
 import type { ViewSettings } from "../render/view-settings";
@@ -134,6 +136,11 @@ export interface ApiHost {
   setTemperatureUnit?(u: TempUnit): void;
   /** Bildquelle eines Feldobjekts in Pixel dekodieren (Task_45, image.trace); fehlt: nicht unterstützt */
   decodeImage?(src: string): Promise<RgbaImage>;
+  /**
+   * Objektmaske per KI-Segmentierer (Task_78, image.trace mode "ai"): Klicks/Rahmen in Bildpixeln → Maske 0 … 1 in
+   * Bildgröße. Lädt das Modell beim ersten Gebrauch nach. Fehlt die Methode (kopflos, MCP ohne App): nicht verfügbar.
+   */
+  segmentImage?(img: RgbaImage, prompt: SamPrompt): Promise<ObjectMask>;
   /** Materialdarstellung auf dem Feld (Task_25, Browser-Einstellung); fehlt: nicht unterstützt */
   setMaterialsVisible?(on: boolean): void;
   materialsVisible?(): boolean;

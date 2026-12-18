@@ -1274,7 +1274,7 @@ await heat.call("image.delete", {"id":"N2"});
 
 ### `image.trace`
 
-Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. Verfahren (Task_45/46): threshold = Schwelle fest oder nach Otsu; object = Farbmodell im Rahmen mit Saaten; brush = Pinselstriche über der Kontur (innen Objekt, außen Hintergrund, Kante im Streifen); path = Anker, verbunden über Kantenwege. Auswahl per Punkt, größtes Teil, Löcher. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).
+Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der Stelle des Bilds – je Teil eine Form (merge: eine Form), ein Schritt der Historie. Verfahren (Task_45/46/78): threshold = Schwelle fest oder nach Otsu; object = Farbmodell im Rahmen mit Saaten; brush = Pinselstriche über der Kontur (innen Objekt, außen Hintergrund, Kante im Streifen; refine = Rand im Band verfeinern); path = Anker, verbunden über Kantenwege; ai = KI-Segmentierer (EdgeTAM) mit Klicks (object/background) oder Rahmen, Rand danach auf die Bildkante verfeinert – nur in der App (Modell ≈ 21 MB, beim ersten Gebrauch geladen). Auswahl per Punkt, größtes Teil, Löcher. dryRun liefert nur Kennzahlen. Läuft, wo die Laufzeit Bilder dekodieren kann (App).
 
 - Bearbeitung: ja
 - Rückgabe: { ids, mode, threshold (verwendete Schwelle 0…1), detected, selected, unmatched, angle (°), detail (px), trace: { parts, holes, nodes }, stats, warnings } (dryRun ohne ids)
@@ -1282,18 +1282,20 @@ Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
 | `id` | Text | ja | ID des Bild-Feldobjekts |
-| `mode` | `threshold` \\| `object` \\| `brush` \\| `path` | nein | Verfahren (Standard threshold) |
-| `frame` | Liste von Zahl | nein | Rahmen [u0, v0, u1, v1] (threshold, object, path; object ohne Rahmen: Bild mit 2 % Einzug) |
-| `object` | Liste von Liste von Zahl | nein | object: Objekt-Saaten |
-| `background` | Liste von Liste von Zahl | nein | object: Hintergrund-Saaten |
+| `mode` | `threshold` \\| `object` \\| `brush` \\| `path` \\| `ai` | nein | Verfahren (Standard threshold) |
+| `frame` | Liste von Zahl | nein | Rahmen [u0, v0, u1, v1] (threshold, object, path, ai; object ohne Rahmen: Bild mit 2 % Einzug; ai: Rahmen-Prompt; ohne Klick und Rahmen Klick in die Bildmitte) |
+| `object` | Liste von Liste von Zahl | nein | object: Objekt-Saaten; ai: Klicks auf das Objekt |
+| `background` | Liste von Liste von Zahl | nein | object: Hintergrund-Saaten; ai: Klicks auf den Hintergrund |
 | `tolerateLightness` | true/false | nein | object, brush: Helligkeit schwächer gewichten (Schatten, Glanz) |
 | `strokes` | Liste von Liste von Liste von Zahl | nein | brush: Striche als Punktfolgen; mindestens einer muss das Objekt umschließen |
 | `radius` | Zahl | nein | brush: Pinselradius in Bildpixeln (Standard 8) |
+| `refine` | true/false | nein | brush: Rand im Band seitenbewusst verfeinern (Standard false; ai: immer) |
+| `wheels` | true/false | nein | brush, ai: Räder als Kreise und Bodenlinie (Fahrzeug in Seitenansicht; Standard false) |
 | `path` | Liste von Liste von Liste von Zahl | nein | path: geschlossene Züge, je mindestens 3 Anker |
 | `snap` | true/false | nein | path: Anker über Kantenwege verbinden (Standard true) |
 | `select` | Liste von Liste von Zahl | nein | nur Teile, die einen dieser Punkte enthalten |
-| `keep` | `all` \\| `largest` | nein | Standardauswahl ohne select (Standard all; object: largest) |
-| `fillHoles` | true/false | nein | Löcher weglassen (Standard false; object: true) |
+| `keep` | `all` \\| `largest` | nein | Standardauswahl ohne select (Standard all; object, ai: largest) |
+| `fillHoles` | true/false | nein | Löcher weglassen (Standard false; object, ai: true) |
 | `holes` | Liste von Liste von Zahl | nein | Punkte in Löchern: kehren fillHoles je Loch um |
 | `maxNodes` | Ganzzahl | nein | Knotenobergrenze über alle gewählten Teile (Toleranz wird bis 8 px erhöht) |
 | `levelGround` | true/false | nein | längste untere Hüllkante waagerecht drehen (0,2° … 15°) |

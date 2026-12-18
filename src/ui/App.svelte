@@ -983,6 +983,8 @@ let timeLimit = Number.POSITIVE_INFINITY;
 const apiHost: ApiHost = {
   doc: () => history.doc,
   decodeImage: (src) => decodeImageSrc(src),
+  // Task_78: KI-Segmentierer (Worker + Modell ≈ 21 MB) erst beim ersten Gebrauch laden
+  segmentImage: async (img, prompt) => (await import("./sam/client")).sharedSamClient().segment(img, prompt),
   execute: (cmd) => history.execute(cmd),
   undo: () => history.undo(),
   redo: () => history.redo(),

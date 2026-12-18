@@ -79,6 +79,14 @@ ${table(npmRows)}
 ## Desktop-App (Rust-Crates der Tauri-Hülle, Windows, ${cargo.length} Crates)
 
 ${table(cargo)}
+
+## Modelle (nicht im Paket, beim ersten Gebrauch geladen)
+
+Die KI-Erkennung im Dialog „Bild nachzeichnen“ (Task_78) lädt nach einem Hinweis einmalig Modellgewichte vom Hugging-Face-Konto des Herausgebers (Commit gepinnt, SHA-256 geprüft, danach im Browser-Cache). Sie liegen weder im Repository noch im Build.
+
+| Modell | Variante | Lizenz | Quelle |
+|---|---|---|---|
+| EdgeTAM (Meta, Zhou et al. 2025) | ONNX fp16, Bild-Encoder + Prompt-Encoder/Masken-Decoder, ≈ 20,6 MB | Apache-2.0 | https://huggingface.co/onnx-community/EdgeTAM-ONNX (Commit 9c77c7bf), Original https://github.com/facebookresearch/EdgeTAM |
 `;
 writeFileSync("THIRD_PARTY_LICENSES.md", md);
 console.log(`npm ${npmRows.length}, cargo ${cargo.length}`);

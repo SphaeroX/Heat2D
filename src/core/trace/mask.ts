@@ -35,7 +35,7 @@ export interface MaskOptions {
 }
 
 export const DEFAULT_MASK: MaskOptions = {
-  band: 4,
+  band: 3,
   wheels: false,
   tolerateLightness: false,
   blur: 1,
@@ -45,7 +45,9 @@ export const DEFAULT_MASK: MaskOptions = {
 };
 
 /** Zug zur Maskenlage: Die Maske ist schon gut; ohne tragfähige Kante im Band bleibt der Rand auf ihr */
-const MASK_PRIOR = 4;
+const MASK_PRIOR = 6;
+/** ruhigerer Rand als beim Pinsel: Fotos mit Rauschen/JPEG, die Maske ist schon glatt */
+const MASK_SMOOTH = 4;
 
 /** Standardauswahl: größtes Teil, Löcher gefüllt (ein Fahrzeug) */
 export const MASK_SELECTION: TraceSelection = { ...DEFAULT_SELECTION, keep: "largest", fillHoles: true };
@@ -119,6 +121,7 @@ export function maskField(op: ObjectPrep, mask: ObjectMask, options: Partial<Mas
     radius: B + 1,
     tolerateLightness: o.tolerateLightness,
     prior: MASK_PRIOR,
+    smooth: MASK_SMOOTH,
   });
   const R = boundsOf(band, w, h, 3);
   const v = polygonField(polys, w, h, R, start);

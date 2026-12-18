@@ -4,8 +4,10 @@
 // Knotenobergrenze, Boden waagerecht, Rückgängig im Dialog. Rechnen in Stufen mit getrennten $effects:
 // Bild (prep) → Teile (tp) → Ergebnis (result). „Weiter“ übergibt nur die gewählten Teile an den Import-Dialog
 // (Task_44, Material, Lage, eine Undo-Stufe). Gestaltung: docs/design.md „Umrisse erkennen“ und
-// „Konturauswahl und Nachfahren“, nur Tokens.
+// „Konturauswahl und Nachfahren“, nur Tokens. Task_78: Verfahren KI (EdgeTAM im Worker, Modell beim ersten Gebrauch
+// nach Hinweis geladen), Maske → Randverfeinerung; Pinsel mit Schalter „Rand verfeinern“, Räder als Kreise.
 
+import { untrack } from "svelte";
 import { brushField, DEFAULT_BRUSH, prepareBrush } from "../../core/trace/brush";
 import type { Part } from "../../core/trace/geom";
 import {
@@ -16,7 +18,9 @@ import {
   type WirePrep,
   wireRing,
 } from "../../core/trace/livewire";
+import { maskField, type ObjectMask } from "../../core/trace/mask";
 import type { ObjectPrep } from "../../core/trace/object";
+import type { SamPrompt } from "../../core/trace/sam";
 import { interiorPoint } from "../../core/trace/select";
 import {
   DEFAULT_TRACE,
@@ -65,7 +69,9 @@ let {
   onClose: () => void;
 } = $props();
 
-type Mode = "threshold" | "brush" | "path";
+type Mode = "threshold" | "brush" | "path" | "ai";
+/** KI-Klick in Bildanteilen: 1 = Objekt, 0 = Hintergrund */
+type Seed = { p: UV; label: 0 | 1 };
 /** Marken des Dialogs (Rückgängig im Dialog); alle Punkte in Bildanteilen */
 interface Marks {
   frame: Frame | null;
@@ -74,8 +80,9 @@ interface Marks {
   strokes: readonly (readonly UV[])[];
   path: readonly (readonly UV[])[];
   open: readonly UV[];
+  seeds: readonly Seed[];
 }
-const EMPTY: Marks = { frame: null, select: [], holes: [], strokes: [], path: [], open: [] };
+const EMPTY: Marks = { frame: null, select: [], holes: [], strokes: [], path: [], open: [], seeds: [] };
 
 let mode = $state<Mode>("threshold");
 let tool = $state<PreviewTool>("select");
@@ -113,20 +120,35 @@ const brushMax = $derived(Math.max(8, Math.round(Math.max(image.width, image.hei
 let objBlur = $state(DEFAULT_BRUSH.blur);
 let tolerate = $state(false);
 let painting = $state.raw<UV[]>([]);
+// Task_78: Randverfeinerung (Pinsel, Standard aus) und Räder als Kreise (Pinsel, KI)
+let brushRefine = $state(false);
+let wheels = $state(false);
+// KI: Modellzustand und letzte Maske
+type AiState =
+  | { kind: "idle" }
+  | { kind: "notice" }
+  | { kind: "loading"; pct: number }
+  | { kind: "running" }
+  | { kind: "error"; message: string };
+let ai = $state<AiState>({ kind: "idle" });
+/** Nutzer hat dem Laden zugestimmt bzw. Modell liegt schon im Cache */
+let aiAllowed = $state(false);
+let aiMask = $state.raw<ObjectMask | null>(null);
 // Nachfahren
 let snap = $state(true);
 // gemeinsam
 /** Detailgrad: Toleranz 0,25 … 8 px logarithmisch, Regler 0 … 100 (Standard 1 px) */
 let detailPos = $state(40);
 let minAreaPct = $state(DEFAULT_TRACE.minArea * 100);
-let fillByMode = $state<Record<Mode, boolean>>({ threshold: false, brush: false, path: false });
+let fillByMode = $state<Record<Mode, boolean>>({ threshold: false, brush: false, path: false, ai: true });
 let maxNodesText = $state("");
 let level = $state(false);
 let hideImage = $state(false);
 let opaque = $state(false);
 
 const fillHoles = $derived(fillByMode[mode]);
-const keep = "all" as const;
+/** KI: ein Objekt (größtes Teil), sonst alle Teile */
+const keep = $derived(mode === "ai" ? ("largest" as const) : ("all" as const));
 const detail = $derived(0.25 * 32 ** (detailPos / 100));
 const maxNodes = $derived.by(() => {
   const n = Number.parseInt(maxNodesText, 10);
@@ -140,16 +162,17 @@ const rgb = $derived(
 type Prep =
   | { mode: "threshold"; p: PreparedTrace }
   | { mode: "brush"; p: ObjectPrep }
+  | { mode: "ai"; p: ObjectPrep }
   | { mode: "path"; p: WirePrep };
 let prep = $state.raw<Prep | null>(null);
 $effect(() => {
   const m = mode;
   const frame = marks.frame;
   const o = { channel, color: rgb, invert, blur, maxSide: 1024, frame };
-  const ob = { blur: objBlur, maxSide: 1024 };
+  const ob = { blur: objBlur, maxSide: 1024, refine: m === "ai" || brushRefine };
   const timer = setTimeout(() => {
     if (m === "threshold") prep = { mode: m, p: prepareTrace(image, o) };
-    else if (m === "brush") prep = { mode: m, p: prepareBrush(image, ob) };
+    else if (m === "brush" || m === "ai") prep = { mode: m, p: prepareBrush(image, ob) };
     else prep = { mode: m, p: prepareWire(image, { frame }) };
   }, 60);
   return () => clearTimeout(timer);
@@ -163,9 +186,17 @@ $effect(() => {
   if (!pr) return;
   const minArea = minAreaPct / 100;
   const th = auto ? ("otsu" as const) : threshold;
-  const brush = { strokes: marks.strokes, radius: brushRadius, tolerateLightness: tolerate };
+  const brush = {
+    strokes: marks.strokes,
+    radius: brushRadius,
+    tolerateLightness: tolerate,
+    refine: brushRefine,
+    wheels: brushRefine && wheels,
+  };
   const path = marks.path;
   const sn = snap;
+  const mask = aiMask;
+  const wh = wheels;
   const timer = setTimeout(() => {
     const t0 = performance.now();
     if (pr.mode === "threshold") {
@@ -173,6 +204,13 @@ $effect(() => {
       if (auto) threshold = tp.threshold;
     } else if (pr.mode === "brush") {
       tp = traceParts(brushField(pr.p, brush), { threshold: 0.5, minArea });
+    } else if (pr.mode === "ai") {
+      tp = mask
+        ? traceParts(maskField(pr.p, mask, { wheels: wh, tolerateLightness: tolerate }), {
+            threshold: 0.5,
+            minArea,
+          })
+        : null;
     } else {
       const polys = path.map((z) => wireRing(pr.p, z, sn)).filter((c) => c.length >= 6);
       tp = { prep: pr.p, parts: partsOf(polys, 0), threshold: 0.5 };
@@ -180,6 +218,79 @@ $effect(() => {
     ms = performance.now() - t0;
   }, 60);
   return () => clearTimeout(timer);
+});
+
+// KI (Task_78): Modell im Cache? Sonst erst Größenhinweis; danach Maske je Klick-/Rahmenstand (Worker)
+let aiSize = $state(0);
+$effect(() => {
+  if (mode !== "ai" || aiAllowed) return;
+  let alive = true;
+  void (async () => {
+    const [{ sharedSamClient }, store] = await Promise.all([
+      import("../sam/client"),
+      import("../sam/model-store"),
+    ]);
+    aiSize = store.modelSize(store.EDGETAM_FILES);
+    const cached =
+      sharedSamClient().loaded ||
+      (await store.modelCached(store.EDGETAM_FILES, store.browserDeps()).catch(() => false));
+    if (!alive) return;
+    if (cached) aiAllowed = true;
+    else ai = { kind: "notice" };
+  })();
+  return () => {
+    alive = false;
+  };
+});
+const aiPrompt = $derived.by<SamPrompt>(() => {
+  const points = marks.seeds.map((q) => ({
+    x: q.p[0] * image.width,
+    y: q.p[1] * image.height,
+    label: q.label,
+  }));
+  const f = marks.frame;
+  // ohne Klick und Rahmen: Klick in die Bildmitte (Vorversuch: ganzes Bild als Rahmen greift daneben)
+  if (points.length === 0 && !f) points.push({ x: image.width / 2, y: image.height / 2, label: 1 as const });
+  return {
+    points,
+    ...(f
+      ? {
+          box: [f[0] * image.width, f[1] * image.height, f[2] * image.width, f[3] * image.height] as [
+            number,
+            number,
+            number,
+            number,
+          ],
+        }
+      : {}),
+  };
+});
+$effect(() => {
+  if (mode !== "ai" || !aiAllowed) return;
+  const prompt = aiPrompt;
+  let alive = true;
+  const timer = setTimeout(async () => {
+    try {
+      const { sharedSamClient } = await import("../sam/client");
+      const c = sharedSamClient();
+      if (!c.loaded) ai = { kind: "loading", pct: 0 };
+      const m = await c.segment(image, prompt, (l, t) => {
+        if (alive) ai = { kind: "loading", pct: t > 0 ? (100 * l) / t : 0 };
+      });
+      if (!alive) return;
+      aiMask = m;
+      ai = { kind: "idle" };
+    } catch (e) {
+      if (alive) ai = { kind: "error", message: e instanceof Error ? e.message : String(e) };
+    }
+  }, 80);
+  untrack(() => {
+    if (ai.kind !== "loading") ai = { kind: "running" };
+  });
+  return () => {
+    alive = false;
+    clearTimeout(timer);
+  };
 });
 
 // Stufe 3: Ergebnis (Auswahl, Löcher, Detail, Knotenziel, Boden) – billig, ohne Verzögerung
@@ -353,6 +464,8 @@ function onClick(p: UV, touch: boolean, scale: number) {
     const next = clickPick(tp, marks, p, (touch ? 12 : 6) / Math.max(1e-6, scale));
     if (next !== marks) commit({ ...marks, select: [...next.select], holes: [...next.holes] });
   } else if (tool === "pipette") sampleColor(p);
+  else if (tool === "object" || tool === "background")
+    commit({ ...marks, seeds: [...marks.seeds, { p, label: tool === "object" ? 1 : 0 }] });
   else if (tool === "anchor") {
     const first = marks.open[0];
     // Fangweite 8 (Touch 16) Bildschirmpixel um den ersten Anker
@@ -373,7 +486,7 @@ function setMode(m: Mode) {
   mode = m;
   // Teile unterscheiden sich je Verfahren: alte Auswahlpunkte würden ins Leere zeigen
   if (marks.select.length > 0 || marks.holes.length > 0) commit({ ...marks, select: [], holes: [] });
-  tool = m === "brush" ? "brush" : m === "path" ? "anchor" : "select";
+  tool = m === "brush" ? "brush" : m === "path" ? "anchor" : m === "ai" ? "object" : "select";
 }
 
 // Anker nachträglich ziehen: während des Ziehens ohne Verlaufseintrag, Loslassen = ein Schritt
@@ -397,19 +510,22 @@ function resizeBrush(factor: number) {
   brushRadius = Math.min(brushMax, Math.max(1, Math.round(brushRadius * factor) || 1));
 }
 
-const modeOptions: Mode[] = ["threshold", "brush", "path"];
+const modeOptions: Mode[] = ["threshold", "brush", "path", "ai"];
 const tools = $derived<PreviewTool[]>([
   "select",
+  ...(mode === "ai" ? (["object", "background"] as const) : []),
   ...(mode === "brush" ? (["brush"] as const) : (["frame"] as const)),
   ...(mode === "threshold" && channel === "color" ? (["pipette"] as const) : []),
   ...(mode === "path" ? (["anchor"] as const) : []),
 ]);
-const toolIcon: Record<PreviewTool, "select" | "rect" | "pin" | "freehand" | "nodes"> = {
+const toolIcon: Record<PreviewTool, "select" | "rect" | "pin" | "freehand" | "nodes" | "plus" | "minus"> = {
   select: "select",
   frame: "rect",
   pipette: "pin",
   brush: "freehand",
   anchor: "nodes",
+  object: "plus",
+  background: "minus",
 };
 
 const channelOptions = $derived([
@@ -455,6 +571,11 @@ function onKey(e: KeyboardEvent) {
     commit({ ...marks, open: marks.open.slice(0, -1) });
     return;
   }
+  if (e.key === "Backspace" && mode === "ai" && marks.seeds.length > 0) {
+    e.preventDefault();
+    commit({ ...marks, seeds: marks.seeds.slice(0, -1) });
+    return;
+  }
   if (e.key === "Backspace" && mode === "brush" && marks.strokes.length > 0) {
     e.preventDefault();
     commit({ ...marks, strokes: marks.strokes.slice(0, -1) });
@@ -472,6 +593,8 @@ function onKey(e: KeyboardEvent) {
     p: "pipette",
     b: "brush",
     n: "anchor",
+    o: "object",
+    h: "background",
   };
   const k = byKey[key];
   if (k && tools.includes(k)) {
@@ -497,7 +620,7 @@ function onKey(e: KeyboardEvent) {
       <div class="ed-trace-work">
         <div class="ed-trace-toolbar" role="toolbar" aria-label={t("trace.tools")}>
           {#each tools as k (k)}
-            <button class="icon-btn" type="button" aria-pressed={tool === k} title={t(`trace.tool.${k}`)} aria-label={t(`trace.tool.${k}`)} data-testid={`trace-tool-${k}`} onclick={() => (tool = k)}>
+            <button class="icon-btn" type="button" aria-pressed={tool === k} title={t(k === "object" ? "trace.tool.object.ai" : `trace.tool.${k}`)} aria-label={t(k === "object" ? "trace.tool.object.ai" : `trace.tool.${k}`)} data-testid={`trace-tool-${k}`} onclick={() => (tool = k)}>
               <Icon name={toolIcon[k]} />
             </button>
           {/each}
@@ -533,6 +656,7 @@ function onKey(e: KeyboardEvent) {
             closed={mode === "path" ? marks.path : []}
             open={mode === "path" ? marks.open : []}
             live={mode === "path" ? live : []}
+            seeds={mode === "ai" ? marks.seeds : []}
             {opaque}
             label={t("import.preview")}
             {onClick}
@@ -546,6 +670,21 @@ function onKey(e: KeyboardEvent) {
             {onAnchor}
           />
         </div>
+        {#if mode === "ai" && ai.kind !== "idle"}
+          <div class="ed-trace-ai" role="status" data-testid="trace-ai-status">
+            {#if ai.kind === "notice"}
+              <p class="help">{t("trace.ai.notice", { mb: formatNumber(aiSize / 1e6, locale, 1) })}</p>
+              <button class="btn btn--primary" type="button" data-testid="trace-ai-load" onclick={() => (aiAllowed = true)}>{t("trace.ai.load")}</button>
+            {:else if ai.kind === "loading"}
+              <p class="help">{t("trace.ai.loading", { p: formatInteger(Math.round(ai.pct), locale) })}</p>
+              <progress class="ed-trace-progress" max="100" value={ai.pct}></progress>
+            {:else if ai.kind === "running"}
+              <p class="help">{t("trace.ai.running")}</p>
+            {:else}
+              <p class="help ed-import-warn" role="alert" data-testid="trace-ai-error">{t("trace.ai.error", { msg: ai.message })}</p>
+            {/if}
+          </div>
+        {/if}
         <span class="ed-import-source" title={name}>{name} · {formatInteger(image.width, locale)} × {formatInteger(image.height, locale)} px</span>
         {#if result}
           <div class="ed-import-stats" data-testid="trace-stats">
@@ -570,7 +709,7 @@ function onKey(e: KeyboardEvent) {
           {#if result.angle !== 0}
             <p class="help" data-testid="trace-angle">{t("trace.levelAngle", { a: formatNumber(result.angle, locale, 1) })}</p>
           {/if}
-          {#if result.stats.parts === 0}
+          {#if result.stats.parts === 0 && mode !== "ai"}
             <p class="help ed-import-warn" role="alert" data-testid="trace-empty">{t(mode === "path" ? "trace.pathEmpty" : mode === "brush" ? "trace.brushEmpty" : "trace.empty")}</p>
           {/if}
         {/if}
@@ -624,6 +763,13 @@ function onKey(e: KeyboardEvent) {
             </div>
           </div>
           <Switch checked={tolerate} testid="trace-tolerate" onchange={(v) => (tolerate = v)}>{t("trace.tolerate")}</Switch>
+          <Switch checked={brushRefine} testid="trace-refine" onchange={(v) => (brushRefine = v)}>{t("trace.refine")}</Switch>
+          {#if brushRefine}
+            <Switch checked={wheels} testid="trace-wheels" onchange={(v) => (wheels = v)}>{t("trace.wheels")}</Switch>
+          {/if}
+        {:else if mode === "ai"}
+          <Switch checked={wheels} testid="trace-wheels" onchange={(v) => (wheels = v)}>{t("trace.wheels")}</Switch>
+          <Switch checked={tolerate} testid="trace-tolerate" onchange={(v) => (tolerate = v)}>{t("trace.tolerate")}</Switch>
         {:else}
           <Switch checked={snap} testid="trace-snap" onchange={(v) => (snap = v)}>{t("trace.snap")}</Switch>
         {/if}
@@ -668,7 +814,7 @@ function onKey(e: KeyboardEvent) {
             {/each}
           </fieldset>
         {/if}
-        <p class="help">{t(mode === "brush" ? "trace.help.brush" : mode === "path" ? "trace.help.path" : "trace.help")}</p>
+        <p class="help">{t(mode === "brush" ? "trace.help.brush" : mode === "path" ? "trace.help.path" : mode === "ai" ? "trace.help.ai" : "trace.help")}</p>
         {#if mode !== "path"}<p class="help">{t("trace.help.select")}</p>{/if}
       </div>
     </div>

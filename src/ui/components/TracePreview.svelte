@@ -2,7 +2,7 @@
 // Vorschau des Dialogs „Umrisse erkennen“ als Arbeitsfläche (Task_46): Bild, erkannte Teile (gewählt: Kern auf
 // Halo + Flächenschleier; nicht gewählt: gepunktet), Löcher (offen gestrichelt, gefüllt fein gepunktet), Rahmen
 // mit acht Griffen, Pinselstriche (Streifen) mit Pinselzeiger, Auswahl- und Ankermarken. Zoom (Rad, Spreizen), Verschieben (mittlere Taste,
-// Leertaste + Ziehen, zwei Finger). Alles achromatisch (docs/design.md, Grundsatz 2); Marken nach Form unterschieden.
+// Leertaste + Ziehen, zwei Finger). KI-Klicks (Task_78): Objekt = gefüllter Kreis, Hintergrund = Ring mit Kreuz. Alles achromatisch (docs/design.md, Grundsatz 2); Marken nach Form unterschieden.
 import type { Part, Poly } from "../../core/trace/geom";
 import type { Frame, TraceParts, TraceResult, UV } from "../../core/trace/trace";
 import {
@@ -17,7 +17,7 @@ import {
   zoomView,
 } from "../editor/trace-tools";
 
-export type PreviewTool = "select" | "frame" | "pipette" | "brush" | "anchor";
+export type PreviewTool = "select" | "frame" | "pipette" | "brush" | "anchor" | "object" | "background";
 
 let {
   bitmap,
@@ -36,6 +36,7 @@ let {
   closed,
   open,
   live,
+  seeds = [],
   opaque,
   label,
   onClick,
@@ -65,6 +66,8 @@ let {
   open: readonly UV[];
   /** Wege des offenen Zugs in Bildpixeln (zwischen den Ankern und zum Zeiger) */
   live: readonly (readonly [number, number])[];
+  /** KI-Klicks (Bildanteile): label 1 = Objekt, 0 = Hintergrund */
+  seeds?: readonly { p: UV; label: 0 | 1 }[];
   opaque: boolean;
   label: string;
   /** Klick in Bildanteilen; scale = Bildschirmpixel je Bildpixel (Fangweiten am Bildschirm) */
@@ -258,6 +261,27 @@ $effect(() => {
     ctx.lineTo(x - 4, y);
     ctx.closePath();
     stroke([], 1.5);
+  }
+  // KI-Klicks: Objekt gefüllter Kreis, Hintergrund Ring mit Kreuz
+  for (const q of seeds) {
+    const [x, y] = U(q.p);
+    ctx.beginPath();
+    ctx.arc(x, y, 5, 0, 2 * Math.PI);
+    if (q.label === 1) {
+      ctx.fillStyle = ink;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = halo;
+      ctx.stroke();
+    } else {
+      stroke([], 1.5);
+      ctx.beginPath();
+      ctx.moveTo(x - 3, y - 3);
+      ctx.lineTo(x + 3, y + 3);
+      ctx.moveTo(x + 3, y - 3);
+      ctx.lineTo(x - 3, y + 3);
+      stroke([], 1.5);
+    }
   }
   // Anker: Quadrate, erster Anker größer; offener Zug als Linie
   if (live.length > 1) {

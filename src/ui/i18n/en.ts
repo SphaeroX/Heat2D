@@ -1105,6 +1105,18 @@ export const en: Record<MessageKey, string> = {
   "trace.mode.object": "Object",
   "trace.mode.brush": "Brush",
   "trace.mode.path": "Trace by hand",
+  "trace.mode.ai": "AI (one click)",
+  "trace.tool.object.ai": "Click on the object (O)",
+  "trace.refine": "Refine edge",
+  "trace.wheels": "Wheels as circles (vehicle side view)",
+  "trace.ai.notice":
+    "AI detection downloads a model once (EdgeTAM, Apache-2.0, {mb} MB) from Hugging Face; afterwards it stays in the browser cache and works offline. The image never leaves the device.",
+  "trace.ai.load": "Download model",
+  "trace.ai.loading": "Downloading model … {p} %",
+  "trace.ai.running": "AI is detecting the object …",
+  "trace.ai.error": "AI detection failed: {msg}",
+  "trace.help.ai":
+    "Without a click the AI detects the object in the image centre or in the frame (R). A click on the object (O) picks it; if something is missing, click on it too; if something sticks to it (shadow, ground), add a background click (H). The edge is then refined onto the image edge. Backspace removes the last click.",
   "trace.tools": "Tools",
   "trace.tool.select": "Select (V)",
   "trace.tool.frame": "Frame (R)",
