@@ -1,6 +1,6 @@
 {
   "name": "heat2d-mcp",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "MCP server for Heat2D: lets an AI assistant build and run 2D heat-transfer simulations (conduction, convection, radiation) live in your browser – no installation.",
   "license": "MIT",
   "type": "module",

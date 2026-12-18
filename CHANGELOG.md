@@ -4,9 +4,24 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.8.0] – 2026-12-18
+
 ### Hinzugefügt
 
-- **KI-Verbindung ohne Installation:** Der MCP-Server lässt sich als npm-Paket starten (`npx -y heat2d-mcp`, Paket vorbereitet, noch nicht veröffentlicht) und öffnet Heat2D selbst im Browser – standardmäßig die vom Server mitgebrachte App, wahlweise die veröffentlichte Web-App. Neue Werkzeuge `heat2d_status`, `heat2d_open`, `heat2d_wait`; die App fragt „KI-Assistent möchte Heat2D steuern“ (Erlauben, Immer erlauben, Ablehnen) und verbindet sich über einen 10 Minuten gültigen Kopplungslink.
+- **Pfad-Werkzeug mit Linie, Spline und Bogen:** Gerade Strecken, Splines und Kreisbögen lassen sich in einem Zug mischen (L, S, Tab bzw. A für einen Drei-Punkt- oder tangentialen Bogen mit Radius-Anzeige). Der Übergang ist standardmäßig ein Knick, mit Umschalt glatt; der Umriss lässt sich am Startpunkt schließen.
+- **Ecken abrunden:** Verrundung oder Fase mit Radius für gewählte oder alle Ecken einer Form (`shape.fillet`).
+- **Offene Linien als Wand:** Ein Linienzug wird mit Umschalt+Enter zur Wand mit Dicke, Ausrichtung (links, Mitte, rechts) und Enden (stumpf, rund).
+- **Über Bildvorlagen nachzeichnen:** Bilder lassen sich sperren, halb durchsichtig zeigen und über eine bekannte Länge maßstäblich setzen (`image.scale`); Klicks über einem gesperrten Bild wählen es nie aus.
+- **Kantenfang (M):** Beim Nachzeichnen rasten Punkte an Bildkanten ein und Linien folgen der Kante (Alt = ohne Fang). Gesetzte Punkte lassen sich verschieben, einfügen (Strg+Klick) und löschen (Entf); nach dem Schließen bleibt der Umriss als Entwurf korrigierbar, bis Enter übernimmt.
+- **KI-Kontur mit einem Klick:** Im Dialog „Bild nachzeichnen“ erkennt das Modell EdgeTAM (Apache-2.0, ≈ 21 MB, lädt erst nach Zustimmung und läuft lokal im Browser) ein Objekt per Klick; der Rand wird auf die Bildkante verfeinert, Räder werden als Kreise erkannt (`image.trace mode:"ai"`).
+- **Konturen glätten:** Regler „Glätte“ im Nachzeichnen-Dialog und „Kontur glätten“ im Inspector machen aus Pixel-Zickzack echte Geraden und ruhige Kurven mit wenigen Knoten (`shape.smooth`, `image.trace smooth:true`).
+- **Beispiel „Kombi gegen Kleinbus im Windkanal“:** Projekt mit zwei Varianten im Maßstab 1:20 zeigt den größeren Nachlauf hinter dem steilen Heck.
+- **KI-Verbindung ohne Installation:** Der MCP-Server läuft als npm-Paket (`npx -y heat2d-mcp`) und öffnet Heat2D selbst im Browser – standardmäßig die vom Server mitgebrachte App, wahlweise die veröffentlichte Web-App. Neue Werkzeuge `heat2d_status`, `heat2d_open`, `heat2d_wait`; die App fragt „KI-Assistent möchte Heat2D steuern“ (Erlauben, Immer erlauben, Ablehnen) und verbindet sich über einen 10 Minuten gültigen Kopplungslink.
+
+### Geändert
+
+- Galerie: bis zu 25 Beispiele; Projekt-Beispiele in „Varianten und Optimierung“ dürfen Strömung und WebGPU nutzen.
+- `npm run licenses` formatiert `THIRD_PARTY_LICENSES.md` danach mit Biome.
 
 ## [1.7.0] – 2026-12-17
 

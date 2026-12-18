@@ -1,6 +1,6 @@
 {
   "name": "heat2d",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "description": "Interactive 2D simulator for heat conduction, convection and thermal radiation on the GPU (WebGPU).",
   "license": "MIT",
