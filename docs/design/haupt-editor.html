@@ -747,10 +747,14 @@
 .ed-trace-toolbar-gap { flex: 1; }
 .ed-trace-stage { width: 100%; height: 100%; min-height: 200px; background: var(--bg-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
 .ed-trace-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: default; }
-.ed-trace-canvas[data-tool="frame"], .ed-trace-canvas[data-tool="brush"], .ed-trace-canvas[data-tool="anchor"], .ed-trace-canvas[data-tool="pipette"] { cursor: crosshair; }
+.ed-trace-canvas[data-tool="frame"], .ed-trace-canvas[data-tool="brush"], .ed-trace-canvas[data-tool="anchor"], .ed-trace-canvas[data-tool="pipette"], .ed-trace-canvas[data-tool="object"], .ed-trace-canvas[data-tool="background"] { cursor: crosshair; }
 .ed-trace-canvas.is-pan { cursor: grab; }
 .ed-trace-hint { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: 0; }
 .ed-trace-nodes { width: 96px; justify-self: start; }
+/* Task_78: Status der KI-Erkennung (Hinweis vor dem Laden, Fortschritt, Fehler) */
+.ed-trace-ai { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.ed-trace-ai .help { margin: 0; flex: 1 1 240px; }
+.ed-trace-progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .ed-trace-parts { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-panel); }
 .ed-trace-parts legend { padding: 0 var(--space-1); }
 .ed-trace-parts-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-1); }
