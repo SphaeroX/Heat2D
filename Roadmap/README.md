@@ -14,7 +14,9 @@ Heat2D ist ein interaktiver 2D-Sandkasten für Wärmeleitung, Konvektion und Wä
 
 ## Aktueller Status
 
-Stand: 2026-12-18 – **Task_79 erledigt (Beispielprojekt „Kombi gegen Kleinbus im Windkanal“).** Galerie-Projekt mit zwei Varianten (Kategorie „Varianten und Optimierung“, WebGPU): zwei aus den Nutzerfotos nachgezeichnete, von Hand geglättete Silhouetten (Pfad aus Geraden/Splines/Radbögen, 24/23 Knoten, Abweichung Ø 1,3 px) als Windkanalmodelle 1:20, Einlass 0,10 m/s (Re ≈ 1700), Auftrieb aus, Lauf 20 s je Variante (GPU ≈ 50 s für beide). Plausibilität im GPU-Test: Durchsatz im unteren Nachlauf hinter dem Kleinbus −30 %, Geschwindigkeit über dem Dach +16 %. Fünf bestehende Galerie-Aufzählungstests mit Freigabe des Nutzers angepasst. Nächster Task: Task_80.
+Stand: 2026-12-18 – **Task_80 erledigt (Konturen glätten – gerade Linien und saubere Kurven).** Neue Pipeline `src/core/trace/smooth.ts`: Ecken auf zwei Skalen, Geraden als echte Strecken (TLS mit Bogentest), Kurven G1-stetig bzw. als Kreisbögen, Ecken scharf. Dialog „Bild nachzeichnen“: Regler „Glätte“ (statt Detailgrad, Standard 4 Arbeitspixel, alle Verfahren inkl. KI); Kantenfang-Weg geglättet (gerade Kante = eine Strecke); Inspector „Kontur glätten“ mit Vorschau und API `shape.smooth`; `image.trace` neu mit `smooth` (Standard false, bestehende Tests unverändert). Abnahme an den Nutzerfotos: 103 → 29 bzw. 168 → 42 Knoten bei gleicher mittlerer Abweichung (1,9/2,4 px), keine Stücke < 3 px. Nächster Task: Task_81.
+
+Davor: 2026-12-18 – **Task_79 erledigt (Beispielprojekt „Kombi gegen Kleinbus im Windkanal“).** Galerie-Projekt mit zwei Varianten (Kategorie „Varianten und Optimierung“, WebGPU): zwei aus den Nutzerfotos nachgezeichnete, von Hand geglättete Silhouetten (Pfad aus Geraden/Splines/Radbögen, 24/23 Knoten, Abweichung Ø 1,3 px) als Windkanalmodelle 1:20, Einlass 0,10 m/s (Re ≈ 1700), Auftrieb aus, Lauf 20 s je Variante (GPU ≈ 50 s für beide). Plausibilität im GPU-Test: Durchsatz im unteren Nachlauf hinter dem Kleinbus −30 %, Geschwindigkeit über dem Dach +16 %. Fünf bestehende Galerie-Aufzählungstests mit Freigabe des Nutzers angepasst. Nächster Task: Task_80.
 
 Davor: 2026-12-18 – **Task_78 erledigt (automatische Fahrzeugkontur aus Fotos, Option B).** Stufe 1 klassisch: Randverfeinerung im Band (seitenbewusste Kosten, zyklisches Viterbi), Räder als Kreise + Bodenlinie, ×2 unter 640 px; Pinsel-Schalter „Rand verfeinern“. Stufe 2: Verfahren **KI (ein Klick)** mit EdgeTAM (Apache-2.0, fp16 ≈ 20,6 MB) über `onnxruntime-web` (MIT, WASM, ein Thread) im Worker; Gewichte vom Hugging-Face-Konto des Herausgebers (Commit gepinnt, SHA-256, Cache Storage), Hinweis vor dem ersten Laden; ORT-WASM nicht im Vorab-Cache. API `image.trace` `mode: "ai"` (Host-Dienst `segmentImage`, kopflos `unavailable`). Abnahme an den Nutzerfotos: IoU ≈ 0,96, d̄ 1,6/2,4 px. Taskübergreifend: große, selten genutzte Dateien per `globIgnores` + Laufzeit-Cache, Modellgewichte mit eigener Prüfsumme statt im Service Worker. Nächster Task: Task_79.
 
@@ -103,7 +105,7 @@ Davor: **Task_71 erledigt (CPU-Modus beschleunigt) – Performance-Serie Task_64
 | 77 | Kantenfang beim Nachzeichnen über einem Bild (Zeichnen 6/8) | erledigt |
 | 78 | Automatische Fahrzeugkontur aus Fotos (Zeichnen 7/8) | erledigt |
 | 79 | Beispielprojekt Kombi gegen Kleinbus (Zeichnen 8/8) | erledigt |
-| 80 | Konturen glätten – gerade Linien und saubere Kurven (Zeichnen) | offen |
+| 80 | Konturen glätten – gerade Linien und saubere Kurven (Zeichnen) | erledigt |
 | 81 | MCP-Server ohne Installation (Browser koppeln) | offen |
 
 Status ist `offen`, `läuft` (Datei trägt das Präfix `RUN_`) oder `erledigt` (Datei liegt in `Archiv/`). Die Tabelle wird beim Archivieren eines Tasks aktualisiert.

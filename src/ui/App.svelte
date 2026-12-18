@@ -2040,6 +2040,14 @@ function filletAction(size: number | null, mode: FilletMode, pv: boolean) {
   }
   controller.fillet(size, mode, pv);
 }
+/** Kontur glätten aus dem Inspector (Task_80): Vorschau beim Scrubben, sonst ein Kommando über den Controller. */
+function smoothAction(tolerance: number | null, corners: boolean, pv: boolean) {
+  if (tolerance === null) {
+    preview = null;
+    return;
+  }
+  controller.smoothShape(tolerance, corners, pv);
+}
 /** Sperre der Auswahl umschalten (Strg+L, Menü; Task_27): eine gesperrte → alle entsperren, sonst Größe. */
 function toggleLockSelection() {
   const d = history.doc;
@@ -3668,6 +3676,7 @@ function openProps(id: string | null) {
       {nodeSelection}
       onShapeAction={shapeAction}
       onFillet={filletAction}
+      onSmooth={smoothAction}
       {outletPicking}
       onOutletPick={(on) => controller.setOutletPick(on)}
       brush={tool === "heat" ? { radius: brushRadius(), power: brushSettings.power } : null}
@@ -3851,6 +3860,7 @@ function openProps(id: string | null) {
               {nodeSelection}
               onShapeAction={shapeAction}
               onFillet={filletAction}
+              onSmooth={smoothAction}
               {outletPicking}
               onOutletPick={(on) => controller.setOutletPick(on)}
               brush={tool === "heat" ? { radius: brushRadius(), power: brushSettings.power } : null}

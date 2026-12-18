@@ -7,6 +7,7 @@ import { fitCubics } from "../scene/fit";
 import type { ImportOutline, ImportSource } from "../scene/import/types";
 import { type Cubic, cubicArea } from "../scene/path";
 import { hierarchy, type Part, type Poly, pointInPolygon, polyOf, signedArea } from "./geom";
+import { smoothContour } from "./smooth";
 
 type Pt = readonly [number, number];
 
@@ -55,6 +56,8 @@ export interface TraceSelection {
   maxNodes: number | null;
   /** längste untere Hüllkante waagerecht drehen (0,2° < |α| ≤ 15°) */
   levelGround: boolean;
+  /** Konturen glätten (Task_80): Geraden, G1-Kurven, Bögen, Ecken; Toleranz = Detailgrad. false = Vektorisierung aus Task_45 */
+  smooth: boolean;
 }
 
 export const DEFAULT_SELECTION: TraceSelection = {
@@ -64,6 +67,7 @@ export const DEFAULT_SELECTION: TraceSelection = {
   holes: [],
   maxNodes: null,
   levelGround: false,
+  smooth: false,
 };
 
 export const DEFAULT_TRACE: TraceOptions = {
@@ -526,6 +530,23 @@ export function vectorizeContour(c: Float64Array, tol: number): Cubic[] {
   return best;
 }
 
+/**
+ * Geschlossenes Polygon → geglättete Kubiken (Task_80, `smoothContour`). Flächensicherung: weicht die Fläche um mehr
+ * als ½·tol·Umfang + ½ px² ab, gilt die Vektorisierung aus Task_45 (`vectorizeContour`).
+ */
+export function smoothVectorize(c: Float64Array, tol: number): Cubic[] {
+  const r = smoothContour(c, { tolerance: tol });
+  const target = Math.abs(signedArea(c));
+  let perim = 0;
+  for (let k = 0; k < c.length; k += 2) {
+    const j = (k + 2) % c.length;
+    perim += Math.hypot((c[j] as number) - (c[k] as number), (c[j + 1] as number) - (c[k + 1] as number));
+  }
+  if (r.cubics.length < 2 || Math.abs(cubicsArea(r.cubics) - target) > 0.5 * tol * perim + 0.5)
+    return vectorizeContour(c, tol);
+  return r.cubics;
+}
+
 function fitContour(pts: readonly Pt[], tol: number): Cubic[] {
   const n = pts.length;
   const span = Math.max(2, 2 * tol);
@@ -734,7 +755,7 @@ export function traceResult(
       const p = parts[k] as Part;
       const open = p.holes.filter((_, h) => !sel.filled.has(`${k}:${h}`));
       const contours = [p.outer, ...open].map((q) => {
-        const cubics = vectorizeContour(q.c, tol).map(
+        const cubics = (o.smooth ? smoothVectorize(q.c, tol) : vectorizeContour(q.c, tol)).map(
           (c) => c.map((v, e) => (e % 2 ? prep.oy + v * prep.sy : prep.ox + v * prep.sx)) as unknown as Cubic,
         );
         nodes += cubics.length;

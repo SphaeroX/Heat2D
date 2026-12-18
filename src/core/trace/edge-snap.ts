@@ -4,8 +4,10 @@
 // Bild-Anmerkung (achsparallel gestreckt wie im Feld, keine Drehung). Kosten einmal je Bild vorbereitet, die
 // Wegekarte je Anker zwischengespeichert und nur so weit ausgebreitet, wie der Zeiger es verlangt.
 
+import type { Cubic } from "../scene/path";
 import { quantile } from "./color";
 import { LiveWire, localEdgeCost, prepareWire, refine, type WirePrep } from "./livewire";
+import { smoothPolyline } from "./smooth";
 import type { RgbaImage } from "./trace";
 
 /** Lage einer Bild-Anmerkung in der Welt: Mitte (x, y), Breite × Höhe (m, y nach oben) */
@@ -203,6 +205,23 @@ export class EdgeSnapper {
    * sind exakt a und b. Die Wegekarte von a bleibt für weitere Ziele erhalten.
    */
   path(a: readonly [number, number], b: readonly [number, number], tol: number): [number, number][] {
+    return this.wirePath(a, b, (img) => simplifyPolyline(img, tol));
+  }
+
+  /**
+   * Wie `path`, aber geglättet (Task_80, `smoothPolyline` mit Toleranz `tol` in Bildpixeln): gerade Stücke werden
+   * genau eine Strecke, gekrümmte Stücke G1-stetige Kurven bzw. Bögen, ausgegeben als Linienzug mit Sehnenfehler
+   * ≤ ¼ px (das Polygon-Werkzeug bleibt ein Polygon). Erster und letzter Punkt sind exakt a und b.
+   */
+  smoothPath(a: readonly [number, number], b: readonly [number, number], tol: number): [number, number][] {
+    return this.wirePath(a, b, (img) => flattenCubics(smoothPolyline(img, { tolerance: tol }), img));
+  }
+
+  private wirePath(
+    a: readonly [number, number],
+    b: readonly [number, number],
+    finish: (img: [number, number][]) => [number, number][],
+  ): [number, number][] {
     const { w, h, grad } = this.prep;
     const cost = this.cost;
     const wa = this.toWork(a);
@@ -222,9 +241,39 @@ export class EdgeSnapper {
     pts = refine(pts, grad, w, h, false);
     pts = smoothOpen(smoothOpen(pts));
     const img = pts.map((q) => this.toImage(q));
-    const out = simplifyPolyline(img, tol);
+    const out = finish(img);
     out[0] = ends[0] as [number, number];
     out[out.length - 1] = ends[1] as [number, number];
     return out;
   }
+}
+
+/** Sehnenfehler beim Abflachen geglätteter Kurven (Bildpixel) */
+const FLAT_ERR = 0.25;
+
+/**
+ * Kubiken → Linienzug: Strecken als ein Stück, Kurven gleichmäßig unterteilt mit n = ⌈√(6·M / (8·ε))⌉ (M = größte
+ * zweite Differenz der Kontrollpunkte, Fehlerschranke der gleichmäßigen Unterteilung). Ohne Kubik: Endpunkte des Wegs.
+ */
+function flattenCubics(cs: readonly Cubic[], img: readonly [number, number][]): [number, number][] {
+  if (cs.length === 0) return [img[0] as [number, number], img[img.length - 1] as [number, number]];
+  const c0 = cs[0] as Cubic;
+  const out: [number, number][] = [[c0[0], c0[1]]];
+  for (const c of cs) {
+    const line = c[2] === c[0] && c[3] === c[1] && c[4] === c[6] && c[5] === c[7];
+    const m = Math.max(
+      Math.hypot(c[0] - 2 * c[2] + c[4], c[1] - 2 * c[3] + c[5]),
+      Math.hypot(c[2] - 2 * c[4] + c[6], c[3] - 2 * c[5] + c[7]),
+    );
+    const n = line ? 1 : Math.max(1, Math.ceil(Math.sqrt((6 * m) / (8 * FLAT_ERR))));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const u = 1 - t;
+      out.push([
+        u * u * u * c[0] + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6],
+        u * u * u * c[1] + 3 * u * u * t * c[3] + 3 * u * t * t * c[5] + t * t * t * c[7],
+      ]);
+    }
+  }
+  return out;
 }

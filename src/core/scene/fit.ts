@@ -259,6 +259,17 @@ export function fitCubics(pts: readonly Pt[], tol: number, opts: { closed?: bool
   return out;
 }
 
+/**
+ * Wie `fitCubics` (offen), aber mit vorgegebenen Einheitstangenten (Task_80): `t1` zeigt am Anfang in Laufrichtung,
+ * `t2` am Ende zurück in die Kurve (Schneider-Konvention). Damit schließt die Anpassung G1-stetig an Nachbarstücke an.
+ */
+export function fitCubicsTangent(pts: readonly Pt[], tol: number, t1: Pt, t2: Pt): Cubic[] {
+  if (pts.length < 2) return [];
+  const out: Cubic[] = [];
+  fitRec(pts, 0, pts.length - 1, unit(t1), unit(t2), tol * tol, out);
+  return out;
+}
+
 // ---------- Strich → Pfad ----------
 
 function properCross(a: Pt, b: Pt, c: Pt, d: Pt): number | null {

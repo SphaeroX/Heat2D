@@ -446,6 +446,12 @@ export const en: Record<MessageKey, string> = {
   "shape.filletNodes": "Round {n} corners",
   "shape.filletHint":
     "Applies to corners between two straight edges. In node mode, Shift-click selects several nodes; without a selection, all corners. Drag “R” to preview.",
+  "shape.smooth": "Smooth outline",
+  "shape.smoothTolerance": "Tolerance",
+  "shape.smoothCorners": "Keep corners sharp",
+  "shape.smoothApply": "Smooth",
+  "shape.smoothHint":
+    "Near-straight runs become true straight segments, curves a few smooth arcs; every point stays roughly within the tolerance. Drag the slider to preview.",
   "shape.split": "Split",
   "shape.nodeCount": "Nodes",
   "shape.contourCount": "Contours",
@@ -476,6 +482,8 @@ export const en: Record<MessageKey, string> = {
     "Corners at curves were skipped – only corners between two straight edges are rounded.",
   "notice.fillet.none": "No corner between two straight edges found – nothing changed.",
   "notice.fillet.invalid": "The result would be invalid (self-intersection) – choose a smaller radius.",
+  "notice.smooth.invalid":
+    "The smoothed result would be invalid (self-intersection) – choose a smaller tolerance.",
   "notice.lock.locked": "The shape is locked – unlock it in the Inspector under “Lock” or with Ctrl+L.",
   "notice.template.locked": "The image is locked as a template – unlock it to move it.",
   "notice.boolean.empty": "The result is empty – nothing changed.",
@@ -1091,8 +1099,9 @@ export const en: Record<MessageKey, string> = {
   "trace.auto": "Automatic threshold (Otsu)",
   "trace.invert": "Invert (detect light parts)",
   "trace.blur": "Smoothing",
-  "trace.detail": "Detail",
-  "trace.detailHelp": "Curve-fitting tolerance in image pixels: less detail = fewer nodes",
+  "trace.detail": "Smoothness",
+  "trace.detailHelp":
+    "Outline smoothing tolerance in working pixels: higher = calmer lines, straight runs as segments, fewer nodes",
   "trace.minArea": "Minimum area",
   "trace.hideImage": "Hide image afterwards",
   "trace.help":

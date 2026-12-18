@@ -451,6 +451,12 @@ export const de = {
   "shape.filletNodes": "{n} Ecken abrunden",
   "shape.filletHint":
     "Gilt für Ecken zwischen zwei geraden Kanten. Im Knotenmodus wählt Umschalt-Klick mehrere Knoten; ohne Auswahl alle Ecken. „R“ ziehen zeigt die Vorschau.",
+  "shape.smooth": "Kontur glätten",
+  "shape.smoothTolerance": "Toleranz",
+  "shape.smoothCorners": "Ecken scharf halten",
+  "shape.smoothApply": "Glätten",
+  "shape.smoothHint":
+    "Gerade Abschnitte werden echte Strecken, Kurven wenige glatte Bögen; jeder Punkt bleibt etwa innerhalb der Toleranz. Regler ziehen zeigt die Vorschau.",
   "shape.split": "Trennen",
   "shape.nodeCount": "Knoten",
   "shape.contourCount": "Konturen",
@@ -480,6 +486,8 @@ export const de = {
     "Ecken an Kurven wurden übersprungen – nur Ecken zwischen zwei geraden Kanten werden abgerundet.",
   "notice.fillet.none": "Keine Ecke zwischen zwei geraden Kanten gefunden – nichts geändert.",
   "notice.fillet.invalid": "Das Ergebnis wäre ungültig (Überschneidung) – kleineren Radius wählen.",
+  "notice.smooth.invalid":
+    "Das geglättete Ergebnis wäre ungültig (Überschneidung) – kleinere Toleranz wählen.",
   "notice.lock.locked": "Die Form ist gesperrt – im Inspector unter „Sperren“ oder mit Strg+L freigeben.",
   "notice.template.locked": "Das Bild ist als Vorlage gesperrt – zum Verschieben entsperren.",
   "notice.boolean.empty": "Das Ergebnis ist leer – nichts geändert.",
@@ -1100,8 +1108,9 @@ export const de = {
   "trace.auto": "Schwelle automatisch (Otsu)",
   "trace.invert": "Invertieren (helle Teile erkennen)",
   "trace.blur": "Glättung",
-  "trace.detail": "Detailgrad",
-  "trace.detailHelp": "Toleranz der Kurvenanpassung in Bildpixeln: weniger Detail = weniger Knoten",
+  "trace.detail": "Glätte",
+  "trace.detailHelp":
+    "Toleranz der Konturglättung in Arbeitspixeln: höher = ruhigere Linien, gerade Stücke als Strecken, weniger Knoten",
   "trace.minArea": "Mindestfläche",
   "trace.hideImage": "Bild danach ausblenden",
   "trace.help":

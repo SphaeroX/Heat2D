@@ -7,7 +7,7 @@ import { flowingFluid, isAirMass, restingFluidShapes } from "../../core/scene/ai
 import type { Command } from "../../core/scene/commands";
 import { dissolveContainer, expandScene, fillLevel } from "../../core/scene/container";
 import type { FilletMode } from "../../core/scene/fillet";
-import { shapeArea } from "../../core/scene/geometry";
+import { shapeArea, shapeBounds } from "../../core/scene/geometry";
 import { GRAVITY_PRESETS, sceneGravity } from "../../core/scene/gravity";
 import { LOCK_ALL, LOCK_KINDS, type LockKind, shapeLock } from "../../core/scene/lock";
 import { edgeCount, edgeSegment, normalizeAngle, outletLocalAngle } from "../../core/scene/outlet";
@@ -109,6 +109,7 @@ let {
   nodeSelection = { node: null, segment: null },
   onShapeAction = () => {},
   onFillet = () => {},
+  onSmooth = () => {},
   outletPicking = false,
   onOutletPick = () => {},
   brush = null,
@@ -161,6 +162,8 @@ let {
   onShapeAction?: (a: ShapeAction) => void;
   /** Ecken abrunden (Task_74): Radius bzw. Abstand in m; preview = nur Vorschau, size null = Vorschau aus */
   onFillet?: (size: number | null, mode: FilletMode, preview: boolean) => void;
+  /** Kontur glätten (Task_80): Toleranz (null = Vorschau beenden), Ecken scharf, Vorschau */
+  onSmooth?: (tolerance: number | null, corners: boolean, preview: boolean) => void;
   /** Task_30: Modus „Austrittsfläche im Feld wählen“ aktiv bzw. umschalten */
   outletPicking?: boolean;
   onOutletPick?: (on: boolean) => void;
@@ -357,6 +360,18 @@ let nameDraft = $state<string | null>(null);
 let filletSize = $state(0.005);
 let filletMode = $state<FilletMode>("round");
 const filletNodes = $derived(nodeMode ? (nodeSelection.nodes?.length ?? 0) : 0);
+// Kontur glätten (Task_80): Toleranz je Form (Standard 0,3 % der längeren Seite, auf eine Stelle gerundet)
+let smoothSet = $state<{ id: string; v: number } | null>(null);
+let smoothCorners = $state(true);
+const smoothTol = $derived.by(() => {
+  if (!selected) return 0.001;
+  if (smoothSet?.id === selected.id) return smoothSet.v;
+  const b = shapeBounds(selected);
+  const v = 0.003 * Math.max(b.x1 - b.x0, b.y1 - b.y0);
+  if (!(v > 0)) return 0.001;
+  const e = 10 ** Math.floor(Math.log10(v));
+  return Math.round(v / e) * e;
+});
 const box = $derived(selected ? localBox(selected) : null);
 const material = $derived(selected ? doc.materials[selected.material] : undefined);
 const materialOptions = $derived(
@@ -1381,6 +1396,17 @@ function domain(axis: "width" | "height", v: number) {
               <button class="btn btn--sm" type="button" data-testid="fillet-apply" onclick={() => onFillet(filletSize, filletMode, false)}>{filletNodes > 0 ? t("shape.filletNodes", { n: filletNodes }) : t("shape.filletAll")}</button>
             </div>
             <p class="help">{t("shape.filletHint")}</p>
+          {/if}
+          {#if g.kind === "polygon" || g.kind === "path"}
+            <div class="field-row" data-testid="smooth">
+              <span class="label">{t("shape.smoothTolerance")}</span>
+              <UnitInput value={smoothTol} kind="length" {locale} showUnit label={t("shape.smoothTolerance")} min={1e-9} testid="smooth-tolerance" onScrub={(v) => onSmooth(v, smoothCorners, true)} onCommit={(v) => { if (selected) smoothSet = { id: selected.id, v }; onSmooth(null, smoothCorners, true); }} />
+            </div>
+            <Switch checked={smoothCorners} testid="smooth-corners" onchange={(v) => (smoothCorners = v)}>{t("shape.smoothCorners")}</Switch>
+            <div class="ed-shape-actions">
+              <button class="btn btn--sm" type="button" data-testid="smooth-apply" onclick={() => onSmooth(smoothTol, smoothCorners, false)}>{t("shape.smooth")}</button>
+            </div>
+            <p class="help">{t("shape.smoothHint")}</p>
           {/if}
           {#if nodeMode}
             <p class="help">{t("shape.nodesHint")}</p>

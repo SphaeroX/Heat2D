@@ -6,6 +6,7 @@
 // (Task_44, Material, Lage, eine Undo-Stufe). Gestaltung: docs/design.md „Umrisse erkennen“ und
 // „Konturauswahl und Nachfahren“, nur Tokens. Task_78: Verfahren KI (EdgeTAM im Worker, Modell beim ersten Gebrauch
 // nach Hinweis geladen), Maske → Randverfeinerung; Pinsel mit Schalter „Rand verfeinern“, Räder als Kreise.
+// Task_80: Regler „Glätte“ (statt Detailgrad) – alle Verfahren laufen durch die Konturglättung (`smooth: true`).
 
 import { untrack } from "svelte";
 import { brushField, DEFAULT_BRUSH, prepareBrush } from "../../core/trace/brush";
@@ -137,8 +138,8 @@ let aiMask = $state.raw<ObjectMask | null>(null);
 // Nachfahren
 let snap = $state(true);
 // gemeinsam
-/** Detailgrad: Toleranz 0,25 … 8 px logarithmisch, Regler 0 … 100 (Standard 1 px) */
-let detailPos = $state(40);
+/** Glätte (Task_80): Toleranz der Konturglättung 0,25 … 8 Arbeitspixel logarithmisch, Regler 0 … 100 (Standard 4 px) */
+let detailPos = $state(80);
 let minAreaPct = $state(DEFAULT_TRACE.minArea * 100);
 let fillByMode = $state<Record<Mode, boolean>>({ threshold: false, brush: false, path: false, ai: true });
 let maxNodesText = $state("");
@@ -305,7 +306,7 @@ const selection = $derived({
 const result = $derived.by<TraceResult | null>(() => {
   const p = tp;
   if (!p) return null;
-  return traceResult(p, { ...selection, detail: Math.max(mode === "path" ? 1 : 0, detail) });
+  return traceResult(p, { ...selection, smooth: true, detail: Math.max(mode === "path" ? 1 : 0, detail) });
 });
 const resolved = $derived(
   tp ? resolveSelection(tp, selection) : { parts: [], filled: new Set<string>(), unmatched: 0 },
@@ -777,7 +778,7 @@ function onKey(e: KeyboardEvent) {
         <div class="field-row">
           <span class="label" title={t("trace.detailHelp")}>{t("trace.detail")}</span>
           <div class="ed-trace-slider">
-            <input class="ed-trace-range" type="range" min="0" max="100" step="1" value={100 - detailPos} aria-label={t("trace.detail")} data-testid="trace-detail" oninput={(e) => (detailPos = 100 - Number((e.currentTarget as HTMLInputElement).value))} />
+            <input class="ed-trace-range" type="range" min="0" max="100" step="1" value={detailPos} aria-label={t("trace.detail")} data-testid="trace-detail" oninput={(e) => (detailPos = Number((e.currentTarget as HTMLInputElement).value))} />
             <span class="ed-trace-value">{formatNumber(detail, locale, 2)} px</span>
           </div>
         </div>

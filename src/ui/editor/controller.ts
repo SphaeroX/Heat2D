@@ -48,6 +48,7 @@ import {
   wallTolerance,
 } from "../../core/scene/wall";
 import { EdgeSnapper, type ImageBox, imageToWorld, worldToImage } from "../../core/trace/edge-snap";
+import { SmoothError, smoothGeometry } from "../../core/trace/smooth";
 import type { RgbaImage } from "../../core/trace/trace";
 import {
   autoNodes,
@@ -353,8 +354,8 @@ const TEXT_DEFAULT_PX = 16;
 const ANNOT_PX = { mouse: 2, pen: 4, touch: 12 } as const;
 /** Fangweite des Kantenfangs (Task_77), Bildschirmpixel */
 const MAGNET_PX = { mouse: 6, pen: 8, touch: 12 } as const;
-/** Toleranz der Vereinfachung des Live-Wire-Wegs, Bildpixel (Empfehlung Task_77: Detail 1 px) */
-const WIRE_TOL = 1;
+/** Toleranz der Glättung des Live-Wire-Wegs (Task_80, `smoothPath`), Bildpixel */
+const WIRE_TOL = 1.5;
 /** Zwischengespeicherte Kantenfang-Vorbereitungen (je Bildquelle) */
 const MAGNET_CACHE = 2;
 
@@ -2045,7 +2046,7 @@ export class EditorController {
     const { box, snapper } = ma;
     const W = snapper.width;
     const H = snapper.height;
-    const path = snapper.path(worldToImage(box, W, H, a), worldToImage(box, W, H, b), WIRE_TOL);
+    const path = snapper.smoothPath(worldToImage(box, W, H, a), worldToImage(box, W, H, b), WIRE_TOL);
     const out = path.slice(1).map((q) => imageToWorld(box, W, H, q));
     out[out.length - 1] = [b[0], b[1]];
     return out;
@@ -2945,6 +2946,51 @@ export class EditorController {
     else if (report.skipped.length > 0) this.host.notify?.("fillet.skipped");
     this.changed();
     return report;
+  }
+
+  /**
+   * Kontur der gewählten Form glätten (Task_80, `smoothGeometry`): Geraden werden Strecken, Kurven G1-stetig,
+   * Ecken bleiben scharf (`corners`). `preview`: nur Vorschau ohne Historie (Inspector-Regler), Fehler still. Sonst
+   * genau ein Kommando (eine Undo-Stufe); Hinweise `lock.locked` bzw. `smooth.invalid`.
+   * @returns Knotenzahl des Ergebnisses oder null, wenn nichts geändert wurde
+   */
+  smoothShape(tolerance: number, corners = true, preview = false): { nodes: number } | null {
+    const d = this.host.doc();
+    const s = d.shapes.find((x) => x.id === this.host.selected());
+    if (!s) return null;
+    const lock = shapeLock(s);
+    if (lock.size || lock.position) {
+      if (preview) this.host.preview(null);
+      else this.host.notify?.("lock.locked");
+      return null;
+    }
+    let geometry: PathGeometry;
+    try {
+      geometry = smoothGeometry(s.geometry, tolerance, corners);
+    } catch (e) {
+      if (!(e instanceof SmoothError)) throw e;
+      if (preview) this.host.preview(null);
+      else this.host.notify?.("smooth.invalid");
+      return null;
+    }
+    const cmd: Command = { type: "updateShape", id: s.id, changes: { geometry } };
+    let next: SceneDocument;
+    try {
+      next = applyCommand(d, cmd).doc;
+    } catch {
+      if (preview) this.host.preview(null);
+      else this.host.notify?.("smooth.invalid");
+      return null;
+    }
+    const nodes = geometry.contours.reduce((n, c) => n + c.length, 0);
+    if (preview) {
+      this.host.preview(next);
+      return { nodes };
+    }
+    this.host.preview(null);
+    this.host.commit(cmd);
+    this.changed();
+    return { nodes };
   }
 
   /** Zeigertyp des offenen Polygons (für Trefferradien in der Darstellung). */

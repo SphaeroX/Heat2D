@@ -773,6 +773,24 @@ Rundet Ecken zwischen zwei geraden Kanten ab (Task_74): Verrundung mit Radius (K
 await heat.call("shape.fillet", {"id":"rect-1","radius":"5 mm"});
 ```
 
+### `shape.smooth`
+
+Glättet die Kontur einer Form (Task_80): nahezu gerade Abschnitte werden echte Strecken, Kurven wenige G1-stetige Bézier-Stücke bzw. Kreisbögen, Ecken bleiben scharf (corners: false = alles glatt). Jeder Punkt der neuen Kontur liegt etwa ≤ tolerance von der alten, die Fläche ändert sich höchstens um ≈ tolerance × Umfang. Rechteck, Polygon und Ellipse werden zur Pfadform; eine Undo-Stufe.
+
+- Bearbeitung: ja
+- Rückgabe: { id, nodes } (Knotenzahl nach dem Glätten)
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | Text | ja | ID der Form |
+| `tolerance` | Zahl \| Text mit Einheit | ja | größte Abweichung von der bisherigen Kontur, > 0 (z. B. „1 mm“) [m oder Text mit Einheit] |
+| `corners` | true/false | nein | Ecken scharf erhalten (Standard true); false = überall tangential |
+| `force` | true/false | nein | true: Sperren der Form übergehen (Task_27); ohne wird eine gesperrte Änderung abgelehnt |
+
+```js
+await heat.call("shape.smooth", {"id":"rect-1","tolerance":"1 mm"});
+```
+
 ### `shape.lock`
 
 Sperrt oder entsperrt Größe, Lage und Drehung einer Form (Task_27; nicht genannte Sperren bleiben). Gesperrte Formen weisen Änderungen ab, außer mit force.
@@ -1299,6 +1317,7 @@ Erkennt die Umrisse eines Bilds im Feld und übernimmt sie als Pfadformen an der
 | `holes` | Liste von Liste von Zahl | nein | Punkte in Löchern: kehren fillHoles je Loch um |
 | `maxNodes` | Ganzzahl | nein | Knotenobergrenze über alle gewählten Teile (Toleranz wird bis 8 px erhöht) |
 | `levelGround` | true/false | nein | längste untere Hüllkante waagerecht drehen (0,2° … 15°) |
+| `smooth` | true/false | nein | Konturen glätten (Task_80): Geraden als Strecken, Kurven G1-stetig bzw. als Kreisbögen, Ecken scharf; Toleranz = detail (Dialog: 4 px). Standard false = Kurvenanpassung aus Task_45 |
 | `channel` | `luma` \\| `alpha` \\| `color` | nein | Kanal: luma = dunkel ist Vordergrund (Standard), alpha = deckend, color = weit weg von color |
 | `color` | Text | nein | Hintergrundfarbe #rrggbb für channel color (Standard #ffffff) |
 | `threshold` | Zahl | nein | Schwelle 0…1 auf dem Kanal (Standard: automatisch nach Otsu) |

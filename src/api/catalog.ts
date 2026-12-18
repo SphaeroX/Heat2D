@@ -99,6 +99,7 @@ import {
   wallFromSegments,
   wallTolerance,
 } from "../core/scene/wall";
+import { SmoothError, smoothGeometry } from "../core/trace/smooth";
 import { type Frame, type TraceResult, type TraceSelection, traceImage, type UV } from "../core/trace/trace";
 import { TEMP_UNITS } from "../core/units/units";
 import { FIELD_COLORMAP_NAMES } from "../render/colormap";
@@ -2110,6 +2111,37 @@ export const COMMANDS: readonly CommandDef[] = [
     },
   },
   {
+    name: "shape.smooth",
+    group: "shape",
+    edit: true,
+    summary:
+      "Glättet die Kontur einer Form (Task_80): nahezu gerade Abschnitte werden echte Strecken, Kurven wenige G1-stetige Bézier-Stücke bzw. Kreisbögen, Ecken bleiben scharf (corners: false = alles glatt). Jeder Punkt der neuen Kontur liegt etwa ≤ tolerance von der alten, die Fläche ändert sich höchstens um ≈ tolerance × Umfang. Rechteck, Polygon und Ellipse werden zur Pfadform; eine Undo-Stufe.",
+    params: {
+      id: { type: "string", description: "ID der Form" },
+      tolerance: L("größte Abweichung von der bisherigen Kontur, > 0 (z. B. „1 mm“)"),
+      corners: {
+        type: "boolean",
+        optional: true,
+        description: "Ecken scharf erhalten (Standard true); false = überall tangential",
+      },
+      force: FORCE,
+    },
+    returns: "{ id, nodes } (Knotenzahl nach dem Glätten)",
+    example: { id: "rect-1", tolerance: "1 mm" },
+    run: (ctx, p) => {
+      const s = findShape(ctx.host.doc(), p.id as string);
+      if (!p.force && shapeLock(s).size) throw lockedError(s, "size");
+      let g: ReturnType<typeof smoothGeometry>;
+      try {
+        g = smoothGeometry(s.geometry, p.tolerance as number, p.corners !== false);
+      } catch (e) {
+        throw e instanceof SmoothError ? reject(e.message) : e;
+      }
+      exec(ctx, { type: "updateShape", id: s.id, changes: { geometry: g } });
+      return { id: s.id, nodes: g.contours.reduce((n, c) => n + c.length, 0) };
+    },
+  },
+  {
     name: "shape.lock",
     group: "shape",
     edit: true,
@@ -3138,6 +3170,12 @@ export const COMMANDS: readonly CommandDef[] = [
         optional: true,
         description: "längste untere Hüllkante waagerecht drehen (0,2° … 15°)",
       },
+      smooth: {
+        type: "boolean",
+        optional: true,
+        description:
+          "Konturen glätten (Task_80): Geraden als Strecken, Kurven G1-stetig bzw. als Kreisbögen, Ecken scharf; Toleranz = detail (Dialog: 4 px). Standard false = Kurvenanpassung aus Task_45",
+      },
       channel: {
         type: "string",
         enum: ["luma", "alpha", "color"],
@@ -3239,6 +3277,7 @@ export const COMMANDS: readonly CommandDef[] = [
         ...(p.fillHoles !== undefined ? { fillHoles: p.fillHoles as boolean } : {}),
         ...(p.maxNodes !== undefined ? { maxNodes: p.maxNodes as number } : {}),
         ...(p.levelGround !== undefined ? { levelGround: p.levelGround as boolean } : {}),
+        ...(p.smooth !== undefined ? { smooth: p.smooth as boolean } : {}),
       };
       const common = {
         ...(frame !== undefined ? { frame: frame as unknown as Frame } : {}),
