@@ -9,14 +9,17 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 - **Feste Farbskala je Anzeigegröße:** Klick auf die Legende öffnet ein Popover mit Automatisch/Fest, Min/Max in der Anzeigeeinheit, „Aktuellen Bereich übernehmen“ und „Zurücksetzen“ – für Temperatur, Energie, Geschwindigkeit, Wirbelstärke, Markierung und die Feuchte-Ansichten getrennt. Die Skalen werden in der Szene gespeichert (neues optionales Feld `scene.colorScales`, ohne Versionssprung; Teilen-Link, Projektvarianten, Undo) und ändern weder Rechnung noch Ergebnis-Status. API: `view.set` mit `range` für die angezeigte Größe oder `scales` für mehrere, `view.get` meldet `scales`.
 - **Feste Skalen in Projekten:** Neue Varianten (Kopie, leer, 3D-Schnitte) übernehmen die festen Farbskalen ihrer Vorlage; „Auf alle Varianten übertragen“ im Skalen-Popover kopiert sie in alle übrigen Varianten (je Variante ein Rückgängig-Schritt; API `case.applyColorScales`).
 - **Vergleich je Größe:** Ergebnisse von Varianten speichern mit WebGPU zusätzlich reduzierte Felder von Energie, Geschwindigkeit, Wirbelstärke, Markierung und Feuchte (optionales Feld `result.fields`, im Budget von 512 KiB, ältere Ergebnisse bleiben gültig). Die Vergleichsansicht wählt die Größe der Feldbilder und des Differenzfelds und nutzt die feste Skala der Varianten (bei unterschiedlichen die der Bezugsvariante, mit Hinweis), sonst den gemeinsamen automatischen Bereich; die Legende zeigt „fest“ bzw. „auto“ und die Einheit.
+- **Variantenbericht mit Bildvergleich:** Neuer Abschnitt „Bildvergleich“ im Vergleichsbericht – je gewählter Größe die Feldbilder aller Varianten nebeneinander mit gemeinsamer bzw. fester Skala und Farbskala-Legende (Einheit, Grenzen, fest/auto), Hinweis statt Bild bei fehlendem Feld; Differenzfelder für die gewählten Größen. Im Berichtsdialog (Vergleich) lassen sich Größen, Sensoren und Kennwert-Gruppen wählen; die Auswahl wird im Projekt gespeichert (optionales Feld `compare.choice`) und gilt auch in der Vergleichsansicht (Kennwerte und Sensoren für Tabelle und Kurven). API: `report.compare { fields, sensors, groups }`, `case.compare { groups, sensors }`, `case.setCompare { choice }`.
 
 ### Geändert
 
+- Die Feldbilder des Vergleichsberichts nutzen dieselbe Skala wie die Vergleichsansicht (feste Skala der Varianten, sonst gemeinsamer Bereich).
 - Klick auf „auto/fest“ in der Legende friert den Bereich nicht mehr sofort ein, sondern öffnet das Skalen-Popover. Die bisher im Browser gespeicherte feste Temperaturskala (`heat2d.view`, `rangeMode: "fixed"`) wird verworfen.
 - **KI-Verbindung (MCP):** Ist nichts verbunden, zeigt der Dialog einen kopierfertigen Prompt, mit dem Claude (oder ein anderer Assistent) den MCP-Server per `npx -y heat2d-mcp` einrichtet und Heat2D koppelt; verbunden zeigt er nur noch „Verbunden“ und „Trennen“.
 
 ### Behoben
 
+- Die Vorschau des Vergleichsberichts brach ab, wenn eine Variante Szenenwerte (z. B. Materialien) gegenüber ihrer Vorlage geändert hatte.
 - Vergleichsansicht: Achsbeschriftungen der Sensorkurven sind gerundet (drei signifikante Stellen, so dass sich Anfang und Ende unterscheiden) statt z. B. „0,128455892205238“.
 
 ## [1.8.0] – 2026-12-18

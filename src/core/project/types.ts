@@ -2,6 +2,7 @@
 
 import type { SceneDocument } from "../scene/types";
 import type { Direction } from "./compare";
+import type { CompareChoice } from "./compare-choice";
 import type { CaseResult, RunSettings } from "./results";
 
 /**
@@ -59,6 +60,8 @@ export interface CompareSettings {
   reference?: string;
   /** Richtung je Zeilenschlüssel der Vergleichstabelle (fehlt: neutral) */
   directions?: Record<string, Direction>;
+  /** Task_85: Auswahl für Vergleichsbericht und -ansicht (Varianten, Bildgrößen, Sensoren, Kennwert-Gruppen) */
+  choice?: CompareChoice;
 }
 
 /** Projekt: geordnete Liste der Varianten (mindestens eine) und die aktive Variante. */

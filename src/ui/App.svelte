@@ -4205,8 +4205,15 @@ function openProps(id: string | null) {
         ...(project.compare?.reference !== undefined ? { reference: project.compare.reference } : {}),
         target: reportCompare?.target ?? null,
         snapshot: async (sel) =>
-          (await import("../api/report-compare")).compareReportInputFromHost(apiHost, { ...sel, target: null }),
+          (await import("../api/report-compare")).compareReportInputFromHost(apiHost, {
+            ids: sel.ids,
+            reference: sel.reference,
+            target: null,
+            choice: { fields: sel.fields },
+          }),
         runMissing: (ids) => runCasesUi({ ids }),
+        ...(project.compare?.choice ? { choice: project.compare.choice } : {}),
+        onChoice: (choice) => caseCall("case.setCompare", { ...(project.compare ?? {}), choice }),
       }}
       initialMode={reportCompare ? "compare" : "single"}
       onClose={() => {

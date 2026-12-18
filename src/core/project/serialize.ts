@@ -13,6 +13,7 @@ import {
 } from "../scene/serialize";
 import { decodeScene, SceneValidationError } from "../scene/validate";
 import type { Direction } from "./compare";
+import { CompareChoiceError, decodeCompareChoice, normalizeCompareChoice } from "./compare-choice";
 import { decodeModelJson } from "./models";
 import { decodeOrigin, projectFromScene } from "./project";
 import { decodeCaseResult, decodeRunSettings } from "./results";
@@ -128,11 +129,14 @@ function decodeCase(v: unknown, i: number, sceneVersion: number, units: unknown,
 
 const DIRECTIONS: readonly Direction[] = ["min", "max", "neutral"];
 
-/** Einstellungen der Vergleichsansicht (Task_52): `reference` Text, `directions` Schlüssel → min/max/neutral. */
+/**
+ * Einstellungen der Vergleichsansicht (Task_52): `reference` Text, `directions` Schlüssel → min/max/neutral;
+ * Task_85 `choice` (Auswahl, `decodeCompareChoice`).
+ */
 function decodeCompare(v: unknown, path = "compare"): CompareSettings {
   if (!isObj(v)) throw new ProjectFormatError(path, "muss ein Objekt sein");
   for (const k of Object.keys(v))
-    if (k !== "reference" && k !== "directions")
+    if (k !== "reference" && k !== "directions" && k !== "choice")
       throw new ProjectFormatError(`${path}.${k}`, "unbekanntes Feld");
   const c: CompareSettings = {};
   if (v.reference !== undefined) {
@@ -152,6 +156,15 @@ function decodeCompare(v: unknown, path = "compare"): CompareSettings {
       d[k] = x as Direction;
     }
     c.directions = d;
+  }
+  if (v.choice !== undefined) {
+    try {
+      const choice = normalizeCompareChoice(decodeCompareChoice(v.choice, `${path}.choice`));
+      if (choice) c.choice = choice;
+    } catch (e) {
+      if (e instanceof CompareChoiceError) throw new ProjectFormatError(e.path, e.reason);
+      throw e;
+    }
   }
   return c;
 }

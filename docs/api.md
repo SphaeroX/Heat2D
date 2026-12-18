@@ -441,6 +441,8 @@ Vergleichstabelle der Varianten (Task_52): Zeilen = Kennwerte (Feld, Körper, Se
 | `reference` | Text | nein | Bezugsvariante (Standard: gespeicherte, sonst erste) |
 | `ids` | Liste von Text | nein | gezeigte Varianten in dieser Reihenfolge (Standard: alle) |
 | `directions` | JSON | nein | Richtung je Zeilenschlüssel { "field.max": "min" } (min, max, neutral) |
+| `groups` | Liste von `field` \\| `body` \\| `sensor` \\| `balance` \\| `metric` | nein | Kennwert-Gruppen der Tabelle: field, body, sensor, balance, metric (Standard: gespeicherte Auswahl, sonst alle) |
+| `sensors` | Liste von Text | nein | Sensoren der Gruppe sensor (Standard: gespeicherte Auswahl, sonst alle) |
 | `difference` | Text | nein | Variante für das Differenzfeld |
 | `format` | `json` \\| `csv` | nein | json (Standard) oder csv (SI) |
 
@@ -450,15 +452,16 @@ await heat.call("case.compare", {"reference":"C1","directions":{"field.max":"min
 
 ### `case.setCompare`
 
-Speichert die Einstellungen der Vergleichsansicht im Projekt: Bezugsvariante und Richtung je Kennwert (min = kleiner ist besser, max = größer ist besser, neutral). Leere Angaben entfernen sie.
+Speichert die Einstellungen der Vergleichsansicht im Projekt: Bezugsvariante, Richtung je Kennwert (min = kleiner ist besser, max = größer ist besser, neutral) und seit Task_85 die Auswahl für Vergleichsansicht und Vergleichsbericht (choice: Varianten, Bildgrößen, Sensoren, Kennwert-Gruppen). Leere Angaben entfernen sie.
 
 - Bearbeitung: nein
-- Rückgabe: { reference?, directions? }
+- Rückgabe: { reference?, directions?, choice? }
 
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
 | `reference` | Text | nein | Bezugsvariante |
 | `directions` | JSON | nein | { Zeilenschlüssel: min\|max\|neutral } |
+| `choice` | JSON | nein | { cases?: [IDs], fields?: [temperature\|energy\|speed\|vorticity\|marker\|humidity\|mixingRatio\|dewPoint], sensors?: [IDs], groups?: [field\|body\|sensor\|balance\|metric] } – fehlende Felder = Standard (alle Varianten, Temperatur, alle Sensoren, alle Gruppen) |
 
 ```js
 await heat.call("case.setCompare", {"reference":"C1","directions":{"field.max":"min"}});
@@ -1656,13 +1659,16 @@ Vergleichsbericht über mehrere Varianten (Task_54): Kopf mit Projekt und Lauf-E
 | Parameter | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
 | `format` | `pdf` \\| `html` \\| `markdown` \\| `json` | ja | pdf, html, markdown (ZIP mit Bildern) oder json |
-| `ids` | Liste von Text | nein | Varianten in dieser Reihenfolge (mindestens zwei; Standard: alle) |
+| `ids` | Liste von Text | nein | Varianten in dieser Reihenfolge (mindestens zwei; Standard: gespeicherte Auswahl, sonst alle) |
 | `reference` | Text | nein | Bezugsvariante (Standard: gespeicherte, wenn gewählt, sonst die erste) |
+| `fields` | Liste von `temperature` \\| `energy` \\| `speed` \\| `vorticity` \\| `marker` \\| `humidity` \\| `mixingRatio` \\| `dewPoint` | nein | Task_85: Größen für den Bildvergleich und die Differenzbilder (Standard: gespeicherte Auswahl, sonst temperature; leer = keine Bilder). Größen ohne Ergebnisfeld erscheinen als Hinweis. |
+| `groups` | Liste von `field` \\| `body` \\| `sensor` \\| `balance` \\| `metric` | nein | Kennwert-Gruppen der Tabelle: field, body, sensor, balance, metric (Standard: gespeicherte Auswahl, sonst alle) |
+| `sensors` | Liste von Text | nein | Sensoren der Gruppe sensor (Standard: gespeicherte Auswahl, sonst alle) |
 | `target` | Text | nein | Zielgröße für die Rangfolge: Zeilenschlüssel wie bei case.compare (field.max, sensor.<id>, …) |
 | `direction` | `min` \\| `max` | nein | Richtung der Zielgröße: min = kleiner besser (Standard), max = größer besser |
 | `language` | `de` \\| `en` | nein | Sprache (Standard: die der App) |
 | `template` | `short` \\| `full` | nein | short = nur Übersicht, full = vollständig (Standard) |
-| `sections` | Liste von `head` \\| `overview` \\| `cases` \\| `differences` \\| `sensors` \\| `optimization` \\| `assumptions` \\| `notes` \\| `appendix` | nein | Abschnitte (statt der Vorlage): head, overview, cases, differences, sensors, optimization, assumptions, notes, appendix |
+| `sections` | Liste von `head` \\| `overview` \\| `images` \\| `cases` \\| `differences` \\| `sensors` \\| `optimization` \\| `assumptions` \\| `notes` \\| `appendix` | nein | Abschnitte (statt der Vorlage): head, overview, images, cases, differences, sensors, optimization, assumptions, notes, appendix |
 | `title` | Text | nein | Titel (Standard: Variantenvergleich) |
 | `author` | Text | nein | Autor |
 | `notes` | Text | nein | Notizen/Fazit (reiner Text) |

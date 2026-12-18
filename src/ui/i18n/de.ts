@@ -1559,6 +1559,20 @@ export const de = {
   "opt.empty": "Noch kein Lauf. Stellgrößen und Zielgröße wählen, dann „Starten“.",
   "opt.adopted": "{n} Variante(n) übernommen",
   "report.cmpSection.optimization": "Optimierung",
+  "report.cmpSection.images": "Bildvergleich",
+  "report.cmpFields": "Bilder: Größen",
+  "report.cmpFieldsHint":
+    "Feldbilder aller Varianten nebeneinander mit gemeinsamer bzw. fester Skala; Differenzbilder unter „Differenzfelder“.",
+  "report.cmpSensors": "Sensoren",
+  "report.cmpGroups": "Kennwerte",
+  "report.cmpChoiceSaved": "Die Auswahl wird im Projekt gespeichert und gilt auch in der Vergleichsansicht.",
+  "res.group.field": "Gebiet (max, Mittel, min)",
+  "res.group.body": "Körper",
+  "res.group.sensor": "Sensoren",
+  "res.group.balance": "Energiebilanz",
+  "res.group.metric": "Kennzahlen",
+  "res.groups": "Kennwerte",
+  "res.sensors": "Sensoren",
 } satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof de;

@@ -4,9 +4,14 @@
 // Feldbilder mit gemeinsamer Farbskala, Differenzfeld (divergierend um 0 K), Sensorkurven mit Strichmustern, CSV.
 // Task_84: Feldbilder und Differenzfeld je Größe (Temperatur, |u|, ω, Energie, Markierung, Feuchte – soweit die
 // Ergebnisse Felder haben), feste Skala aus den Szenen der Varianten (`compareScale`), sonst gemeinsamer Auto-Bereich.
+// Task_85: dieselbe Auswahl wie der Vergleichsbericht (`compare.choice`): Kennwert-Gruppen und Sensoren für Tabelle
+// und Kurven (hier umschaltbar, im Projekt gespeichert), erste gewählte Bildgröße als Startwert der Größe.
 // Gestaltung: docs/design.md, „Ergebnisse und Vergleich“; nur Tokens.
+
+import { untrack } from "svelte";
 import type { CaseRunState } from "../../api/case-results";
 import { formatAxisRange } from "../../core/format/number";
+import type { RowGroup } from "../../core/project/compare";
 import {
   type CompareRow,
   compareCsv,
@@ -14,6 +19,7 @@ import {
   type Direction,
   sortCases,
 } from "../../core/project/compare";
+import { choiceTableFilter, ROW_GROUPS } from "../../core/project/compare-choice";
 import { differenceField } from "../../core/project/field";
 import type { CaseResult, ResultStatus, RunSettings } from "../../core/project/results";
 import { RESULT_FIELD_NAMES, resultGrid } from "../../core/project/results";
@@ -100,9 +106,41 @@ const table = $derived(
     {
       ...(compare.reference ? { reference: compare.reference } : {}),
       ...(compare.directions ? { directions: compare.directions } : {}),
+      ...choiceTableFilter(compare.choice),
     },
   ),
 );
+// ---------------------------------------------------------------- Auswahl (Task_85)
+const groups = $derived(compare.choice?.groups ?? [...ROW_GROUPS]);
+const chosenSensors = $derived(compare.choice?.sensors ?? null);
+/** Sensoren aller Ergebnisse (Reihenfolge des ersten Auftretens) */
+const sensorOptions = $derived.by(() => {
+  const out: { id: string; name: string }[] = [];
+  for (const c of cases)
+    for (const s of c.result?.sensors ?? [])
+      if (!out.some((x) => x.id === s.id)) out.push({ id: s.id, name: s.name });
+  return out;
+});
+function setChoice(next: { groups?: RowGroup[]; sensors?: string[] | null }) {
+  const { groups: g, sensors: s, ...rest } = compare.choice ?? {};
+  const ng = next.groups ?? g;
+  const ns = next.sensors === undefined ? s : next.sensors;
+  const choice = {
+    ...rest,
+    ...(ng && ng.length < ROW_GROUPS.length ? { groups: ng } : {}),
+    ...(ns ? { sensors: ns } : {}),
+  };
+  onSetCompare({ ...compare, choice });
+}
+function toggleGroup(g: RowGroup, on: boolean) {
+  setChoice({ groups: ROW_GROUPS.filter((x) => (x === g ? on : groups.includes(x))) });
+}
+function toggleSensor(id: string, on: boolean) {
+  const all = sensorOptions.map((s) => s.id);
+  const cur = chosenSensors ?? all;
+  const next = all.filter((x) => (x === id ? on : cur.includes(x)));
+  setChoice({ sensors: next.length === all.length ? null : next });
+}
 const order = $derived(sortKey ? sortCases(table, sortKey) : table.cases.map((c) => c.id));
 const cols = $derived(order.map((id) => table.cases.findIndex((c) => c.id === id)));
 const nameOf = (id: string | null) => cases.find((c) => c.id === id)?.name ?? "";
@@ -182,7 +220,7 @@ const fieldOptions = $derived<ScaledField[]>([
   "temperature",
   ...RESULT_FIELD_NAMES.filter((f) => cases.some((c) => c.result?.fields?.[f])),
 ]);
-let fieldChoice = $state<ScaledField>("temperature");
+let fieldChoice = $state<ScaledField>(untrack(() => compare.choice?.fields?.[0] ?? "temperature"));
 const field = $derived<ScaledField>(fieldOptions.includes(fieldChoice) ? fieldChoice : "temperature");
 const FIELD_LABEL: Record<ScaledField, string> = {
   temperature: "view.fieldTemperature",
@@ -272,7 +310,7 @@ const curves = $derived(
       .filter((c): c is CompareCaseInput => !!c)
       .map((c) => ({ id: c.id, name: c.name, ...(c.result ? { result: c.result } : {}) })),
     CURVE,
-  ),
+  ).filter((s) => !chosenSensors || chosenSensors.includes(s.id)),
 );
 /** Achsenbereich „a … b“ gerundet (Task_83: sonst z. B. „0,128455892205238“), Temperatur in der Anzeigeeinheit */
 function curveRange(unit: string, y: readonly [number, number]): string {
@@ -383,6 +421,21 @@ function onKey(e: KeyboardEvent) {
             </button>
           {/if}
         </div>
+
+        <div class="ed-cmp-ctl" data-testid="compare-groups">
+          <span class="ed-cmp-label">{t("res.groups")}</span>
+          {#each ROW_GROUPS as g (g)}
+            <label class="check"><input type="checkbox" checked={groups.includes(g)} data-testid={`compare-group-${g}`} onchange={(e) => toggleGroup(g, (e.currentTarget as HTMLInputElement).checked)} />{t(`res.group.${g}`)}</label>
+          {/each}
+        </div>
+        {#if sensorOptions.length > 0}
+          <div class="ed-cmp-ctl" data-testid="compare-sensors">
+            <span class="ed-cmp-label">{t("res.sensors")}</span>
+            {#each sensorOptions as s (s.id)}
+              <label class="check"><input type="checkbox" checked={!chosenSensors || chosenSensors.includes(s.id)} data-testid={`compare-sensor-${s.id}`} onchange={(e) => toggleSensor(s.id, (e.currentTarget as HTMLInputElement).checked)} />{s.name}</label>
+            {/each}
+          </div>
+        {/if}
 
         <div class="ed-cmp-scroll">
           <table class="ed-cmp-table" data-testid="compare-table">

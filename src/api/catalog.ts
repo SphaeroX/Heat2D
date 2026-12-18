@@ -11,7 +11,13 @@ import {
   setAppearanceCommand,
 } from "../core/materials/assign";
 import { LIBRARY, libraryMaterial, searchMaterials } from "../core/materials/library";
-import { compareCsv, compareTable, type Direction } from "../core/project/compare";
+import { compareCsv, compareTable, type Direction, type RowGroup } from "../core/project/compare";
+import {
+  CompareChoiceError,
+  choiceTableFilter,
+  decodeCompareChoice,
+  ROW_GROUPS,
+} from "../core/project/compare-choice";
 import { diffScenes } from "../core/project/diff";
 import { differenceField } from "../core/project/field";
 import {
@@ -33,6 +39,7 @@ import {
   validImageSource,
 } from "../core/scene/annotations";
 import { BooleanError, type BooleanOp, booleanShapes, knifeShapes, splitShape } from "../core/scene/boolean";
+import { SCALED_FIELDS, type ScaledField } from "../core/scene/color-scales";
 import {
   type AnnotationChanges,
   applyCommand,
@@ -819,6 +826,32 @@ function directionsParam(v: unknown): Record<string, Direction> | undefined {
   return { ...(v as Record<string, Direction>) };
 }
 
+/** Task_85: Auswahl prüfen (case.setCompare { choice }); Fehler mit Pfad */
+function choiceParam(v: unknown) {
+  try {
+    return decodeCompareChoice(v, "choice");
+  } catch (e) {
+    if (e instanceof CompareChoiceError) throw reject(e.message);
+    throw e;
+  }
+}
+
+/** Task_85: Parameter groups/sensors der Vergleichstabelle */
+const TABLE_FILTER_PARAMS = {
+  groups: {
+    type: "array",
+    optional: true,
+    items: { type: "string", enum: ROW_GROUPS, description: "Kennwert-Gruppe" },
+    description: `Kennwert-Gruppen der Tabelle: ${ROW_GROUPS.join(", ")} (Standard: gespeicherte Auswahl, sonst alle)`,
+  },
+  sensors: {
+    type: "array",
+    optional: true,
+    items: { type: "string", description: "Sensor-ID" },
+    description: "Sensoren der Gruppe sensor (Standard: gespeicherte Auswahl, sonst alle)",
+  },
+} as const;
+
 function compareEntries(s: ProjectSession) {
   const settings = runSettingsOf(s.project);
   return s.project.cases.map((c) => ({
@@ -1241,6 +1274,7 @@ export const COMMANDS: readonly CommandDef[] = [
         optional: true,
         description: 'Richtung je Zeilenschlüssel { "field.max": "min" } (min, max, neutral)',
       },
+      ...TABLE_FILTER_PARAMS,
       difference: { type: "string", optional: true, description: "Variante für das Differenzfeld" },
       format: {
         type: "string",
@@ -1259,10 +1293,15 @@ export const COMMANDS: readonly CommandDef[] = [
       const stored = s.project.compare ?? {};
       const reference = (p.reference as string | undefined) ?? stored.reference;
       const directions = directionsParam(p.directions) ?? stored.directions;
+      const filter = choiceTableFilter(stored.choice);
+      const groups = (p.groups as RowGroup[] | undefined) ?? filter.groups;
+      const sensors = (p.sensors as string[] | undefined) ?? filter.sensors;
       const t = compareTable(compareEntries(s), {
         ...(reference !== undefined ? { reference } : {}),
         ...(ids ? { ids } : {}),
         ...(directions ? { directions } : {}),
+        ...(groups ? { groups } : {}),
+        ...(sensors ? { sensors } : {}),
       });
       if (p.format === "csv")
         return compareCsv(t, { caseName: (id) => s.project.cases.find((c) => c.id === id)?.name ?? id });
@@ -1296,20 +1335,28 @@ export const COMMANDS: readonly CommandDef[] = [
     name: "case.setCompare",
     group: "project",
     summary:
-      "Speichert die Einstellungen der Vergleichsansicht im Projekt: Bezugsvariante und Richtung je Kennwert (min = kleiner ist besser, max = größer ist besser, neutral). Leere Angaben entfernen sie.",
+      "Speichert die Einstellungen der Vergleichsansicht im Projekt: Bezugsvariante, Richtung je Kennwert (min = kleiner ist besser, max = größer ist besser, neutral) und seit Task_85 die Auswahl für Vergleichsansicht und Vergleichsbericht (choice: Varianten, Bildgrößen, Sensoren, Kennwert-Gruppen). Leere Angaben entfernen sie.",
     params: {
       reference: { type: "string", optional: true, description: "Bezugsvariante" },
       directions: { type: "json", optional: true, description: "{ Zeilenschlüssel: min|max|neutral }" },
+      choice: {
+        type: "json",
+        optional: true,
+        description:
+          "{ cases?: [IDs], fields?: [temperature|energy|speed|vorticity|marker|humidity|mixingRatio|dewPoint], sensors?: [IDs], groups?: [field|body|sensor|balance|metric] } – fehlende Felder = Standard (alle Varianten, Temperatur, alle Sensoren, alle Gruppen)",
+      },
     },
-    returns: "{ reference?, directions? }",
+    returns: "{ reference?, directions?, choice? }",
     example: { reference: "C1", directions: { "field.max": "min" } },
     run: ({ host }, p) => {
       const s = sessionOf(host);
       if (p.reference !== undefined) caseIds(s, [p.reference]);
       const directions = directionsParam(p.directions);
+      const choice = p.choice === undefined ? undefined : choiceParam(p.choice);
       s.setCompare({
         ...(p.reference !== undefined ? { reference: p.reference as string } : {}),
         ...(directions ? { directions } : {}),
+        ...(choice ? { choice } : {}),
       });
       return structuredClone(s.project.compare ?? {});
     },
@@ -4361,13 +4408,22 @@ export const COMMANDS: readonly CommandDef[] = [
         type: "array",
         items: { type: "string", description: "ID der Variante" },
         optional: true,
-        description: "Varianten in dieser Reihenfolge (mindestens zwei; Standard: alle)",
+        description:
+          "Varianten in dieser Reihenfolge (mindestens zwei; Standard: gespeicherte Auswahl, sonst alle)",
       },
       reference: {
         type: "string",
         optional: true,
         description: "Bezugsvariante (Standard: gespeicherte, wenn gewählt, sonst die erste)",
       },
+      fields: {
+        type: "array",
+        optional: true,
+        items: { type: "string", enum: SCALED_FIELDS, description: "Größe" },
+        description:
+          "Task_85: Größen für den Bildvergleich und die Differenzbilder (Standard: gespeicherte Auswahl, sonst temperature; leer = keine Bilder). Größen ohne Ergebnisfeld erscheinen als Hinweis.",
+      },
+      ...TABLE_FILTER_PARAMS,
       target: {
         type: "string",
         optional: true,
@@ -4430,6 +4486,11 @@ export const COMMANDS: readonly CommandDef[] = [
           ...(p.ids !== undefined ? { ids: p.ids as string[] } : {}),
           ...(p.reference !== undefined ? { reference: p.reference as string } : {}),
           target,
+          choice: {
+            ...(p.fields !== undefined ? { fields: p.fields as ScaledField[] } : {}),
+            ...(p.sensors !== undefined ? { sensors: p.sensors as string[] } : {}),
+            ...(p.groups !== undefined ? { groups: p.groups as RowGroup[] } : {}),
+          },
         },
         {
           ...defaultCompareOptions(language),

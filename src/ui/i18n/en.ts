@@ -1547,4 +1547,18 @@ export const en: Record<MessageKey, string> = {
   "opt.empty": "No run yet. Choose parameters and objective, then “Start”.",
   "opt.adopted": "{n} case(s) adopted",
   "report.cmpSection.optimization": "Optimization",
+  "report.cmpSection.images": "Image comparison",
+  "report.cmpFields": "Images: quantities",
+  "report.cmpFieldsHint":
+    "Field images of all variants side by side with a common or fixed scale; difference images under “Difference fields”.",
+  "report.cmpSensors": "Sensors",
+  "report.cmpGroups": "Values",
+  "report.cmpChoiceSaved": "The selection is saved in the project and also applies in the comparison view.",
+  "res.group.field": "Domain (max, mean, min)",
+  "res.group.body": "Bodies",
+  "res.group.sensor": "Sensors",
+  "res.group.balance": "Energy balance",
+  "res.group.metric": "Key figures",
+  "res.groups": "Values",
+  "res.sensors": "Sensors",
 };

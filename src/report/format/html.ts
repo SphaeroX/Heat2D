@@ -97,6 +97,20 @@ function block(m: ReportModel, b: Block): string {
       if (!f) return "";
       return `<figure><img alt="${esc(b.caption)}" width="${f.width}" height="${f.height}" src="data:image/png;base64,${base64(f.png)}"><figcaption>${esc(b.caption)}</figcaption></figure>`;
     }
+    case "figures": {
+      // Task_85: Bilder nebeneinander, umbrechend (Stil inline, damit das Stylesheet des Einzelberichts gleich bleibt)
+      const cols = Math.max(1, Math.min(3, b.items.length));
+      const cell = `margin: 0; flex: 0 0 calc(${(100 / cols).toFixed(2)}% - 6pt); break-inside: avoid;`;
+      const items = b.items
+        .map((it) => {
+          const f = it.index === null ? undefined : m.figures[it.index];
+          return f
+            ? `<figure style="${cell}"><img alt="${esc(it.caption)}" width="${f.width}" height="${f.height}" src="data:image/png;base64,${base64(f.png)}"><figcaption>${esc(it.caption)}</figcaption></figure>`
+            : `<figure style="${cell}"><p class="tone-warn">${esc(it.caption)}</p></figure>`;
+        })
+        .join("");
+      return `<div data-figures="${esc(b.id)}"><div style="display: flex; flex-wrap: wrap; gap: 6pt;">${items}</div><p class="meta">${esc(b.caption)}</p></div>`;
+    }
     case "svg":
       return `<figure data-svg="${esc(b.id)}">${b.svg}<figcaption>${esc(b.caption)}</figcaption></figure>`;
     case "verdict":

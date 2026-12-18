@@ -67,6 +67,10 @@ export interface CompareOptions {
   ids?: readonly string[];
   /** Richtung je Zeilenschlüssel (Standard neutral) */
   directions?: Readonly<Record<string, Direction>>;
+  /** Task_85: nur diese Kennwert-Gruppen (Standard: alle) */
+  groups?: readonly RowGroup[];
+  /** Task_85: nur diese Sensor-IDs in der Gruppe „sensor“ (Standard: alle) */
+  sensors?: readonly string[];
 }
 
 interface RowSpec {
@@ -179,7 +183,11 @@ export function compareTable(entries: readonly CompareEntry[], opts: CompareOpti
   for (const e of order)
     if (e.result) for (const s of specsOf(e.result)) if (!specs.has(s.key)) specs.set(s.key, s);
   const rank = (s: RowSpec) => ["field", "body", "sensor", "balance", "metric"].indexOf(s.group);
-  const keys = [...specs.values()].sort((a, b) => rank(a) - rank(b)).map((s) => s.key);
+  const keys = [...specs.values()]
+    .filter((s) => !opts.groups || opts.groups.includes(s.group))
+    .filter((s) => s.group !== "sensor" || !opts.sensors || opts.sensors.includes(s.key.slice(7)))
+    .sort((a, b) => rank(a) - rank(b))
+    .map((s) => s.key);
   const ref = shown.find((e) => e.id === reference);
   const rows = keys.map((key): CompareRow => {
     const s = specs.get(key) as RowSpec;

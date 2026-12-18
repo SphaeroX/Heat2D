@@ -4,6 +4,7 @@
 
 import type { SceneDocument } from "../scene/types";
 import { SceneValidationError } from "../scene/validate";
+import { normalizeCompareChoice } from "./compare-choice";
 import { type CaseResult, decodeRunSettings, type RunSettings } from "./results";
 import { decodeMeshSliceOrigin, isMeshSliceOrigin, MESH_SLICE_KIND } from "./slice-origin";
 import type { CaseOrigin, CompareSettings, Project, ProjectCase } from "./types";
@@ -308,6 +309,8 @@ export function setCompareSettings(p: Project, compare: CompareSettings): Projec
   if (compare.reference !== undefined) c.reference = compare.reference;
   if (compare.directions !== undefined && Object.keys(compare.directions).length > 0)
     c.directions = { ...compare.directions };
+  const choice = normalizeCompareChoice(compare.choice);
+  if (choice) c.choice = choice;
   const { compare: _c, ...rest } = p;
   return orderProject(Object.keys(c).length === 0 ? rest : { ...rest, compare: c });
 }

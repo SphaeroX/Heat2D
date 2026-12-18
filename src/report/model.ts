@@ -73,6 +73,8 @@ export type Block =
   | { kind: "text"; text: string; tone?: "info" | "warn" | "error" }
   | { kind: "list"; items: ListItem[] }
   | { kind: "figure"; index: number; caption: string }
+  /** Task_85: Bilder nebeneinander (umbrechend); `index: null` = Hinweis statt Bild (Text in `caption`) */
+  | { kind: "figures"; id: string; items: { index: number | null; caption: string }[]; caption: string }
   | { kind: "svg"; id: string; svg: string; width: number; height: number; caption: string }
   | { kind: "verdict"; level: AccuracyLevel; label: string; rows: VerdictRow[] };
 

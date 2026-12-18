@@ -1,11 +1,17 @@
 // Vergleichsbericht über die Kommando-API (Task_54): Auswahl prüfen, Eingabe aus der Projektsitzung, Bilder,
 // Modell, Formate. Ein Weg für Dialog, Skripte und MCP (der Dialog ruft report.compare).
 import { compareTable } from "../core/project/compare";
+import {
+  type CompareChoice,
+  chosenCaseIds,
+  normalizeCompareChoice,
+  resolveChoice,
+} from "../core/project/compare-choice";
 import { resultStatus, runSettingsOf } from "../core/project/results";
 import type { ProjectSession } from "../core/project/session";
 import { APP_VERSION } from "../core/version";
 import { buildCompareReport } from "../report/compare/build";
-import { compareFigures } from "../report/compare/figures";
+import { compareFigures, compareImageSets } from "../report/compare/figures";
 import type {
   CompareOptimization,
   CompareReportInput,
@@ -29,6 +35,14 @@ export interface CompareSelection {
   reference?: string;
   /** Zielgröße (Zeilenschlüssel) und Richtung; null/fehlt: keine Rangfolge */
   target?: CompareTarget | null;
+  /** Task_85: Bildgrößen, Sensoren, Kennwert-Gruppen; gesetzte Felder ersetzen die im Projekt gespeicherten */
+  choice?: CompareChoice;
+}
+
+/** Auswahl: ausdrücklich gesetzte Felder vor der im Projekt gespeicherten (`compare.choice`) */
+export function effectiveChoice(s: ProjectSession, sel: CompareSelection): CompareChoice | undefined {
+  const { cases: _c, ...stored } = s.project.compare?.choice ?? {};
+  return normalizeCompareChoice({ ...stored, ...(sel.choice ?? {}) });
 }
 
 const FIXED_KEYS = /^(field\.(max|mean|min)|balance\.(supplied|removed|relError))$/;
@@ -55,7 +69,8 @@ export function resolveSelection(
   sel: CompareSelection,
 ): { ids: string[]; reference: string; target: CompareTarget | null } {
   const p = s.project;
-  const ids = [...(sel.ids ?? p.cases.map((c) => c.id))];
+  const all = p.cases.map((c) => c.id);
+  const ids = [...(sel.ids ?? chosenCaseIds(p.compare?.choice, all) ?? all)];
   for (const id of ids) if (!p.cases.some((c) => c.id === id)) throw reject(`Variante „${id}“ gibt es nicht`);
   if (new Set(ids).size !== ids.length) throw reject("Jede Variante nur einmal wählen");
   if (ids.length < 2) throw reject("Ein Vergleichsbericht braucht mindestens zwei Varianten");
@@ -87,6 +102,17 @@ export function resolveSelection(
     )
       throw reject(`Zielgröße „${target.key}“ gibt es nicht (Schlüssel wie bei case.compare)`);
   }
+  for (const id of sel.choice?.sensors ?? [])
+    if (
+      !p.cases
+        .filter((c) => ids.includes(c.id))
+        .some(
+          (c) =>
+            (c.scene.sensors ?? []).some((x) => x.id === id) ||
+            (c.result?.sensors ?? []).some((x) => x.id === id),
+        )
+    )
+      throw reject(`Sensor „${id}“ gibt es in den gewählten Varianten nicht`);
   return { ids, reference, target };
 }
 
@@ -100,7 +126,16 @@ export async function compareReportInputFromHost(
   const { ids, reference, target } = resolveSelection(s, sel);
   const project = structuredClone(s.project);
   const colormap = host.viewSettings?.().colormap ?? "inferno";
+  const choice = effectiveChoice(s, sel);
   const figures = await compareFigures(project, ids, reference, colormap);
+  const images = await compareImageSets(
+    project,
+    ids,
+    reference,
+    colormap,
+    resolveChoice(choice).fields,
+    figures,
+  );
   const u = host.csvUnits();
   return {
     project,
@@ -117,6 +152,8 @@ export async function compareReportInputFromHost(
     now,
     checksum: await projectChecksum(project),
     optimization: optimizationOf(host, s),
+    ...(choice ? { choice } : {}),
+    images,
   };
 }
 

@@ -104,10 +104,8 @@ export function energyOf(
   return { e, range: energyRange(e) };
 }
 
-/** Anzeigeeinheit der Energiedichte: kJ/m³ bis 1 MJ/m³, darüber MJ/m³. */
-export function energyLegendUnit(max: number): { factor: number; unit: string } {
-  return Math.abs(max) > 1e6 ? { factor: 1e-6, unit: "MJ/m³" } : { factor: 1e-3, unit: "kJ/m³" };
-}
+/** Anzeigeeinheit der Energiedichte (seit Task_85 in src/render/scale-display.ts) */
+export { energyLegendUnit } from "../render/scale-display";
 
 /**
  * Feldleser am Zeiger (Task_33): Energiedichte der Zelle (J/m³), Geschwindigkeitsbetrag (m/s, MAC bilinear)

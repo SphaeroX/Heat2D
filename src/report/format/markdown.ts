@@ -77,8 +77,20 @@ export function reportMarkdownFiles(m: ReportModel): ReportFile[] {
         const f = m.figures[b.index];
         if (!f) return "";
         const path = `${img}/feld-${b.index + 1}.png`;
-        files.push({ path, bytes: f.png });
+        if (!files.some((x) => x.path === path)) files.push({ path, bytes: f.png });
         return `![${mdEscape(b.caption)}](${path})\n\n*${mdEscape(b.caption)}*`;
+      }
+      case "figures": {
+        // Task_85: Bilder in einer Zeile (Renderer brechen um), Bild je Index nur einmal im ZIP
+        const parts = b.items.map((it) => {
+          const f = it.index === null ? undefined : m.figures[it.index];
+          if (!f || it.index === null) return `*${mdEscape(it.caption)}*`;
+          const path = `${img}/feld-${it.index + 1}.png`;
+          if (!files.some((x) => x.path === path)) files.push({ path, bytes: f.png });
+          return `![${mdEscape(it.caption)}](${path})`;
+        });
+        const names = b.items.map((it) => mdEscape(it.caption)).join(" · ");
+        return `${parts.join(" ")}\n\n*${mdEscape(b.caption)}* (${names})`;
       }
       case "svg": {
         const path = `${img}/${b.id}.svg`;

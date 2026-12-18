@@ -146,6 +146,43 @@ function blockNode(m: ReportModel, b: Block, contentWidth: number): Node {
         margin: [0, 4, 0, 10],
       };
     }
+    case "figures": {
+      // Task_85: Bilder nebeneinander, je Zeile höchstens drei, Zeilen einzeln unteilbar
+      const cols = 3;
+      const gap = 6;
+      const w = (contentWidth - (cols - 1) * gap) / cols;
+      const caption = (text: string) => ({
+        text,
+        fontSize: S.small + 0.5,
+        color: C.textSecondary,
+        margin: [0, 2, 0, 0],
+      });
+      const rows: Node[] = [];
+      for (let i = 0; i < b.items.length; i += cols) {
+        const part = b.items.slice(i, i + cols);
+        rows.push({
+          columns: [
+            ...part.map((it) => {
+              const f = it.index === null ? undefined : m.figures[it.index];
+              return f
+                ? {
+                    width: w,
+                    stack: [
+                      { image: `data:image/png;base64,${base64(f.png)}`, width: Math.min(w, f.width) },
+                      caption(it.caption),
+                    ],
+                  }
+                : { width: w, stack: [{ text: it.caption, color: C.warn, fontSize: S.small + 0.5 }] };
+            }),
+            ...Array.from({ length: cols - part.length }, () => ({ width: w, text: "" })),
+          ],
+          columnGap: gap,
+          unbreakable: true,
+          margin: [0, 0, 0, 6],
+        });
+      }
+      return { stack: [...rows, caption(b.caption)], margin: [0, 4, 0, 10] };
+    }
     case "svg":
       return {
         stack: [

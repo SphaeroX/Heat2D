@@ -2,6 +2,7 @@
 // Eingabe ergibt dasselbe Modell (einziger Zeitstempel: input.now). Die Bilder liegen fertig in der Eingabe
 // (`compareFigures`), die Ausgabe übernehmen die Format-Schreiber des Einzelberichts.
 import { compareTable } from "../../core/project/compare";
+import { choiceTableFilter, resolveChoice } from "../../core/project/compare-choice";
 import { resultStatus, runSettingsOf } from "../../core/project/results";
 import { PROJECT_FILE_EXTENSION, serializeProject } from "../../core/project/serialize";
 import type { ProjectCase } from "../../core/project/types";
@@ -24,6 +25,7 @@ import {
   compareWarnings,
   differencesSection,
   headSection,
+  imagesSection,
   notesSection,
   overviewSection,
   sensorsSection,
@@ -39,21 +41,27 @@ export function compareContext(input: CompareReportInput, options: CompareReport
   const status = Object.fromEntries(cases.map((c) => [c.id, resultStatus(c, settings)]));
   const directions = { ...input.directions };
   if (input.target) directions[input.target.key] = input.target.direction;
-  const table = compareTable(
-    cases.map((c) => ({
-      id: c.id,
-      name: c.name,
-      status: status[c.id] ?? "missing",
-      ...(c.result ? { result: c.result } : {}),
-    })),
-    { reference: input.reference, directions },
-  );
+  const entries = cases.map((c) => ({
+    id: c.id,
+    name: c.name,
+    status: status[c.id] ?? "missing",
+    ...(c.result ? { result: c.result } : {}),
+  }));
+  // Task_85: Tabellen nach der Auswahl gefiltert, die Rangfolge nach der Zielgröße aus allen Zeilen
+  const rankTable = compareTable(entries, { reference: input.reference, directions });
+  const filter = choiceTableFilter(input.choice);
+  const table =
+    filter.groups || filter.sensors
+      ? compareTable(entries, { reference: input.reference, directions, ...filter })
+      : rankTable;
   return {
     input,
     options,
     lang,
     t: textsOf(lang),
     table,
+    rankTable,
+    choice: resolveChoice(input.choice),
     cases,
     status,
     name: (id) => p.cases.find((c) => c.id === id)?.name ?? id ?? "",
@@ -79,6 +87,10 @@ export function buildCompareReport(input: CompareReportInput, options: CompareRe
   const make: Record<CompareSectionId, () => ReportSection[]> = {
     head: () => [headSection(ctx)],
     overview: () => [overviewSection(ctx)],
+    images: () => {
+      const s = imagesSection(ctx);
+      return s ? [s] : [];
+    },
     cases: () => ctx.cases.map((c) => caseSection(ctx, c)),
     differences: () => [differencesSection(ctx)],
     sensors: () => [sensorsSection(ctx)],

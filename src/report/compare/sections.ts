@@ -4,18 +4,23 @@
 import { formatInteger, formatSimTime } from "../../core/format/number";
 import type { CompareRow, CompareTable } from "../../core/project/compare";
 import { sortCases } from "../../core/project/compare";
+import type { ResolvedChoice } from "../../core/project/compare-choice";
 import { diffScenes, type SceneDiff } from "../../core/project/diff";
 import { differenceField } from "../../core/project/field";
 import { sliceCaseName } from "../../core/project/mesh-slices";
 import { type CaseResult, type ResultStatus, resultField } from "../../core/project/results";
 import { isMeshSliceOrigin } from "../../core/project/slice-origin";
 import type { ProjectCase } from "../../core/project/types";
+import type { ScaledField } from "../../core/scene/color-scales";
 import { formatNumberLocale, formatQuantityValue } from "../../core/units/units";
+import { scaleDisplay } from "../../render/scale-display";
 import type { AccuracyLevel } from "../../sim/balance";
 import type { Block, Cell, ListItem, ReportAttachment, ReportSection } from "../model";
 import { levelKey, verdictRow } from "../sections/accuracy";
 import { reportDate } from "../sections/scene";
+import type { CompareImageSet } from "./figures";
 import { COMPARE_PLOT, compareSensorSvg } from "./graph";
+import { legendRange, legendSvg } from "./legend";
 import type { ChangeText, CompareReportInput, CompareReportOptions } from "./model";
 import { deltaText, relText, rowLabel, rowUnit, type T, valueText } from "./rows";
 import { sensorCurves } from "./view";
@@ -29,7 +34,12 @@ export interface CompareContext {
   options: CompareReportOptions;
   lang: "de" | "en";
   t: T;
+  /** Vergleichstabelle nach der Auswahl (Kennwert-Gruppen, Sensoren; Task_85) */
   table: CompareTable;
+  /** ungefilterte Tabelle für die Rangfolge nach der Zielgröße */
+  rankTable: CompareTable;
+  /** vervollständigte Auswahl (Bildgrößen, Sensoren, Gruppen) */
+  choice: ResolvedChoice;
   /** gezeigte Varianten in Reihenfolge */
   cases: ProjectCase[];
   status: Record<string, ResultStatus>;
@@ -147,7 +157,7 @@ export function overviewSection(ctx: CompareContext): ReportSection {
   const temp = input.units.temperature;
   const blocks: Block[] = [];
   const target = input.target;
-  const targetRow = target ? table.rows.find((r) => r.key === target.key) : undefined;
+  const targetRow = target ? ctx.rankTable.rows.find((r) => r.key === target.key) : undefined;
   const kv: Extract<Block, { kind: "kv" }>["rows"] = [
     { key: "reference", label: t("cmp.reference"), value: cell(ctx.name(table.reference)) },
   ];
@@ -166,7 +176,7 @@ export function overviewSection(ctx: CompareContext): ReportSection {
   if (!target) blocks.push({ kind: "text", text: t("cmp.noTarget") });
   else if (!targetRow) blocks.push({ kind: "text", text: t("cmp.targetUnknown", { key: target.key }) });
   else {
-    const order = sortCases(table, targetRow.key, target.direction === "max" ? "desc" : "asc");
+    const order = sortCases(ctx.rankTable, targetRow.key, target.direction === "max" ? "desc" : "asc");
     const better = (a: number, b: number) => (target.direction === "max" ? a > b : a < b);
     const values = targetRow.cells.filter((c) => c.value !== null).map((c) => c.value as number);
     const rows = order.map((id) => {
@@ -385,14 +395,17 @@ export function caseSection(ctx: CompareContext, c: ProjectCase): ReportSection 
     numeric: [false, true],
     rows: valueRows,
   });
-  if (r.sensors.length > 0) {
+  const sensors = ctx.choice.groups.includes("sensor")
+    ? r.sensors.filter((s) => !ctx.choice.sensors || ctx.choice.sensors.includes(s.id))
+    : [];
+  if (sensors.length > 0) {
     const cols = [t("sensors.name"), t("cmp.final"), t("sensors.mean"), t("sensors.min"), t("sensors.max")];
     blocks.push({
       kind: "table",
       id: "case-sensors",
       columns: cols,
       numeric: cols.map((_, i) => i > 0),
-      rows: r.sensors.map((s) => [
+      rows: sensors.map((s) => [
         { text: s.name, key: `sensor.${s.id}` },
         cell(sensorText(ctx, s.unit, s.value), s.value, s.unit),
         cell(sensorText(ctx, s.unit, s.mean), s.mean, s.unit),
@@ -403,7 +416,8 @@ export function caseSection(ctx: CompareContext, c: ProjectCase): ReportSection 
   }
   const b = r.balance;
   const power = (v: number) => `${formatNumberLocale(Number(v.toPrecision(4)), lang, "auto")}${NBSP}W/m`;
-  if (b)
+  const showBalance = ctx.choice.groups.includes("balance"); // Task_85: Gruppe „Bilanz“
+  if (showBalance && b)
     blocks.push({
       kind: "kv",
       rows: [
@@ -418,7 +432,7 @@ export function caseSection(ctx: CompareContext, c: ProjectCase): ReportSection 
         },
       ],
     });
-  else blocks.push({ kind: "text", text: t("cmp.noBalance") });
+  else if (showBalance) blocks.push({ kind: "text", text: t("cmp.noBalance") });
   const a = r.accuracy;
   if (a.level !== "none")
     blocks.push({
@@ -443,11 +457,13 @@ export function caseSection(ctx: CompareContext, c: ProjectCase): ReportSection 
 export function differencesSection(ctx: CompareContext): ReportSection {
   const { t, input, table } = ctx;
   const blocks: Block[] = [];
+  const fields = ctx.choice.fields;
   const ref = ctx.cases.find((c) => c.id === table.reference);
   const fb = ref?.result ? resultField(ref.result) : null;
   const others = ctx.cases.filter((c) => c.id !== table.reference);
   if (others.length === 0) blocks.push({ kind: "text", text: t("cmp.diffNone") });
-  for (const c of others) {
+  else if (fields.length === 0) blocks.push({ kind: "text", text: t("cmp.diffNoFields") });
+  for (const c of fields.includes("temperature") ? others : []) {
     const k = input.figureIndex.diff[c.id];
     const f = k === undefined ? undefined : input.figures[k];
     if (k !== undefined && f) {
@@ -464,15 +480,108 @@ export function differencesSection(ctx: CompareContext): ReportSection {
     const domain = fa && fb && !differenceField(fa, fb).ok;
     blocks.push({ kind: "text", text: t(domain ? "cmp.diffDomain" : "cmp.diffMissing", { a: c.name }) });
   }
+  // Task_85: Differenzbilder der übrigen gewählten Größen nebeneinander
+  for (const set of input.images ?? [])
+    if (set.field !== "temperature" && fields.includes(set.field) && others.length > 0)
+      blocks.push(diffGrid(ctx, set, others));
   return { id: "differences", title: t("cmp.section.differences"), blocks };
+}
+
+/** Abstand ±v in der Anzeigeeinheit der Größe (Temperatur, Taupunkt: K bzw. °F) */
+function spanText(ctx: CompareContext, field: ScaledField, v: number): string {
+  const temp = ctx.input.units.temperature;
+  const d = scaleDisplay(field, temp, { min: -v, max: v });
+  const x = d.toDisplay(v) - d.toDisplay(0);
+  const unit = (field === "temperature" || field === "dewPoint") && temp !== "°F" ? "K" : d.unit;
+  return `±${formatNumberLocale(Number(x.toPrecision(3)), ctx.lang, "auto")}${NBSP}${unit}`;
+}
+
+const qtyText = (ctx: CompareContext, f: ScaledField) => ctx.t(`cmp.qty.${f}`);
+
+function diffGrid(ctx: CompareContext, set: CompareImageSet, others: readonly ProjectCase[]): Block {
+  const { t, input } = ctx;
+  const b = ctx.name(ctx.table.reference);
+  return {
+    kind: "figures",
+    id: `diff-${set.field}`,
+    items: others.map((c) => {
+      const k = set.diff[c.id];
+      if (typeof k === "number")
+        return {
+          index: k,
+          caption: t("cmp.diffItem", {
+            a: c.name,
+            b,
+            v: spanText(ctx, set.field, input.figures[k]?.hi ?? 0).slice(1),
+          }),
+        };
+      if (k === "domain") return { index: null, caption: t("cmp.diffItemDomain", { a: c.name }) };
+      return { index: null, caption: t(c.result ? "cmp.imgNoField" : "cmp.imgMissing", { name: c.name }) };
+    }),
+    caption: t("cmp.diffGridCaption", { qty: qtyText(ctx, set.field), ref: b }),
+  };
+}
+
+// ------------------------------------------------------------------ Bildvergleich (Task_85)
+
+/** Feldbilder je gewählter Größe nebeneinander mit Legende (gemeinsame bzw. feste Skala); null ohne Bildsätze */
+export function imagesSection(ctx: CompareContext): ReportSection | null {
+  const { t, lang, input } = ctx;
+  const sets = (input.images ?? []).filter((s) => ctx.choice.fields.includes(s.field));
+  if (sets.length === 0) return null;
+  const blocks: Block[] = [];
+  for (const set of sets) {
+    const qty = qtyText(ctx, set.field);
+    if (!set.scale) {
+      blocks.push({ kind: "text", text: t("cmp.imgNone", { qty }) });
+      continue;
+    }
+    const mode = t(set.scale.fixed ? "cmp.scaleFixed" : "cmp.scaleAuto");
+    blocks.push({
+      kind: "figures",
+      id: `images-${set.field}`,
+      items: ctx.cases.map((c) => {
+        const k = set.images[c.id];
+        if (k === undefined)
+          return {
+            index: null,
+            caption: t(c.result ? "cmp.imgNoField" : "cmp.imgMissing", { name: c.name }),
+          };
+        const stale = ctx.status[c.id] === "stale";
+        return { index: k, caption: stale ? `${c.name} · ${t("cmp.status.stale")}` : c.name };
+      }),
+      caption: t("cmp.imagesCaption", { qty, mode }),
+    });
+    const r = legendRange(set.field, input.units.temperature, set.scale.min, set.scale.max, lang);
+    const g = legendSvg({
+      colormap: set.colormap,
+      label: t("cmp.legendLabel", { qty, unit: r.unit, mode }),
+      lo: r.lo,
+      hi: r.hi,
+    });
+    blocks.push({
+      kind: "svg",
+      id: `legend-${set.field}`,
+      ...g,
+      caption: t("cmp.legendCaption", { qty, mode, lo: r.lo, hi: r.hi }),
+    });
+    if (set.scale.mixed)
+      blocks.push({
+        kind: "text",
+        text: t(set.scale.fixed ? "cmp.scaleMixedRef" : "cmp.scaleMixedAuto"),
+        tone: "warn",
+      });
+  }
+  return { id: "images", title: t("cmp.section.images"), blocks };
 }
 
 export function sensorsSection(ctx: CompareContext): ReportSection {
   const { t, input } = ctx;
+  const shown = ctx.choice.sensors;
   const curves = sensorCurves(
     ctx.cases.map((c) => ({ id: c.id, name: c.name, ...(c.result ? { result: c.result } : {}) })),
     COMPARE_PLOT,
-  );
+  ).filter((c) => !shown || shown.includes(c.id));
   const blocks: Block[] = [];
   for (const c of curves) {
     if (!c.lines.some((l) => l.d.includes("L"))) continue;

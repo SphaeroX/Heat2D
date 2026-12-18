@@ -7,16 +7,19 @@
 // und in `build.ts` einen Erzeuger in `make` anlegen (so geschehen für „optimization“, Task_55).
 
 import type { CompareRow, Direction } from "../../core/project/compare";
+import type { CompareChoice } from "../../core/project/compare-choice";
 import type { SceneDiff } from "../../core/project/diff";
 import type { Project } from "../../core/project/types";
 import type { SceneDocument } from "../../core/scene/types";
 import type { TempUnit } from "../../core/units/units";
 import type { Paper, ReportFigure, TemplateId } from "../model";
 import type { ReportLanguage } from "../texts";
+import type { CompareImageSet } from "./figures";
 
 export const COMPARE_SECTION_IDS = [
   "head",
   "overview",
+  "images",
   "cases",
   "differences",
   "sensors",
@@ -84,6 +87,10 @@ export interface CompareReportInput {
   checksum: string;
   /** Task_55: letzter abgeschlossener Lauf des Optimierers bzw. der Parameterstudie; fehlt/null = kein Abschnitt */
   optimization?: CompareOptimization | null;
+  /** Task_85: Auswahl (Bildgrößen, Sensoren, Kennwert-Gruppen); fehlt = Standard (bisheriger Bericht) */
+  choice?: CompareChoice;
+  /** Task_85: Bildsätze je gewählter Größe (`compareImageSets`); fehlt = kein Abschnitt „Bildvergleich“ */
+  images?: CompareImageSet[];
 }
 
 /** Lauf des Optimierers für den Bericht (aus `optimizeState`, Werte SI; Auswahllisten mit Anzeigenamen). */

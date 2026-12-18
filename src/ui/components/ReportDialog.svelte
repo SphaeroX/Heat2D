@@ -5,9 +5,19 @@
 // Gestaltung: Dialog-Komponenten aus dem Design-System, nur Tokens (docs/design.md, „Berichte“).
 // Task_54: Umschalter „Diese Variante | Vergleich“ (nur bei mehr als einer Variante): Varianten, Bezug, Zielgröße
 // mit Richtung, „Fehlende jetzt rechnen“; Vorschau = Vergleichsbericht (report.compare).
+// Task_85: Auswahl, was verglichen wird – Bildgrößen (nur mit Ergebnisfeld), Sensoren, Kennwert-Gruppen; gemerkt
+// im Projekt (`compare.choice`, gilt auch in der Vergleichsansicht).
 import { onMount, untrack } from "svelte";
 import { formatSimTime } from "../../core/format/number";
-import type { ResultStatus } from "../../core/project/results";
+import type { RowGroup } from "../../core/project/compare";
+import {
+  type CompareChoice,
+  chosenCaseIds,
+  ROW_GROUPS,
+  resolveChoice,
+} from "../../core/project/compare-choice";
+import type { ResultFieldName, ResultStatus } from "../../core/project/results";
+import { SCALED_FIELDS, type ScaledField } from "../../core/scene/color-scales";
 import { buildReport } from "../../report/build";
 import { buildCompareReport, compareContext } from "../../report/compare/build";
 import {
@@ -44,8 +54,13 @@ export interface CompareSource {
   reference?: string;
   /** Zielgröße beim Öffnen (z. B. Sortierzeile der Vergleichsansicht) */
   target?: CompareTarget | null;
-  snapshot: (sel: { ids: string[]; reference: string }) => Promise<CompareReportInput>;
+  /** Task_85: Bildgrößen gehen in die Momentaufnahme ein (Bilder je Größe) */
+  snapshot: (sel: { ids: string[]; reference: string; fields: ScaledField[] }) => Promise<CompareReportInput>;
   runMissing: (ids: string[]) => Promise<void>;
+  /** Task_85: gespeicherte Auswahl (Projekt `compare.choice`) */
+  choice?: CompareChoice;
+  /** Task_85: Auswahl merken (Projekt) */
+  onChoice?: (c: CompareChoice) => void;
 }
 
 let {
@@ -100,7 +115,17 @@ const canCompare = $derived((compare?.cases.length ?? 0) > 1);
 let mode = $state<Mode>(
   untrack(() => (initialMode === "compare" && (compare?.cases.length ?? 0) > 1 ? "compare" : "single")),
 );
-let cmpIds = $state<string[]>(untrack(() => compare?.cases.map((c) => c.id) ?? []));
+const initChoice = untrack(() => resolveChoice(compare?.choice));
+let cmpIds = $state<string[]>(
+  untrack(() => {
+    const all = compare?.cases.map((c) => c.id) ?? [];
+    const stored = chosenCaseIds(compare?.choice, all);
+    return stored ? all.filter((id) => stored.includes(id)) : all;
+  }),
+);
+let cmpFields = $state<ScaledField[]>(initChoice.fields);
+let cmpSensors = $state<string[] | null>(initChoice.sensors);
+let cmpGroups = $state<RowGroup[]>(initChoice.groups);
 let cmpReference = $state(
   untrack(() => {
     const ids = compare?.cases.map((c) => c.id) ?? [];
@@ -114,7 +139,8 @@ let cmpDirection = $state<"min" | "max">(untrack(() => compare?.target?.directio
 let cmpTemplate = $state<"short" | "full">("full");
 let cmpSections = $state<CompareSectionId[]>([...COMPARE_TEMPLATES.full]);
 let cmpTitle = $state("");
-let cmpInput = $state<CompareReportInput | null>(null);
+// roh (nicht tief reaktiv): das Modell klont Szenen (structuredClone geht nicht mit Proxys)
+let cmpInput = $state.raw<CompareReportInput | null>(null);
 let cmpRev = $state(0);
 let running = $state(false);
 let token = 0;
@@ -130,6 +156,7 @@ $effect(() => {
   if (mode !== "compare" || !src) return;
   const ids = [...cmpIds];
   const reference = cmpReference;
+  const fields = [...cmpFields];
   void statusKey;
   void cmpRev;
   if (ids.length < 2 || !ids.includes(reference)) {
@@ -138,7 +165,7 @@ $effect(() => {
   }
   const my = ++token;
   untrack(() =>
-    src.snapshot({ ids, reference }).then(
+    src.snapshot({ ids, reference, fields }).then(
       (i) => {
         if (my === token) {
           cmpInput = i;
@@ -165,10 +192,73 @@ const cmpOptions = $derived({
 const cmpTarget = $derived<CompareTarget | null>(
   cmpTargetKey ? { key: cmpTargetKey, direction: cmpDirection } : null,
 );
-const cmpRows = $derived(cmpInput ? compareContext(cmpInput, cmpOptions).table.rows : []);
+const cmpRows = $derived(cmpInput ? compareContext(cmpInput, cmpOptions).rankTable.rows : []);
+/** Task_85: Auswahl ohne die Varianten (die gehen als `ids` ein) */
+const cmpChoice = $derived<CompareChoice>({
+  fields: SCALED_FIELDS.filter((f) => cmpFields.includes(f)),
+  ...(cmpSensors ? { sensors: [...cmpSensors] } : {}),
+  groups: ROW_GROUPS.filter((g) => cmpGroups.includes(g)),
+});
 const cmpModel = $derived(
-  cmpInput ? buildCompareReport({ ...cmpInput, target: cmpTarget }, cmpOptions) : null,
+  cmpInput ? buildCompareReport({ ...cmpInput, target: cmpTarget, choice: cmpChoice }, cmpOptions) : null,
 );
+/** Größen mit Ergebnisfeld in mindestens einer gewählten Variante (Temperatur immer) */
+const fieldOptions = $derived<ScaledField[]>(
+  SCALED_FIELDS.filter(
+    (f) =>
+      f === "temperature" ||
+      cmpFields.includes(f) ||
+      (cmpInput?.project.cases ?? []).some(
+        (c) => cmpIds.includes(c.id) && c.result?.fields?.[f as ResultFieldName],
+      ),
+  ),
+);
+/** Sensoren der gewählten Varianten (Reihenfolge des ersten Auftretens) */
+const sensorOptions = $derived.by(() => {
+  const out: { id: string; name: string }[] = [];
+  for (const c of cmpInput?.project.cases ?? [])
+    if (cmpIds.includes(c.id))
+      for (const s of c.result?.sensors ?? [])
+        if (!out.some((x) => x.id === s.id)) out.push({ id: s.id, name: s.name });
+  return out;
+});
+const FIELD_LABEL: Record<ScaledField, string> = {
+  temperature: "view.fieldTemperature",
+  energy: "view.fieldEnergy",
+  speed: "view.fieldSpeed",
+  vorticity: "view.fieldVorticity",
+  marker: "view.fieldMarker",
+  humidity: "view.fieldHumidity",
+  mixingRatio: "view.fieldMixingRatio",
+  dewPoint: "view.fieldDewPoint",
+};
+const fieldLabel = (f: ScaledField) => t(FIELD_LABEL[f] as Parameters<Translate>[0]);
+function toggleField(f: ScaledField, on: boolean) {
+  cmpFields = on
+    ? SCALED_FIELDS.filter((x) => x === f || cmpFields.includes(x))
+    : cmpFields.filter((x) => x !== f);
+}
+function toggleSensor(id: string, on: boolean) {
+  const all = sensorOptions.map((s) => s.id);
+  const cur = cmpSensors ?? all;
+  const next = on ? all.filter((x) => x === id || cur.includes(x)) : cur.filter((x) => x !== id);
+  cmpSensors = next.length === all.length && all.every((x) => next.includes(x)) ? null : next;
+}
+function toggleGroup(g: RowGroup, on: boolean) {
+  cmpGroups = on
+    ? ROW_GROUPS.filter((x) => x === g || cmpGroups.includes(x))
+    : cmpGroups.filter((x) => x !== g);
+}
+// Auswahl im Projekt merken (nicht beim Öffnen)
+let firstChoice = true;
+$effect(() => {
+  const c: CompareChoice = { cases: [...cmpIds], ...cmpChoice };
+  if (firstChoice) {
+    firstChoice = false;
+    return;
+  }
+  untrack(() => compare?.onChoice?.(c));
+});
 
 function rowText(r: (typeof cmpRows)[number]): string {
   const unit = rowUnit(cmpInput?.units.temperature ?? "°C", r);
@@ -314,6 +404,43 @@ function onKey(e: KeyboardEvent) {
               {/each}
             </div>
             {#if cmpIds.length < 2}<span class="help err" data-testid="report-cases-hint">{t("report.casesHint")}</span>{/if}
+          </fieldset>
+          <fieldset class="field" data-testid="report-fields">
+            <legend class="label">{t("report.cmpFields")}</legend>
+            <div class="checks">
+              {#each fieldOptions as f (f)}
+                <label class="check">
+                  <input type="checkbox" checked={cmpFields.includes(f)} onchange={(e) => toggleField(f, (e.currentTarget as HTMLInputElement).checked)} data-testid={`report-field-${f}`} />
+                  {fieldLabel(f)}
+                </label>
+              {/each}
+            </div>
+            <span class="help">{t("report.cmpFieldsHint")}</span>
+          </fieldset>
+          {#if sensorOptions.length > 0}
+            <fieldset class="field" data-testid="report-sensors">
+              <legend class="label">{t("report.cmpSensors")}</legend>
+              <div class="checks">
+                {#each sensorOptions as s (s.id)}
+                  <label class="check">
+                    <input type="checkbox" checked={!cmpSensors || cmpSensors.includes(s.id)} onchange={(e) => toggleSensor(s.id, (e.currentTarget as HTMLInputElement).checked)} data-testid={`report-sensor-${s.id}`} />
+                    {s.name}
+                  </label>
+                {/each}
+              </div>
+            </fieldset>
+          {/if}
+          <fieldset class="field" data-testid="report-groups">
+            <legend class="label">{t("report.cmpGroups")}</legend>
+            <div class="checks">
+              {#each ROW_GROUPS as g (g)}
+                <label class="check">
+                  <input type="checkbox" checked={cmpGroups.includes(g)} onchange={(e) => toggleGroup(g, (e.currentTarget as HTMLInputElement).checked)} data-testid={`report-group-${g}`} />
+                  {t(`res.group.${g}`)}
+                </label>
+              {/each}
+            </div>
+            {#if compare.onChoice}<span class="help">{t("report.cmpChoiceSaved")}</span>{/if}
           </fieldset>
           {#if notCurrent.length > 0}
             <div class="missing" role="note" data-testid="report-missing">
