@@ -92,13 +92,14 @@ test("Farbskala, Skala fest/automatisch und Legende im Editor; Screenshots zum D
   await expect(page.locator(".legend .ticks span").last()).toHaveText("100");
   await page.keyboard.press("Escape");
   await expect(page.locator(".ed-viewopts")).toHaveCount(0);
-  await expect(page.locator(".legend button.range-lock")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".legend button.range-lock")).toHaveAttribute("data-fixed", "true");
   await expect(page.locator(".legend button.range-lock")).toContainText("fest");
   await choose(page, "colormap", "cividis");
   await expect(page.getByTestId("colormap")).toContainText("Cividis");
   await page.waitForTimeout(500);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/app-visualisierung-cividis-fest.png` });
-  // zurück auf automatisch über die Legende
+  // zurück auf automatisch über das Skalen-Popover der Legende (Task_83)
   await page.locator(".legend button.range-lock").click();
+  await page.getByTestId("scale-popover").getByTestId("scale-reset").click();
   await expect(page.locator(".legend .ticks span").last()).toHaveText("70");
 });

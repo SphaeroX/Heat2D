@@ -127,13 +127,23 @@ describe("Visualisierung im Editor", () => {
     await waitFor(() => ticks(el).at(-1) === "70");
     const lock = q<HTMLButtonElement>(el, ".legend button.range-lock");
     expect(lock.textContent).toContain("auto");
+    // Task_83: Klick öffnet das Skalen-Popover, „Fest“ hält den aktuellen Bereich in der Szene fest
     lock.click();
     flushSync();
+    expect(lock.textContent).toContain("auto");
+    const pop = q(el, "[data-testid=scale-popover]");
+    q<HTMLButtonElement>(pop, "[data-testid=scale-fixed]").click();
+    flushSync();
     expect(lock.textContent).toContain("fest");
+    expect(lock.getAttribute("data-fixed")).toBe("true");
+    expect(runtime?.visual.range.min).toBeCloseTo(293.15, 6);
+    expect(runtime?.visual.range.max).toBeCloseTo(343.15, 6);
+    // nicht mehr als Browser-Einstellung gespeichert
     const saved = JSON.parse(st.map.get(VIEW_SETTINGS_STORAGE_KEY) ?? "{}");
-    expect(saved.rangeMode).toBe("fixed");
-    expect(saved.fixedMin).toBeCloseTo(293.15, 6);
-    expect(saved.fixedMax).toBeCloseTo(343.15, 6);
+    expect(saved.rangeMode).not.toBe("fixed");
+    pop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    flushSync();
+    expect(el.querySelector("[data-testid=scale-popover]")).toBeNull();
     // Popover: Maximum auf 100 °C setzen
     q<HTMLButtonElement>(el, "[data-testid=view-options]").click();
     flushSync();
