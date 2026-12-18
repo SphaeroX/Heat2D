@@ -48,11 +48,11 @@ Pflicht, vor jedem Code (komplex → Research-Subagent Fable 5.2): `docs/researc
 
 ## Entscheidungen per Delegation
 
-(beim Abarbeiten eintragen)
+- **Nutzerentscheidung 2026-12-17/18: Option B** aus `docs/research/Task_78-fahrzeugkontur.md` – Stufe 1 klassisch (seitenbewusste Kantenkosten, Band-DP-Randverfeinerung, Räder als Kreise + Bodenlinie, Hochskalieren < 640 px) **plus** kleines KI-Modell (SlimSAM-77 oder EdgeTAM, Code und Gewichte Apache-2.0) über `onnxruntime-web` (MIT), beim ersten Gebrauch nachgeladen (≈ 25–30 MB), SHA-256-geprüft im Cache Storage, offline danach; Maske wird per Band-Verfeinerung auf die Bildkante gelegt. Neue Abhängigkeit `onnxruntime-web` ist damit freigegeben. YOLO (AGPL-3.0) verworfen. Wahl SlimSAM vs. EdgeTAM per Vorversuch an den Nutzerbildern gegen die Referenzkonturen aus Task_77.
 
 ## Offene Fragen
 
-- ML-Modell ja/nein – nach dem Research dem Nutzer vorlegen.
+- ~~ML-Modell ja/nein~~ → entschieden: Option B (siehe oben).
 
 ## Erkenntnisse für Folge-Agenten
 
