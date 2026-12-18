@@ -1,4 +1,4 @@
-# Task_80: MCP-Server ohne Installation – App im Browser öffnen und koppeln
+# Task_80: Konturen glätten – gerade Linien und saubere Kurven statt Zickzack
 
 > ## ⚠️ PFLICHT – BEVOR DU IRGENDETWAS ANDERES TUST
 >
@@ -7,34 +7,32 @@
 
 ## Ziel
 
-Ein KI-Assistent kann Heat2D benutzen, **ohne dass der Nutzer die App installiert oder das Repo klont**: Der MCP-Server öffnet die veröffentlichte Web-App (<https://sphaerox.github.io/Heat2D/>) im Browser des Nutzers, koppelt sich automatisch mit ihr und steuert sie – der Nutzer sieht jeden Schritt live. Vorbild ist der MCP-Server von „ScanRuler“ (Werkzeuge `status`, `open` – öffnet die App im Browser, gekoppelt mit diesem Server, und wartet –, `wait`; bei fehlender Verbindung eine verständliche Anleitung `howToConnect`). Auftrag des Nutzers (2026-12-17): „den MCP-Server wie bei Scanruler machen, also dass ich ihn auch vom Browser aus starten kann … dass ich die App nicht extra installieren muss.“
+Erkannte und nachgezeichnete Konturen (KI-Maske, Pinsel, Schwelle, Kantenfang/Live-Wire, Freihand) sind **glatt**: nahezu gerade Abschnitte werden echte Geraden, Kurven werden wenige, ruhig verlaufende Bézier-Segmente (bzw. Kreisbögen), Ecken bleiben scharf – kein Pixel-Zickzack. Auftrag des Nutzers (2026-12-18) zu den Abnahmebildern aus Task_78: „Die Kontur ist zwar gut zu sehen, aber es sind so gezackelte Linien – dass die Linien dann nachher auch schön gerade sind.“
 
 ## Kontext & Abhängigkeiten
 
-- **Heute** (`docs/mcp.md`): `heat2d-mcp` (Node, `dist-mcp/main.js`, nur nach `npm install` + `npm run build:mcp` im geklonten Repo) ↔ WebSocket `127.0.0.1:47821` ↔ App; die App verbindet sich erst nach **Datei → KI-Verbindung (MCP) → „Verbinden und erlauben“**; Herkunftsprüfung nur lokale Adressen, veröffentlichte Web-App nur mit `HEAT2D_MCP_ORIGINS`. Code: `src/mcp/` (server, bridge, tools, main), `src/api/mcp-link.ts`, `src/api/mcp-protocol.ts`.
-- `package.json` ist `"private": true` – Veröffentlichen auf npm ist eine **nach außen wirkende Aktion**: vorbereiten, aber **nur nach ausdrücklicher Freigabe des Nutzers** veröffentlichen (Paketname, npm-Konto, Version).
+- **Vorhanden:** `vectorizeContour(c, tol)` in `src/core/trace/trace.ts` (Kurvenanpassung, Detail-Toleranz in Arbeitspixeln, Standard 1 px → folgt jedem Pixelrauschen), `maxNodes` in `image.trace`, Live-Wire/Kantenfang übernimmt Polygonzüge mit 1 px Toleranz (Task_77), Freihand-Glättung (Task_23), Knotenbearbeitung „Automatisch glätten“ (Inspector), `fitSpline` (Task_57), Pfad-Segmente Linie/Spline/Bogen (`src/core/scene/mixed-path.ts`, `arc.ts`, Task_72/73).
+- **Task_79** glättet die Beispiel-Silhouetten bereits von Hand bzw. mit vorhandenen Mitteln; dessen Erkenntnisse (Knotenzahl, Abweichung) als Referenz nutzen.
+- Abnahmebilder/Overlays aus Task_78 im Scratchpad `C:\Users\MGasc\AppData\Local\Temp\claude\s\934501549930\scratchpad\accept\` (nicht im Repo); Nutzerfotos lokal (`C:\Users\MGasc\Pictures\Screenshots\Screenshot 2026-12-17 181755.png`, `…182548.png`), **nie ins Repo**.
 
 ## Research vorab
 
-Pflicht (Opus-Subagent genügt, kein Fable nötig), Ergebnis in `docs/research/Task_80-mcp-browser.md`:
-1. **Browser-Sicherheit:** Darf eine HTTPS-Seite (GitHub Pages) eine `ws://127.0.0.1`-Verbindung aufbauen? Stand von Chromes **Private/Local Network Access** (Berechtigungsabfrage für Zugriffe öffentlicher Seiten auf localhost, Versionen, Verhalten in Edge/Firefox/Safari), gemischte Inhalte, Tauri-Webview. Alternativen, falls blockiert (z. B. Server liefert die App selbst lokal aus `http://127.0.0.1:<port>/` – gebaute Dateien im npm-Paket –, oder WebRTC/Relay; Relay nur, wenn ohne eigenen Server möglich).
-2. **Kopplung:** Einmal-Token im URL-Fragment (`#mcp=<port>:<token>`, Fragment geht nicht an GitHub), Herkunftsprüfung, Ablauf; Zustimmung des Nutzers in der App (Hinweisleiste „KI-Assistent möchte steuern – Erlauben“) statt Dialogsuche. Missbrauchsszenarien (fremde Seite kennt den Port) bewerten.
-3. **Verteilung ohne Klonen:** `npx heat2d-mcp` (npm-Paket mit `bin`, nur der gebaute Server + ggf. App-Dateien, Größe), Claude-Desktop-Erweiterung (`.mcpb`/`.dxt`), Eintrag für Claude Code (`claude mcp add heat2d -- npx -y heat2d-mcp`). Empfehlung.
+Kurz (Opus-Subagent genügt), Ergebnis in `docs/research/Task_80-kontur-glaetten.md` mit Quellen: Eckenerkennung auf verrauschten Pixelkonturen (Krümmung über Skalen, z. B. Teh-Chin, IPAN), Erkennung gerader Abschnitte (Total-Least-Squares/RANSAC mit Toleranz), Bézier-Fit mit G1-Stetigkeit und Glättungsterm (Schneider „An Algorithm for Automatically Fitting Digitized Curves“, Potrace-Ansatz mit Optimierung der Segmentzahl), Kreisbogen-Fit für Radläufe, Wahl der Toleranz relativ zur Bildauflösung. Daraus Testorakel ableiten.
 
 ## Umfang
 
-1. **Neue MCP-Werkzeuge** (zusätzlich zu den Katalog-Werkzeugen): `heat2d_status` (verbunden? Server-Version, App-Version, URL, Anleitung `howToConnect`), `heat2d_open` (öffnet die App im Standardbrowser – Windows/macOS/Linux – mit Kopplungs-Token und wartet bis zur Verbindung oder Zeitlimit), `heat2d_wait` (wartet auf Verbindung bzw. auf einen laufenden Auftrag). Server-Anweisungen (MCP `instructions`) beschreiben den Ablauf wie bei ScanRuler: zuerst status, sonst open, dann arbeiten.
-2. **App:** erkennt den Kopplungsparameter beim Start, verbindet sich, zeigt eine Zustimmungsleiste (einmal „Erlauben“; „Immer für diesen Server erlauben“ optional, Entscheidung festhalten) und die Statusanzeige „MCP“; der Parameter wird danach aus der Adresse entfernt.
-3. **Herkunft:** die veröffentlichte Pages-Adresse ist standardmäßig erlaubt (zusätzlich zu localhost/Tauri); Token-Prüfung verhindert fremde Verbindungen.
-4. **Verteilung:** Paket für `npx` vorbereiten (eigenes Paket oder `bin` + `files`, Build-Skript, README-Abschnitt, Lizenzdatei), **nicht veröffentlichen** – Befehl und Schritte für den Nutzer in den Task und `docs/mcp.md`; nach Freigabe des Nutzers veröffentlichen. Optional `.mcpb`-Erweiterung, falls der Research sie empfiehlt.
-5. **Doku:** `docs/mcp.md` (neuer Weg „ohne Installation“ zuerst, alter Weg bleibt), `docs/user-guide.md`, `docs/architecture.md`, README (en), `CHANGELOG.md`.
+1. **Glättungs-Pipeline** (reine Funktion in `src/core/trace/` oder `src/core/scene/`): Pixelkontur → Ecken → Abschnitte gerade/gekrümmt → Geraden als Strecken, Kurven als G1-stetige kubische Bézier mit minimaler Segmentzahl bei gegebener Toleranz; optional Kreisbögen. Ergebnis als `path`-Kontur (Format v1 unverändert).
+2. **Im Dialog „Bild nachzeichnen“:** Regler **Glätte** (statt bzw. zusätzlich zu „Detailgrad“; Standard so, dass Fahrzeugkonturen ruhig aussehen), Vorschau live, Kennzahl Knoten. Gilt für alle Verfahren inkl. KI.
+3. **Kantenfang/Live-Wire (Task_77):** übernommene Abschnitte durch dieselbe Glättung schicken (Geraden bleiben gerade, Kurven glatt).
+4. **Für vorhandene Formen:** im Inspector (Abschnitt „Form“) Aktion **Kontur glätten** mit Toleranz-Regler und Live-Vorschau, eine Undo-Stufe; per API `shape.smooth { id, tolerance, corners? }`.
+5. Doku: `docs/user-guide.md`, `docs/user-guide.en.md`, `docs/api.md` (Generator), `docs/design.md`.
 
 ## Tests
 
-- Unit (Node): Token-Erzeugung/-Prüfung, abgelehnte Herkunft, abgelehnter oder abgelaufener Token, `heat2d_status` ohne Verbindung liefert `howToConnect`, `heat2d_open` ruft den Browser-Öffner (gemockt) mit korrekter URL inkl. Fragment auf und löst bei Verbindung auf bzw. meldet Zeitlimit.
-- Unit (App): Kopplungsparameter wird gelesen, Zustimmung nötig, Parameter danach aus der Adresse entfernt.
-- E2E (Playwright): Server im Testprozess starten, App mit Kopplungsfragment öffnen, „Erlauben“ klicken, ein Katalog-Werkzeug (`shape_add`) über MCP aufrufen, Form erscheint.
-- Lokale Abnahme: `npx`-Weg mit `npm pack`-Tarball in einem leeren Ordner ausprobieren (ohne Veröffentlichung); Claude Code mit dem Tarball verbinden, `heat2d_open` öffnet die Pages-App (bzw. die lokale Auslieferung, je nach Research).
+- Unit gegen analytische Formen mit synthetischem Pixelrauschen (gerastert + ±0,5–1 px Rauschen): Rechteck → genau 4 Strecken, Eckenlage ≤ 0,5 px, Kanten exakt gerade (alle inneren Griffe null); Kreis r = 50 px → ≤ 8 Bézier-Segmente, Radialfehler ≤ 0,5 px; Halbkreis auf Gerade (Radlauf) → Gerade + Bogen, Übergang an der richtigen Stelle; Fahrzeugsilhouette aus `photo-fixtures.ts` → Knotenzahl ≤ 60, mittlere Abweichung ≤ 1 px, max ≤ 2,5 px, **Glätte-Maß**: kein Richtungswechsel > 20° an glatten Knoten, keine Segmente kürzer als 3 px außer an Ecken.
+- Dialog/Controller: Regler ändert Knotenzahl monoton; Kantenfang-Abschnitt entlang einer geraden Bildkante ergibt genau eine Strecke.
+- API `shape.smooth`: Undo stellt Original her; Fläche ändert sich höchstens um die Toleranz × Umfang.
+- Lokale Abnahme: beide Nutzerfotos mit KI + Glättung – Overlay ins Scratchpad, Knotenzahl und Abweichung in den Task.
 - Task-Testbefehl: beim Anlegen hier eintragen.
 
 ## Entscheidungen per Delegation
@@ -43,7 +41,7 @@ Pflicht (Opus-Subagent genügt, kein Fable nötig), Ergebnis in `docs/research/T
 
 ## Offene Fragen
 
-- npm-Veröffentlichung (Paketname, Konto): erst nach Freigabe des Nutzers.
+- keine (Empfehlungen des Research übernehmen).
 
 ## Erkenntnisse für Folge-Agenten
 
