@@ -51,6 +51,15 @@ import { EdgeSnapper, type ImageBox, imageToWorld, worldToImage } from "../../co
 import { SmoothError, smoothGeometry } from "../../core/trace/smooth";
 import type { RgbaImage } from "../../core/trace/trace";
 import {
+  type AnchorOutline,
+  anchorPoints,
+  type DraftPoint,
+  insertAnchor,
+  moveAnchor,
+  deleteAnchor as removeAnchor,
+  toSections,
+} from "./anchors";
+import {
   autoNodes,
   deleteFitNode,
   insertFitNode,
@@ -273,6 +282,17 @@ export interface EditorOverlay {
    * null ohne Kantenfang bzw. außerhalb eines Bilds.
    */
   wire?: [number, number][] | null;
+  /**
+   * Anker des Pfad-Entwurfs (Task_82, mit Kantenfang bzw. im Entwurf nach dem Schließen): Lage (Bildschirm), Anker
+   * unter dem Zeiger, gewählter Anker; `closed` + `d` (SVG-Pfad, Bildschirm) im Entwurf nach dem Schließen.
+   */
+  anchors?: {
+    points: [number, number][];
+    hover: number | null;
+    selected: number | null;
+    closed: boolean;
+    d: string | null;
+  } | null;
 }
 
 /** Einstellungen der Wand des Pfad-Werkzeugs (Task_75): Dicke (m), Lage zur Linie, Enden. */
@@ -313,6 +333,8 @@ type Gesture =
     }
   | { kind: "brush"; at: [number, number]; cool: boolean }
   | { kind: "nodePending"; start: [number, number]; target: NodeTarget }
+  /** Anker des Pfad-Entwurfs (Task_82): angefasst, ab DRAG_PX gezogen; `before` = Umriss vor dem Ziehen */
+  | { kind: "anchor"; index: number; input: PointerInput; moved: boolean; before: AnchorOutline }
   | { kind: "nodeDrag"; target: NodeTarget; orig: Shape; valid: Geometry | null };
 
 /** Ziel im Knotenmodus: Kontur ci, Knoten ni, Knoten selbst oder einer seiner Griffe. */
@@ -359,8 +381,6 @@ const WIRE_TOL = 1.5;
 /** Zwischengespeicherte Kantenfang-Vorbereitungen (je Bildquelle) */
 const MAGNET_CACHE = 2;
 
-/** Punkt des offenen Umrisses; `wire` = Zwischenpunkt eines Live-Wire-Abschnitts (Rücktaste nimmt ihn mit). */
-type DraftPoint = MixedPoint & { wire?: true };
 const CLICK_ZOOM = 2;
 
 /**
@@ -399,6 +419,29 @@ const isPathTool = (t: Tool) => t === "polygon" || t === "spline";
 const dist = (a: readonly number[], b: readonly number[]) =>
   Math.hypot((a[0] as number) - (b[0] as number), (a[1] as number) - (b[1] as number));
 
+/** Knotenfolge (Welt) → SVG-Pfad aus Kubiken (Bildschirm) */
+function nodesPath(
+  nodes: readonly PathNode[],
+  closed: boolean,
+  toS: (x: number, y: number) => [number, number],
+): string {
+  let d = "";
+  const m = nodes.length;
+  for (let i = 0; i < (closed ? m + 1 : m); i++) {
+    const n = nodes[i % m] as PathNode;
+    const [x, y] = toS(n[0], n[1]);
+    if (i === 0) {
+      d = `M${x} ${y}`;
+      continue;
+    }
+    const a = nodes[i - 1] as PathNode;
+    const c1 = toS(a[0] + (a[4] ?? 0), a[1] + (a[5] ?? 0));
+    const c2 = toS(n[0] + (n[2] ?? 0), n[1] + (n[3] ?? 0));
+    d += ` C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x} ${y}`;
+  }
+  return closed && m > 0 ? `${d} Z` : d;
+}
+
 export class EditorController {
   private _tool: Tool = "select";
   private gesture: Gesture | null = null;
@@ -427,6 +470,16 @@ export class EditorController {
   private magnetOn = false;
   private readonly snappers = new Map<string, EdgeSnapper>();
   private wirePts: Point[] | null = null;
+  /**
+   * Nachbearbeitung nach dem Schließen mit Kantenfang (Task_82): angelegte Form, geschlossener Umriss mit Ankern,
+   * geändert seit dem Schließen; Werkzeug bleibt das Pfad-Werkzeug, bis übernommen oder verworfen wird.
+   */
+  private draft: { id: string; outline: AnchorOutline; changed: boolean } | null = null;
+  /** gewählter bzw. überfahrener Anker (Index in der Ankerfolge), Rückgängig-Stapel der Ankeroperationen */
+  private anchorSel: number | null = null;
+  private anchorHover: number | null = null;
+  private anchorUndo: AnchorOutline[] = [];
+  private anchorRedo: AnchorOutline[] = [];
   private polyPointer: [number, number] | null = null;
   private polyType: PointerInput["type"] = "mouse";
   private dims: EditorOverlay["dims"] = null;
@@ -483,6 +536,8 @@ export class EditorController {
   }
 
   setTool(t: Tool): void {
+    // Entwurf nach dem Schließen (Task_82): ein anderes Werkzeug übernimmt ihn
+    if (this.draft) this.commitDraft();
     // P ↔ B während des Zeichnens: Umriss behalten, nur den Modus des nächsten Abschnitts wechseln (Task_72)
     if (this.pts.length > 0 && isPathTool(this._tool) && isPathTool(t)) {
       this._tool = t;
@@ -705,6 +760,7 @@ export class EditorController {
               (q) => worldToScreen(v, [q.x, q.y]),
             )
           : null,
+      anchors: this.anchorsOverlay(),
       imageRef: this.refScale
         ? {
             points: this.refScale.points.map((q) => worldToScreen(v, q)),
@@ -1067,6 +1123,7 @@ export class EditorController {
     return (
       this.gesture !== null ||
       this.pts.length > 0 ||
+      this.draft !== null ||
       this.nodeId !== null ||
       this.outletId !== null ||
       this.refScale !== null
@@ -1118,10 +1175,13 @@ export class EditorController {
         return this.gesture?.kind === "pan" ? "grabbing" : "grab";
       case "zoom":
         return p.alt ? "zoom-out" : "zoom-in";
-      case "rect":
-      case "ellipse":
       case "polygon":
       case "spline":
+        // Ziehgriff über einem Anker (Task_82)
+        if (this.gesture?.kind === "anchor") return this.gesture.moved ? "grabbing" : "grab";
+        return this.anchorAt(p) !== null ? "grab" : "crosshair";
+      case "rect":
+      case "ellipse":
       case "freehand":
       case "knife":
       case "airMass":
@@ -1169,6 +1229,10 @@ export class EditorController {
   }
 
   down(p: PointerInput): void {
+    this.trackAnchors(() => this.downImpl(p));
+  }
+
+  private downImpl(p: PointerInput): void {
     if (this.pointers.size === 0) this.selectedAtFirstDown = this.host.selected();
     this.pointers.set(p.id, [p.x, p.y]);
     if (this.pointers.size === 2 && p.type === "touch") {
@@ -1223,18 +1287,17 @@ export class EditorController {
         return;
       case "polygon":
       case "spline": {
-        // Modus des nächsten Abschnitts entscheidet (Task_72): Linie = Klick setzt Punkt, Spline = Passpunkt-Geste
-        if (this.segMode === "line") {
-          this.polygonClick(p);
-          return;
+        // Anker anfassen bzw. Strg+Klick einfügen (Task_82); im Entwurf nach dem Schließen setzt ein Klick nichts
+        if (this.anchorsActive()) {
+          if (this.anchorDown(p)) return;
+          if (this.draft) {
+            this.anchorSel = null;
+            this.changed();
+            return;
+          }
         }
-        if (this.segMode === "arc") {
-          this.arcClick(p);
-          return;
-        }
-        const at = this.magnetPoint(p) ?? this.snapAt(p).point;
-        this.polyType = p.type;
-        this.gesture = { kind: "splineNode", at, start, out: null, corner: !!p.shift };
+        this.anchorSel = null;
+        this.pathDown(p);
         return;
       }
       case "freehand":
@@ -1335,6 +1398,22 @@ export class EditorController {
     }
   }
 
+  /** Klick des Pfad-Werkzeugs: der Modus des nächsten Abschnitts entscheidet (Task_72) */
+  private pathDown(p: PointerInput): void {
+    // Linie = Klick setzt Punkt, Bogen = Durchgangs-/Endpunkt, Spline = Passpunkt-Geste
+    if (this.segMode === "line") {
+      this.polygonClick(p);
+      return;
+    }
+    if (this.segMode === "arc") {
+      this.arcClick(p);
+      return;
+    }
+    const at = this.magnetPoint(p) ?? this.snapAt(p).point;
+    this.polyType = p.type;
+    this.gesture = { kind: "splineNode", at, start: [p.x, p.y], out: null, corner: !!p.shift };
+  }
+
   move(p: PointerInput): void {
     if (this.pointers.has(p.id)) this.pointers.set(p.id, [p.x, p.y]);
     const g = this.gesture;
@@ -1346,6 +1425,16 @@ export class EditorController {
     if (this.outletId && !g) {
       this.outletHoverAt(p);
       return;
+    }
+    if (isPathTool(this._tool) && !g && this.anchorsActive()) {
+      // Anker unter dem Zeiger hervorheben (Task_82); im Entwurf nach dem Schließen keine Vorschau des nächsten Punkts
+      const h = this.anchorAt(p);
+      const was = this.anchorHover;
+      this.anchorHover = h;
+      if (this.draft) {
+        if (h !== was) this.changed();
+        return;
+      }
     }
     if (isPathTool(this._tool) && !g && this.segMode === "line") {
       this.polyType = p.type;
@@ -1370,6 +1459,10 @@ export class EditorController {
       return;
     }
     if (!g) return;
+    if (g.kind === "anchor") {
+      this.anchorMove(g, p);
+      return;
+    }
     if (g.kind === "freehand") {
       g.pts.push([p.x, p.y]);
       this.changed();
@@ -1600,11 +1693,20 @@ export class EditorController {
   }
 
   up(p: PointerInput): void {
+    this.trackAnchors(() => this.upImpl(p));
+  }
+
+  private upImpl(p: PointerInput): void {
     this.pointers.delete(p.id);
     const g = this.gesture;
     if (!g) return;
     this.snapShown = null;
     this.offsetChip = null;
+    if (g.kind === "anchor") {
+      this.gesture = null;
+      this.anchorUp(g);
+      return;
+    }
     if (g.kind === "brush") {
       this.gesture = null;
       this.host.heatBrush?.(null);
@@ -1710,6 +1812,16 @@ export class EditorController {
   /** Bricht die laufende Geste bzw. das offene Polygon ab. @returns true, wenn etwas abgebrochen wurde */
   cancel(): boolean {
     const had = this.busy;
+    if (this.draft) {
+      // Entwurf nach dem Schließen verwerfen (Task_82): Form bleibt wie geschlossen
+      this.draft = null;
+      this.host.preview(null);
+      this._tool = "select";
+    }
+    this.anchorSel = null;
+    this.anchorHover = null;
+    this.anchorUndo = [];
+    this.anchorRedo = [];
     this.outletId = null;
     this.refScale = null;
     this.outletHover = { edge: null, at: null, dir: null };
@@ -1762,7 +1874,16 @@ export class EditorController {
 
   /** Doppelklick/Doppeltipp: Polygon schließen bzw. Form auswählen. @returns ID der Form unter dem Zeiger */
   doubleClick(p: PointerInput): string | null {
+    return this.trackAnchors(() => this.doubleClickImpl(p));
+  }
+
+  private doubleClickImpl(p: PointerInput): string | null {
     if (this.refScale) return null;
+    // Entwurf nach dem Schließen (Task_82): Doppelklick auf einen Abschnitt fügt einen Anker ein
+    if (this.draft) {
+      if (this.anchorAt(p) === null) this.insertAt(p);
+      return null;
+    }
     if (isPathTool(this._tool)) {
       // Umschalt-Doppelklick: offen als Wand übernehmen (Task_75)
       if (p.shift) this.finishWall();
@@ -1797,11 +1918,23 @@ export class EditorController {
    * Pfadform (Task_72). @returns true, wenn eine Form entstanden ist
    */
   finishPolygon(): boolean {
+    if (this.draft) return this.commitDraft();
     if (!isPathTool(this._tool)) return false;
     const close = this.closingKind();
     const segs = [...this.segs, close];
-    if (segs.every((k) => k === "line")) return this.finishLines();
     const pts = this.closingPoints(close);
+    // mit Kantenfang bleibt der geschlossene Umriss als Entwurf bearbeitbar (Task_82)
+    const keep: AnchorOutline | null = this.magnetOn
+      ? { pts: pts.slice(), segs: this.segs.slice(), closed: true, close }
+      : null;
+    const tool = this._tool;
+    const ok = this.finishOutline(close, segs, pts);
+    if (ok && keep) this.enterDraft(keep, tool);
+    return ok;
+  }
+
+  private finishOutline(close: SegmentKind, segs: SegmentKind[], pts: MixedPoint[]): boolean {
+    if (segs.every((k) => k === "line")) return this.finishLines();
     if (!this.canClose(close)) {
       this.host.notify?.("spline.tooFew");
       return false;
@@ -1864,6 +1997,10 @@ export class EditorController {
   }
 
   private clearOutline(): void {
+    this.anchorSel = null;
+    this.anchorHover = null;
+    this.anchorUndo = [];
+    this.anchorRedo = [];
     this.arcVia = null;
     this.arcTangent = false;
     this.pts = [];
@@ -1883,6 +2020,11 @@ export class EditorController {
    * einzeln (Task_73): erst der Endpunkt (sein Durchgangspunkt bleibt gesetzt), dann der Durchgangspunkt.
    */
   removeLastPoint(): boolean {
+    return this.trackAnchors(() => this.removeLastPointImpl());
+  }
+
+  private removeLastPointImpl(): boolean {
+    this.anchorSel = null;
     if (this.arcVia) {
       this.arcVia = null;
       this.changed();
@@ -1948,7 +2090,11 @@ export class EditorController {
         // Schließkante mit Kantenfang (Task_77): Live-Wire-Weg vom letzten zum ersten Punkt
         const back = p.shift ? null : this.magnetWire(last, first, p.alt);
         const keep = this.pts;
-        if (back && back.length > 1) this.pts = [...this.pts, ...back.slice(0, -1).map((q) => wirePoint(q))];
+        if (back) {
+          // Startpunkt merkt sich, dass die Schließkante der Bildkante folgt (Task_82: neu suchen beim Verschieben)
+          const [f, ...rest] = this.pts as [DraftPoint, ...DraftPoint[]];
+          this.pts = [{ ...f, edge: true }, ...rest, ...back.slice(0, -1).map((q) => wirePoint(q))];
+        }
         this.segs = this.segs.concat(new Array<SegmentKind>(this.pts.length - keep.length).fill("line"));
         if (this.finishPolygon()) return;
         this.pts = keep;
@@ -1960,19 +2106,327 @@ export class EditorController {
     if (last && dist(worldToScreen(v, last), worldToScreen(v, w)) < 1) return;
     const lines = this.linesOnly();
     const base = this.pts.map((q): Point => [q.x, q.y]);
-    let via = last && !p.shift ? (this.magnetWire(last, w, p.alt)?.slice(0, -1) ?? []) : [];
+    const wired = last && !p.shift ? this.magnetWire(last, w, p.alt) : null;
+    let via = wired?.slice(0, -1) ?? [];
+    let edge = wired !== null;
     // Live-Wire-Weg nur, wenn der offene Zug damit einfach bleibt; sonst gerade Strecke
-    if (via.length > 0 && !chainOk([...base, ...via, w], base.length)) via = [];
+    if (via.length > 0 && !chainOk([...base, ...via, w], base.length)) {
+      via = [];
+      edge = false;
+    }
     const next: Point[] = [...base, ...via, w];
     // nur Punkte zulassen, die das Polygon einfach lassen (Kanten kreuzen sich nicht)
     if (lines && next.length >= 3 && !isSimplePolygon(next) && !this.openChainOk(next)) return;
     for (const q of via) this.pushPoint(wirePoint(q), "line");
     this.wirePts = null;
-    this.pushPoint({ x: w[0], y: w[1] }, "line");
+    this.pushPoint(edge ? { x: w[0], y: w[1], edge: true } : { x: w[0], y: w[1] }, "line");
     this.polyPointer = [p.x, p.y];
     this.pathPointer = null;
     if (lines) this.polygonPreview(w);
     this.changed();
+  }
+
+  // ---------- Anker des Pfad-Entwurfs (Task_82): verschieben, einfügen, löschen, Entwurf nach dem Schließen ----------
+
+  /** Entwurf nach dem Schließen mit Kantenfang offen (Anker verschiebbar, Enter übernimmt, Esc verwirft)? */
+  get anchorDraft(): boolean {
+    return this.draft !== null;
+  }
+
+  /** Gewählter Anker (Index in der Ankerfolge) bzw. null */
+  get selectedAnchor(): number | null {
+    return this.anchorSel;
+  }
+
+  /** Anker wählen (Kontextmenü), null hebt die Wahl auf */
+  selectAnchor(i: number | null): void {
+    if (i !== null && !this.anchorsActive()) return;
+    this.anchorSel = i;
+    this.changed();
+  }
+
+  /** Anker bearbeitbar: offener Umriss mit Kantenfang oder Entwurf nach dem Schließen */
+  private anchorsActive(): boolean {
+    return isPathTool(this._tool) && (this.draft !== null || (this.magnetOn && this.pts.length > 0));
+  }
+
+  private outline(): AnchorOutline {
+    return this.draft ? this.draft.outline : { pts: this.pts, segs: this.segs, closed: false, close: "line" };
+  }
+
+  private setOutline(o: AnchorOutline): void {
+    if (this.draft) {
+      this.draft.outline = o;
+      this.draft.changed = true;
+    } else {
+      this.pts = o.pts;
+      this.segs = o.segs;
+    }
+  }
+
+  /** Nach einer Ankeroperation: Entwurf als Vorschau der Form, offener Umriss ohne veraltete Polygon-Vorschau */
+  private afterAnchorEdit(): void {
+    const n = anchorPoints(this.outline()).length;
+    if (this.anchorHover !== null && this.anchorHover >= n) this.anchorHover = null;
+    if (this.anchorSel !== null && this.anchorSel >= n) this.anchorSel = null;
+    this.wirePts = null;
+    if (this.draft) {
+      const r = this.outlinePlacement(this.draft.outline);
+      if (r) this.showPreview(this.placeCommand(this.draft.id, r));
+    } else this.host.preview(null);
+  }
+
+  /** Anker unter dem Zeiger (Fangweite wie der Kantenfang: Maus 6, Stift 8, Touch 12 px), nächster zuerst */
+  anchorAt(p: PointerInput): number | null {
+    if (!this.anchorsActive()) return null;
+    const v = this.host.view();
+    const o = this.outline();
+    let best: number | null = null;
+    let bestD: number = MAGNET_PX[p.type];
+    anchorPoints(o).forEach((i, j) => {
+      const q = o.pts[i] as DraftPoint;
+      const d = dist(worldToScreen(v, [q.x, q.y]), [p.x, p.y]);
+      if (d <= bestD) {
+        bestD = d;
+        best = j;
+      }
+    });
+    return best;
+  }
+
+  /** Linien-Abschnitt unter dem Zeiger (Abstand zum gezeichneten Weg ≤ Fangweite) */
+  private sectionAt(p: PointerInput): number | null {
+    const v = this.host.view();
+    const { anchors, sections } = toSections(this.outline());
+    const n = anchors.length;
+    let best: number | null = null;
+    let bestD: number = MAGNET_PX[p.type];
+    sections.forEach((s, si) => {
+      if (s.kind !== "line") return;
+      const poly = [anchors[si] as DraftPoint, ...s.via, anchors[(si + 1) % n] as DraftPoint].map((q) =>
+        worldToScreen(v, [q.x, q.y]),
+      );
+      for (let j = 0; j + 1 < poly.length; j++) {
+        const [ax, ay] = poly[j] as [number, number];
+        const [bx, by] = poly[j + 1] as [number, number];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l2)) : 0;
+        const d = Math.hypot(p.x - ax - t * dx, p.y - ay - t * dy);
+        if (d <= bestD) {
+          bestD = d;
+          best = si;
+        }
+      }
+    });
+    return best;
+  }
+
+  /** Zeiger gedrückt: Anker anfassen bzw. Strg+Klick auf einen Abschnitt fügt ein. @returns true, wenn behandelt */
+  private anchorDown(p: PointerInput): boolean {
+    const k = this.anchorAt(p);
+    if (k !== null) {
+      this.gesture = { kind: "anchor", index: k, input: { ...p }, moved: false, before: this.outline() };
+      return true;
+    }
+    return !!p.ctrl && this.insertAt(p);
+  }
+
+  /** Anker auf dem Linien-Abschnitt unter dem Zeiger einfügen (Lage des Wegs bleibt), neuer Anker gewählt */
+  private insertAt(p: PointerInput): boolean {
+    const si = this.sectionAt(p);
+    if (si === null) return false;
+    const r = insertAnchor(this.outline(), si, screenToWorld(this.host.view(), [p.x, p.y]));
+    if (!r) return false;
+    this.setOutline(r.outline);
+    this.anchorSel = r.index;
+    this.afterAnchorEdit();
+    this.changed();
+    return true;
+  }
+
+  /** Anker ziehen: Zielpunkt rastet per Kantenfang (Alt = frei), Nachbarabschnitte live neu */
+  private anchorMove(g: Extract<Gesture, { kind: "anchor" }>, p: PointerInput): void {
+    if (!g.moved && dist([g.input.x, g.input.y], [p.x, p.y]) < DRAG_PX[p.type]) return;
+    g.moved = true;
+    this.anchorSel = g.index;
+    const v = this.host.view();
+    const o = g.before;
+    const a = o.pts[anchorPoints(o)[g.index] as number] as DraftPoint;
+    // Griffversatz beibehalten: der Anker springt nicht unter den Zeiger
+    const s0 = worldToScreen(v, [a.x, a.y]);
+    const q: PointerInput = { ...p, x: p.x + s0[0] - g.input.x, y: p.y + s0[1] - g.input.y };
+    const w = this.magnetPoint(q) ?? this.snapAt(q).point;
+    this.setOutline(moveAnchor(o, g.index, w, this.edgeWire));
+    this.afterAnchorEdit();
+    this.changed();
+  }
+
+  private anchorUp(g: Extract<Gesture, { kind: "anchor" }>): void {
+    if (g.moved) {
+      if (this.outline().pts !== g.before.pts) {
+        this.anchorUndo.push(g.before);
+        this.anchorRedo = [];
+      }
+      this.changed();
+      return;
+    }
+    // Klick ohne Ziehen: Start- und Endpunkt des offenen Umrisses wie bisher (schließen, Wand), sonst Anker wählen
+    const n = anchorPoints(g.before).length;
+    if (!this.draft && (g.index === 0 || g.index === n - 1)) {
+      this.anchorSel = null;
+      this.pathDown(g.input);
+      const sg = this.gesture as Gesture | null;
+      if (sg?.kind === "splineNode") {
+        this.gesture = null;
+        this.splineUp(sg, g.input);
+      }
+      this.changed();
+      return;
+    }
+    this.anchorSel = g.index;
+    this.changed();
+  }
+
+  /**
+   * Anker löschen (Entf, Kontextmenü; Standard: der gewählte): Nachbarabschnitte werden verbunden und neu gesucht.
+   * Geschlossen bleiben mindestens drei Anker (Hinweis `anchor.tooFew`). @returns true, wenn gelöscht
+   */
+  deleteAnchor(i: number | null = this.anchorSel): boolean {
+    if (i === null || !this.anchorsActive()) return false;
+    return this.trackAnchors(() => {
+      const o = removeAnchor(this.outline(), i, this.edgeWire);
+      if (!o) {
+        this.host.notify?.("anchor.tooFew");
+        this.changed();
+        return false;
+      }
+      this.setOutline(o);
+      this.anchorSel = null;
+      this.afterAnchorEdit();
+      this.changed();
+      return true;
+    });
+  }
+
+  /** Strg+Z für Ankeroperationen bzw. Punkte, solange der Umriss nicht übernommen ist. @returns true, wenn behandelt */
+  undoAnchor(): boolean {
+    return this.stepAnchors(this.anchorUndo, this.anchorRedo);
+  }
+
+  /** Strg+Y bzw. Strg+Umschalt+Z, Gegenstück zu `undoAnchor` */
+  redoAnchor(): boolean {
+    return this.stepAnchors(this.anchorRedo, this.anchorUndo);
+  }
+
+  private stepAnchors(from: AnchorOutline[], to: AnchorOutline[]): boolean {
+    const o = from.pop();
+    if (!o || !isPathTool(this._tool)) return false;
+    to.push(this.outline());
+    this.setOutline(o);
+    this.anchorSel = null;
+    this.arcVia = null;
+    this.afterAnchorEdit();
+    this.changed();
+    return true;
+  }
+
+  /**
+   * Führt eine Eingabe aus und merkt sich den Umriss davor für Strg+Z, wenn sie ihn geändert hat (Pfad-Werkzeug mit
+   * Kantenfang bzw. im Entwurf; nicht beim Übergang offen → Entwurf).
+   */
+  private trackAnchors<T>(fn: () => T): T {
+    if (!isPathTool(this._tool) || !(this.magnetOn || this.draft)) return fn();
+    const draft = this.draft;
+    const before = this.outline();
+    const r = fn();
+    if (this.draft === draft && this.outline().pts !== before.pts && (draft || isPathTool(this._tool))) {
+      this.anchorUndo.push(before);
+      this.anchorRedo = [];
+    }
+    return r;
+  }
+
+  /** Nach dem Schließen mit Kantenfang: Anker der angelegten Form bleiben als Entwurf bearbeitbar */
+  private enterDraft(outline: AnchorOutline, tool: Tool): void {
+    const id = this.host.selected();
+    if (!id) return;
+    this.draft = { id, outline, changed: false };
+    this._tool = tool;
+    this.anchorSel = null;
+    this.anchorHover = null;
+    this.anchorUndo = [];
+    this.anchorRedo = [];
+    this.changed();
+  }
+
+  /**
+   * Entwurf übernehmen (Enter, Knopf „Übernehmen“, Werkzeugwechsel): geändert → eine Undo-Stufe (Geometrie und Lage
+   * der angelegten Form), danach Auswahl-Werkzeug. Ungültiger Umriss (Kanten kreuzen sich) → Hinweis, Entwurf bleibt.
+   */
+  commitDraft(): boolean {
+    const d = this.draft;
+    if (!d) return false;
+    if (d.changed) {
+      const pl = this.outlinePlacement(d.outline);
+      const cmd = pl ? this.placeCommand(d.id, pl) : null;
+      let ok = false;
+      if (cmd) {
+        try {
+          applyCommand(this.host.doc(), cmd);
+          ok = true;
+        } catch {
+          ok = false;
+        }
+      }
+      if (!cmd || !ok) {
+        this.host.notify?.("anchor.invalid");
+        this.changed();
+        return false;
+      }
+      this.host.preview(null);
+      this.host.commit(cmd);
+    }
+    this.draft = null;
+    this.anchorSel = null;
+    this.anchorHover = null;
+    this.anchorUndo = [];
+    this.anchorRedo = [];
+    this._tool = "select";
+    this.changed();
+    return true;
+  }
+
+  /** Geschlossener Umriss → Lage der Form (nur Linien: Polygon, sonst Pfadform); null, wenn ungültig */
+  private outlinePlacement(o: AnchorOutline): Placement | null {
+    const segs = [...o.segs, o.close];
+    if (segs.every((k) => k === "line")) {
+      const pts = o.pts.map((q): Point => [q.x, q.y]);
+      return pts.length >= 3 && isSimplePolygon(pts) ? polygonFromPoints(pts) : null;
+    }
+    const report: ContourReport = { arcs: new Map() };
+    const contour = buildMixedContour(junctions(o.pts, segs, true), segs, true, report);
+    if ([...report.arcs.values()].some((a) => a && Math.abs(a.sweep) > MAX_ARC_SWEEP)) return null;
+    const pl = pathFromWorldContours([contour]);
+    return validatePath(pl.geometry as PathGeometry) === null ? pl : null;
+  }
+
+  private anchorsOverlay(): EditorOverlay["anchors"] {
+    if (!this.anchorsActive()) return null;
+    const v = this.host.view();
+    const o = this.outline();
+    const points = anchorPoints(o).map((i) => {
+      const q = o.pts[i] as DraftPoint;
+      return worldToScreen(v, [q.x, q.y]);
+    });
+    let d: string | null = null;
+    if (this.draft) {
+      const segs = [...o.segs, o.close];
+      const nodes = buildMixedContour(junctions(o.pts, segs, true), segs, true, { arcs: new Map() });
+      d = nodesPath(nodes, true, (x, y) => worldToScreen(v, [x, y]));
+    }
+    return { points, hover: this.anchorHover, selected: this.anchorSel, closed: this.draft !== null, d };
   }
 
   // ---------- Kantenfang über Bildern (Task_77) ----------
@@ -2040,6 +2494,11 @@ export class EditorController {
    */
   private magnetWire(a: Point, b: Point, alt?: boolean): Point[] | null {
     if (!this.magnetOn || alt) return null;
+    return this.edgeWire(a, b);
+  }
+
+  /** Live-Wire-Weg wie `magnetWire`, unabhängig vom Schalter (Neuberechnung verschobener Anker, Task_82) */
+  private readonly edgeWire = (a: Point, b: Point): Point[] | null => {
     const ma = this.magnetImage(a);
     const mb = this.magnetImage(b);
     if (!ma || !mb || ma.snapper !== mb.snapper) return null;
@@ -2050,7 +2509,7 @@ export class EditorController {
     const out = path.slice(1).map((q) => imageToWorld(box, W, H, q));
     out[out.length - 1] = [b[0], b[1]];
     return out;
-  }
+  };
 
   /**
    * Klick im Bogen-Modus (Task_73): über drei Punkte erst der Durchgangspunkt, dann der Endpunkt; tangential nur der

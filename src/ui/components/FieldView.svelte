@@ -466,7 +466,18 @@ function input(e: PointerEvent | MouseEvent): PointerInput {
     ctrl: e.ctrlKey || e.metaKey,
   };
 }
+/** Kontextmenü eines Ankers des Pfad-Entwurfs (Task_82): Lage (Feld-Viewport) und Anker */
+let anchorMenu = $state<{ x: number; y: number; i: number } | null>(null);
+function contextMenu(e: MouseEvent) {
+  const p = input(e);
+  const i = controller.anchorAt(p);
+  if (i === null) return;
+  e.preventDefault();
+  controller.selectAnchor(i);
+  anchorMenu = { x: p.x, y: p.y, i };
+}
 function down(e: PointerEvent) {
+  anchorMenu = null;
   if (e.button !== 0 && e.pointerType === "mouse") return;
   try {
     host?.setPointerCapture(e.pointerId);
@@ -532,6 +543,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
   onpointercancel={up}
   onpointerleave={() => onPointer(null)}
   ondblclick={dbl}
+  oncontextmenu={contextMenu}
   onwheel={wheel}
 >
   {#if backAnnots.length}
@@ -740,6 +752,19 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
         <circle class="ol-handle" cx={overlay.spline.via[0]} cy={overlay.spline.via[1]} r="3.5" data-testid="arc-via" />
       {/if}
     {/if}
+    {#if overlay.anchors}
+      <!-- Anker des Pfad-Entwurfs (Task_82): Ziehgriffe; im Entwurf nach dem Schließen mit geschlossenem Umriss -->
+      {@const an = overlay.anchors}
+      {#if an.d}
+        <path class="ol-halo" d={an.d} />
+        <path class="ol-ink ol-draft" d={an.d} data-testid="anchor-draft" />
+      {/if}
+      <g data-testid="anchors" data-count={an.points.length} data-closed={an.closed}>
+        {#each an.points as [x, y], i}
+          <circle class="ol-anchor" class:is-hover={an.hover === i} class:is-selected={an.selected === i} cx={x} cy={y} r={an.hover === i || an.selected === i ? 6 : 5} data-anchor={i} />
+        {/each}
+      </g>
+    {/if}
     {#if overlay.wire}
       <!-- Kantenfang (Task_77): Live-Wire-Weg vom letzten Punkt bis zum Zeiger -->
       {@const pl = overlay.wire.map(([x, y]) => `${x},${y}`).join(" ")}
@@ -832,7 +857,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       </div>
     {/each}
   </div>
-  {#if selBox && !overlay.nodes}
+  {#if selBox && !overlay.nodes && !overlay.anchors?.closed}
     <div
       class="sel-box"
       data-testid="sel-box"
@@ -852,7 +877,7 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
       {/if}
     </div>
   {/if}
-  {#if overlay.pivot && selBox && !overlay.nodes}
+  {#if overlay.pivot && selBox && !overlay.nodes && !overlay.anchors?.closed}
     <i class="ed-pivot" data-testid="pivot" title={t("rotate.pivot")} style:left="{overlay.pivot[0]}px" style:top="{overlay.pivot[1]}px"></i>
   {/if}
   {#each lockMarks as m (m.id)}
@@ -877,5 +902,14 @@ const dimText = (m: number) => formatNumber(m * 1000, locale, 1);
     <span class="ed-dim" data-testid="offset" style:left="{overlay.offset.at[0]}px" style:top="{overlay.offset.at[1]}px">
       Δx {dimText(overlay.offset.dx)} · Δy {dimText(overlay.offset.dy)} mm
     </span>
+  {/if}
+  {#if anchorMenu && overlay.anchors}
+    {@const m = anchorMenu}
+    <!-- Kontextmenü eines Ankers (Task_82) -->
+    <div class="menu ed-anchor-menu" role="menu" tabindex="-1" data-testid="anchor-menu" style:left="{m.x}px" style:top="{m.y}px" onpointerdown={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (anchorMenu = null)}>
+      <button type="button" class="menu-item" role="menuitem" data-testid="anchor-delete" onclick={() => { controller.deleteAnchor(m.i); anchorMenu = null; }}>
+        <Icon name="trash" />{t("anchor.delete")}<span class="kbd">{t("anchor.deleteKey")}</span>
+      </button>
+    </div>
   {/if}
 </div>

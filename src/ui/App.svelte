@@ -1620,6 +1620,8 @@ let segMode = $state<"line" | "spline" | "arc">("line");
 let arcTangent = $state(false);
 /** Kantenfang des Pfad-Werkzeugs (Task_77) */
 let magnetOn = $state(false);
+/** Entwurf nach dem Schließen mit Kantenfang (Task_82): Anker verschiebbar bis Übernehmen/Verwerfen */
+let anchorDraft = $state(false);
 // Kantenfang (Task_77): Bilder der Szene vorab dekodieren, sobald er im Pfad-Werkzeug an ist
 $effect(() => {
   if (!magnetOn || (tool !== "polygon" && tool !== "spline")) return;
@@ -1643,6 +1645,7 @@ controller.subscribe(() => {
   segMode = controller.segmentMode;
   arcTangent = controller.arcTangential;
   magnetOn = controller.magnet;
+  anchorDraft = controller.anchorDraft;
   wallSet = controller.wallSettings();
   wallReady = controller.wallReady;
   if (isSensorTool(tool)) sensorKind = tool;
@@ -2293,17 +2296,26 @@ function onKeydown(e: KeyboardEvent) {
       if (ready && !running) void runtime?.historyStep(sc.direction, sc.big);
       break;
     case "delete":
+      // gewählter Anker des Pfad-Entwurfs (Task_82); im Entwurf nach dem Schließen nie die Form selbst
+      if (controller.deleteAnchor() || controller.anchorDraft) break;
       deleteSelected();
       break;
     case "backspace":
+      if (controller.anchorDraft) {
+        controller.deleteAnchor();
+        break;
+      }
       if (!controller.removeLastPoint() && !(controller.nodeEditId && controller.deleteActiveNode()))
         deleteSelected();
       break;
     case "undo":
+      // Ankeroperationen und Punkte des Pfad-Entwurfs zuerst (Task_82)
+      if (controller.undoAnchor()) break;
       controller.cancel();
       api.callSync("edit.undo");
       break;
     case "redo":
+      if (controller.redoAnchor()) break;
       controller.cancel();
       api.callSync("edit.redo");
       break;
@@ -3640,6 +3652,7 @@ function openProps(id: string | null) {
                   </button>
                 </div>
               {/if}
+              {#if !anchorDraft}
               <div class="ed-path-wall" role="group" aria-label={t("wall.group")} data-testid="path-wall" onpointerenter={() => controller.setWallPreview(true)} onpointerleave={() => controller.setWallPreview(false)} onfocusin={() => controller.setWallPreview(true)} onfocusout={() => controller.setWallPreview(false)}>
                 <span class="label">{t("wall.label")}</span>
                 <UnitInput value={wallSet.thickness} kind="length" {locale} showUnit label={t("wall.thickness")} min={1e-9} testid="wall-thickness" onScrub={(v) => controller.setWall({ thickness: v })} onCommit={(v) => controller.setWall({ thickness: v })} />
@@ -3655,8 +3668,16 @@ function openProps(id: string | null) {
                 </div>
                 <button class="btn btn--sm" type="button" disabled={!wallReady} title={t("wall.finish.tooltip")} data-testid="path-wall-finish" onclick={() => controller.finishWall()}>{t("wall.finish")}</button>
               </div>
+              {/if}
             </div>
-            {#if segMode === "arc"}
+            {#if anchorDraft}
+              <!-- Entwurf nach dem Schließen mit Kantenfang (Task_82) -->
+              <div class="ed-path-draft" role="group" aria-label={t("path.draft.apply")} data-testid="path-draft">
+                <div class="ed-tool-hint" role="status" data-testid="path-draft-hint">{t("path.draft.hint")}</div>
+                <button class="btn btn--sm btn--primary" type="button" title={t("path.draft.apply.tooltip")} data-testid="path-draft-apply" onclick={() => controller.commitDraft()}>{t("path.draft.apply")}</button>
+                <button class="btn btn--sm" type="button" title={t("path.draft.discard.tooltip")} data-testid="path-draft-discard" onclick={() => controller.cancel()}>{t("path.draft.discard")}</button>
+              </div>
+            {:else if segMode === "arc"}
               <div class="ed-tool-hint" role="status" data-testid="arc-hint">{t(arcTangent ? "arc.hintTangent" : "arc.hint")}</div>
             {:else if tool === "spline"}
               <div class="ed-tool-hint" role="status" data-testid="spline-hint">{t("spline.hint")}</div>

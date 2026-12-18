@@ -75,9 +75,17 @@ export const en: Record<MessageKey, string> = {
   "path.mode.arcTangent": "Tangent arc",
   "path.mode.line.tooltip": "Next segment straight (L)",
   "path.magnet": "Edge snap",
+  "path.draft.hint":
+    "Draft: drag points (Alt: no snapping) · Double-click or Ctrl+click on a line: insert point · Click point + Delete or right-click: delete · Ctrl+Z/Ctrl+Y · Enter: apply · Esc: discard",
+  "path.draft.apply": "Apply",
+  "path.draft.apply.tooltip": "Apply the changed points to the shape (Enter)",
+  "path.draft.discard": "Discard",
+  "path.draft.discard.tooltip": "Discard changes since closing, the shape stays (Esc)",
+  "anchor.delete": "Delete point",
+  "anchor.deleteKey": "Del",
   "path.magnet.group": "Edge snap over images",
   "path.magnet.tooltip":
-    "Edge snap (M): over an image, points snap to the image edge and lines follow it between two clicks; Alt+click without snapping, Backspace removes the whole section",
+    "Edge snap (M): over an image, points snap to the image edge and lines follow it between two clicks; Alt+click without snapping, Backspace removes the whole section; drag placed points, Ctrl+click inserts, Delete removes",
   "path.mode.arc.tooltip":
     "Next segment as circular arc (A): click a point on the arc, then the end point; A or click again = tangent arc (end point only, joins smoothly)",
   "arc.hint":
@@ -475,6 +483,8 @@ export const en: Record<MessageKey, string> = {
   "notice.wall.overlap":
     "The wall overlaps itself (tight curve, crossing or gap smaller than the thickness) – overlap merged.",
   "notice.wall.invalid": "This polyline does not give a valid wall.",
+  "notice.anchor.tooFew": "A closed outline needs at least three points.",
+  "notice.anchor.invalid": "The edges would cross – move the points, then apply.",
   "notice.arc.tooLarge":
     "The arc would be almost a full circle (over 359°) – place the end point further from the start.",
   "notice.fillet.limited": "Radius too large – limited to half the edge length at some corners.",

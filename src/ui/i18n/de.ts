@@ -75,9 +75,17 @@ export const de = {
   "path.mode.arcTangent": "Bogen tangential",
   "path.mode.line.tooltip": "Nächster Abschnitt gerade (L)",
   "path.magnet": "Kantenfang",
+  "path.draft.hint":
+    "Entwurf: Punkte ziehen (Alt: ohne Fang) · Doppelklick oder Strg+Klick auf eine Linie: Punkt einfügen · Punkt anklicken + Entf bzw. Rechtsklick: löschen · Strg+Z/Strg+Y · Enter: übernehmen · Esc: verwerfen",
+  "path.draft.apply": "Übernehmen",
+  "path.draft.apply.tooltip": "Geänderte Punkte in die Form übernehmen (Enter)",
+  "path.draft.discard": "Verwerfen",
+  "path.draft.discard.tooltip": "Änderungen seit dem Schließen verwerfen, die Form bleibt (Esc)",
+  "anchor.delete": "Punkt löschen",
+  "anchor.deleteKey": "Entf",
   "path.magnet.group": "Kantenfang über Bildern",
   "path.magnet.tooltip":
-    "Kantenfang (M): über einem Bild rasten Punkte an die Bildkante, Linien folgen ihr zwischen zwei Klicks; Alt-Klick ohne Fang, Rücktaste nimmt den ganzen Abschnitt zurück",
+    "Kantenfang (M): über einem Bild rasten Punkte an die Bildkante, Linien folgen ihr zwischen zwei Klicks; Alt-Klick ohne Fang, Rücktaste nimmt den ganzen Abschnitt zurück; gesetzte Punkte ziehen, Strg+Klick fügt ein, Entf löscht",
   "path.mode.arc.tooltip":
     "Nächster Abschnitt als Kreisbogen (A): Klick auf einen Punkt des Bogens, dann auf den Endpunkt; erneut A bzw. Klick = tangential (nur Endpunkt, schließt glatt an)",
   "arc.hint":
@@ -480,6 +488,8 @@ export const de = {
   "notice.wall.overlap":
     "Die Wand überschneidet sich selbst (enge Kurve, Kreuzung oder Spalt kleiner als die Dicke) – Überlappung zusammengefasst.",
   "notice.wall.invalid": "Aus diesem Linienzug entsteht keine gültige Wand.",
+  "notice.anchor.tooFew": "Ein geschlossener Umriss braucht mindestens drei Punkte.",
+  "notice.anchor.invalid": "So kreuzen sich die Kanten – Punkte anders setzen, dann übernehmen.",
   "notice.arc.tooLarge": "Der Bogen wäre fast ein Vollkreis (über 359°) – Endpunkt weiter vom Start setzen.",
   "notice.fillet.limited": "Radius zu groß – an einigen Ecken auf die halbe Kantenlänge begrenzt.",
   "notice.fillet.skipped":
