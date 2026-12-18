@@ -46,7 +46,7 @@ export function depthBiot(doc: SceneDocument): { value: number; material: string
   let best: { value: number; material: string } | null = null;
   for (const key of used) {
     const m = ex.materials[key];
-    if (!m || m.phase !== "solid") continue;
+    if (m?.phase !== "solid") continue;
     const bi = (dl.h * d) / (2 * m.k);
     if (!best || bi > best.value) best = { value: bi, material: key };
   }

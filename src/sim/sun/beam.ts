@@ -316,7 +316,7 @@ export function sunDeposit(doc: SceneDocument, model: RadiationModel, beta: numb
       const j = traceRay(patches, bk, dom, self, x, y, dX, dY);
       self = -1;
       const pj = j >= 0 ? (patches[j] as (typeof patches)[number]) : null;
-      if (!pj || pj.kind !== "surface") {
+      if (pj?.kind !== "surface") {
         if (shades.length > 0) P = attenuate(crossed, x, y, dX, dY, 0, Number.POSITIVE_INFINITY, P);
         transmittedOut += P;
         return;

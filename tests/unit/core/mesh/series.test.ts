@@ -103,7 +103,7 @@ describe("sliceSeries", () => {
     // die Bohrung im Plan liegt tatsächlich dort (Hülle der kleineren Kontur)
     plans.forEach((p, k) => {
       const s = p.shapes[0];
-      if (!s || s.geometry.kind !== "path") throw new Error("Pfad erwartet");
+      if (s?.geometry.kind !== "path") throw new Error("Pfad erwartet");
       expect(s.geometry.contours).toHaveLength(2);
       const boxes = s.geometry.contours.map((cs) => {
         const xs = cs.map((n) => n[0] + s.transform.x);

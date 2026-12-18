@@ -87,7 +87,7 @@ describe("Partikeltemperatur (Ranz-Marshall)", () => {
 });
 
 describe("Stoßwärme", () => {
-  const block = (x: number, _y: number, out: { d: number; nx: number; ny: number }) => {
+  const block = (_x: number, _y: number, out: { d: number; nx: number; ny: number }) => {
     // Halbraum y < 0,2 als Körper mit e = 0
     out.d = _y - 0.2;
     out.nx = 0;
