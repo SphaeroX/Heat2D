@@ -46,8 +46,10 @@ test("Teilen-Link und iframe-Einbettung", async ({ page, browser }) => {
   await expect(frame.getByTestId("edit-menu")).toHaveCount(0);
   await expect(frame.locator(".statusbar")).toHaveCount(0);
   await expect(frame.getByTestId("sensor-value").first()).toBeVisible({ timeout: 30_000 });
-  await frame.getByTestId("play").click();
+  // die Einbettung startet von selbst; der Knopf pausiert sie
   await expect(frame.getByTestId("sim-time")).not.toHaveText("00:00:00,0", { timeout: 30_000 });
+  await frame.getByTestId("play").click();
+  await expect(frame.getByTestId("play")).toHaveAttribute("aria-pressed", "false");
   if (SHOTS) await p3.screenshot({ path: `${SHOTS}/embed.png` });
   await fresh.close();
 });

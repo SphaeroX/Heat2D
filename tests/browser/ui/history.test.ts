@@ -93,8 +93,8 @@ for (const cpu of [false, true]) {
       await sleep(400);
       expect(await bytes(r)).toEqual(fH);
       expect(r.log.length).toBe(rows);
-      // Schritt vor/zurück
-      expect((await r.historyStep(1))?.id).toBeGreaterThan(H.id);
+      // Schritt vor/zurück (seit Task_43 bildgenau: ein Schritt vor kann im selben Eintrag bleiben)
+      expect((await r.historyStep(1))?.time).toBeGreaterThan(H.time);
       expect((await r.historyStep(-1))?.id).toBe(H.id);
 
       // Weiterrechnen: Zukunft verworfen, Sensorverlauf abgeschnitten

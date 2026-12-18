@@ -21,7 +21,8 @@ async function fingerprint(page: Page): Promise<string> {
   );
   await input.press("Control+Enter");
   const out = page.getByTestId("console-output");
-  await expect(out).toContainText("PF", { timeout: 10_000 });
+  // auf das Ergebnis warten, nicht auf den angezeigten Befehl (der enthält selbst „PF“)
+  await expect(out).toContainText(/FP\d+PF/, { timeout: 10_000 });
   const text = (await out.textContent()) ?? "";
   await page.getByTestId("console-close").click();
   const all = [...text.matchAll(/FP([-\d_]*)PF/g)];
