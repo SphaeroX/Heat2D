@@ -4,6 +4,10 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- **KI-Verbindung (MCP):** Ist nichts verbunden, zeigt der Dialog einen kopierfertigen Prompt, mit dem Claude (oder ein anderer Assistent) den MCP-Server per `npx -y heat2d-mcp` einrichtet und Heat2D koppelt; verbunden zeigt er nur noch „Verbunden“ und „Trennen“.
+
 ## [1.8.0] – 2026-12-18
 
 ### Hinzugefügt

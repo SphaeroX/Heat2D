@@ -839,6 +839,15 @@ export const en: Record<MessageKey, string> = {
   "mcp.pairFailedHint":
     "Is the MCP server still running? Pairing links are valid for 10 minutes. If the browser blocked access to local devices, allow it again in the site settings.",
   "mcp.badgeTitle": "AI connection active – an assistant can change the scene",
+  "mcp.connectedInfo":
+    "An AI assistant is connected and can edit this scene. All changes can be undone; disconnecting ends access immediately.",
+  "mcp.setupTitle": "Let an assistant set it up",
+  "mcp.setupText":
+    "No MCP server set up yet? Copy this prompt into Claude (Claude Code or Claude Desktop) or another AI assistant with MCP. It sets up the server and opens Heat2D paired in the browser.",
+  "mcp.setupPrompt":
+    'Set up the Heat2D MCP server for me (a browser simulator for heat conduction and flow).\n- Server command: npx -y heat2d-mcp (needs Node.js 24 or newer)\n- Claude Code: claude mcp add heat2d -- npx -y heat2d-mcp\n- Claude Desktop: add the entry "heat2d": { "command": "npx", "args": ["-y", "heat2d-mcp"] } under "mcpServers" in claude_desktop_config.json and restart Claude.\nThen call heat2d_status and, if no app is connected, heat2d_open: it opens Heat2D in the browser, and I confirm the connection there with “Allow”.',
+  "mcp.setupCopy": "Copy prompt",
+  "mcp.setupCopied": "Copied",
   "console.title": "Script console",
   "console.open": "Script console …",
   "console.run": "Run",

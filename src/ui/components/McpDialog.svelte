@@ -1,6 +1,8 @@
 <script lang="ts">
 // KI-Verbindung (MCP, Task_19): die App verbindet sich mit dem lokalen MCP-Server erst, wenn der Nutzer hier
 // „Verbinden und erlauben“ wählt (Zustimmung). Port änderbar, Status mit Fehlertext, Trennen jederzeit.
+// Verbunden: klarer Status mit Trennen. Nicht verbunden: kopierfertiger Prompt, mit dem ein Assistent (z. B. Claude)
+// den Server per `npx -y heat2d-mcp` einrichtet und Heat2D gekoppelt öffnet.
 // Gestaltung: Dialog-Komponenten aus dem Design-System, nur Tokens.
 import type { LinkStatus } from "../../api/mcp-link";
 import type { Translate } from "../i18n/translate";
@@ -42,6 +44,20 @@ const statusText = $derived(
         : t("mcp.disconnected"),
 );
 
+const linked = $derived(status === "connected");
+const setupPrompt = $derived(t("mcp.setupPrompt"));
+let copied = $state(false);
+
+async function copyPrompt() {
+  try {
+    await navigator.clipboard.writeText(setupPrompt);
+    copied = true;
+    setTimeout(() => (copied = false), 2000);
+  } catch {
+    copied = false;
+  }
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.key === "Escape") {
     e.preventDefault();
@@ -60,25 +76,47 @@ function onKey(e: KeyboardEvent) {
       </button>
     </div>
     <div class="dialog-body">
-      <p>{t("mcp.intro")}</p>
-      <p>{t("mcp.consent")}</p>
-      <div class="field-row">
-        <label class="label" for="mcp-port">{t("mcp.port")}</label>
-        <div class="input-wrap" class:is-error={!portOk}>
-          <input
-            id="mcp-port"
-            class="input input--num"
-            inputmode="numeric"
-            bind:value={portText}
-            disabled={status === "connected" || status === "connecting"}
-            data-testid="mcp-port"
-          />
+      {#if linked}
+        <p class="status status--ok" data-testid="mcp-status">{statusText}</p>
+        <p data-testid="mcp-connected-info">{t("mcp.connectedInfo")}</p>
+      {:else}
+        <p>{t("mcp.intro")}</p>
+        <section class="setup" aria-labelledby="mcp-setup-title" data-testid="mcp-setup">
+          <h3 class="label" id="mcp-setup-title">{t("mcp.setupTitle")}</h3>
+          <p class="help">{t("mcp.setupText")}</p>
+          <textarea
+            class="code mono"
+            rows="7"
+            readonly
+            value={setupPrompt}
+            aria-labelledby="mcp-setup-title"
+            data-testid="mcp-setup-prompt"
+          ></textarea>
+          <div>
+            <button class="btn" type="button" data-testid="mcp-setup-copy" onclick={copyPrompt}>
+              {copied ? t("mcp.setupCopied") : t("mcp.setupCopy")}
+            </button>
+          </div>
+        </section>
+        <p>{t("mcp.consent")}</p>
+        <div class="field-row">
+          <label class="label" for="mcp-port">{t("mcp.port")}</label>
+          <div class="input-wrap" class:is-error={!portOk}>
+            <input
+              id="mcp-port"
+              class="input input--num"
+              inputmode="numeric"
+              bind:value={portText}
+              disabled={status === "connecting"}
+              data-testid="mcp-port"
+            />
+          </div>
         </div>
-      </div>
-      <p class="status" class:status--ok={status === "connected"} class:status--error={status === "error"} data-testid="mcp-status">
-        {statusText}
-      </p>
-      <p class="help">{t("mcp.help")}</p>
+        <p class="status" class:status--error={status === "error"} data-testid="mcp-status">
+          {statusText}
+        </p>
+        <p class="help">{t("mcp.help")}</p>
+      {/if}
     </div>
     <div class="dialog-foot">
       {#if status === "connected" || status === "connecting"}
@@ -95,6 +133,19 @@ function onKey(e: KeyboardEvent) {
 <style>
   p {
     margin: 0;
+  }
+  h3 {
+    margin: 0;
+  }
+  .setup {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .setup textarea {
+    width: 100%;
+    resize: vertical;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-regular);
   }
   .status {
     color: var(--text-primary);

@@ -846,6 +846,15 @@ export const de = {
   "mcp.pairFailedHint":
     "Läuft der MCP-Server noch? Kopplungslinks gelten 10 Minuten. Hat der Browser den Zugriff auf lokale Geräte blockiert, in den Website-Einstellungen wieder erlauben.",
   "mcp.badgeTitle": "KI-Verbindung aktiv – ein Assistent kann die Szene ändern",
+  "mcp.connectedInfo":
+    "Ein KI-Assistent ist verbunden und kann diese Szene bearbeiten. Alle Änderungen lassen sich rückgängig machen; Trennen beendet den Zugriff sofort.",
+  "mcp.setupTitle": "Von einem Assistenten einrichten lassen",
+  "mcp.setupText":
+    "Noch kein MCP-Server eingerichtet? Kopiere diesen Prompt in Claude (Claude Code oder Claude Desktop) oder einen anderen KI-Assistenten mit MCP. Er richtet den Server ein und öffnet Heat2D gekoppelt im Browser.",
+  "mcp.setupPrompt":
+    'Richte für mich den MCP-Server von Heat2D ein (Simulator für Wärmeleitung und Strömung im Browser).\n- Server-Befehl: npx -y heat2d-mcp (braucht Node.js 24 oder neuer)\n- Claude Code: claude mcp add heat2d -- npx -y heat2d-mcp\n- Claude Desktop: in claude_desktop_config.json unter "mcpServers" den Eintrag "heat2d": { "command": "npx", "args": ["-y", "heat2d-mcp"] } ergänzen und Claude neu starten.\nRufe danach heat2d_status auf und, falls keine App verbunden ist, heat2d_open: Das öffnet Heat2D im Browser, und ich bestätige die Verbindung dort mit „Erlauben“.',
+  "mcp.setupCopy": "Prompt kopieren",
+  "mcp.setupCopied": "Kopiert",
   "console.title": "Skriptkonsole",
   "console.open": "Skriptkonsole …",
   "console.run": "Ausführen",
