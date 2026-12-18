@@ -310,6 +310,8 @@ describe("Kantenfang mit lokal normierten Kosten", () => {
 });
 
 describe("Laufzeit (Node, großzügig)", () => {
+  // Auf den langsameren GitHub-Runnern (CI) gilt 3000 ms, lokal weiter 1000 ms (Freigabe des Nutzers 2026-12-18).
+  const extraLimit = process.env.CI ? 3000 : 1000;
   // Schranke 1000 ms zusätzlich (Research: 300 ms): Die Verfeinerung läuft nur auf Anforderung im Dialog
   // (Schalter „Rand verfeinern“ bzw. KI-Modus), asynchron mit Fortschritt, nicht bei jeder Zeigerbewegung.
   it("1024 × 416: Verfeinerung + Räder ≤ 1000 ms zusätzlich", () => {
@@ -327,6 +329,6 @@ describe("Laufzeit (Node, großzügig)", () => {
       `\nPinsel 1024 × 416: alt ${(t1 - t0).toFixed(0)} ms, neu ${(t2 - t1).toFixed(0)} ms\n`,
     );
     expect(r.stats.parts).toBe(1);
-    expect(t2 - t1 - (t1 - t0)).toBeLessThanOrEqual(1000);
+    expect(t2 - t1 - (t1 - t0)).toBeLessThanOrEqual(extraLimit);
   });
 });
