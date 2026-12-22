@@ -50,7 +50,7 @@ claude mcp add heat2d -- npx -y heat2d-mcp
 }
 ```
 
-> **Stand:** Das Paket `heat2d-mcp` ist vorbereitet, aber **noch nicht auf npm veröffentlicht** (Freigabe des Nutzers offen, siehe „Veröffentlichen“). Bis dahin funktioniert derselbe Weg mit einem lokal gebauten Tarball: `npm run build:mcp-package`, `cd mcp-package && npm pack`, dann im MCP-Client `npx -y --package=<Pfad>/heat2d-mcp-<version>.tgz heat2d-mcp`.
+> **Stand:** Das Paket `heat2d-mcp` ist auf npm veröffentlicht (<https://www.npmjs.com/package/heat2d-mcp>). `npx` kann eine ältere Version aus dem Zwischenspeicher starten; `heat2d-mcp@latest` holt die neueste. Einen noch nicht veröffentlichten Stand probierst du mit einem lokalen Tarball, siehe „Lokale Probe“.
 
 **Ablauf:**
 
@@ -101,7 +101,7 @@ claude mcp add heat2d -- npx -y heat2d-mcp
 3. Wie oben über `heat2d_open` koppeln – oder von Hand: Heat2D öffnen (`npm run dev` bzw. Desktop-App), **Datei → KI-Verbindung (MCP) …**, Port prüfen (Standard 47821), **„Verbinden und erlauben“**.
 4. Im Assistenten z. B.: „Baue in Heat2D einen Kupferblock mit 30 W/m Heizleistung und daneben einen Stahlzylinder, setze ein Thermometer in den Stahl, rechne 10 Minuten und sag mir die Temperatur.“
 
-## npm-Paket `heat2d-mcp` (vorbereitet)
+## npm-Paket `heat2d-mcp`
 
 - Vorlage und englische README unter `mcp-package/` (versioniert), gebaut mit `npm run build:mcp-package` (`scripts/build-mcp-package.mjs`): `dist/main.js` = Server als **eine gebündelte Datei ohne Laufzeit-Abhängigkeiten** (MCP-SDK und `ws` eingebunden, Shebang, dynamische Teile unter `dist/assets/`), `app/` = gebaute App mit Basis „/“, `LICENSE`, `THIRD_PARTY_LICENSES.md`, `package.json` mit der Version der App. Unversionierte lokale Ordner `public/_tmp*` werden nicht ausgeliefert.
 - Größe (1.7.0): Tarball ≈ 5,8 MB, entpackt ≈ 21 MB (davon ≈ 15 MB `onnxruntime-web`-WASM der KI-Kontur, Task_78), 68 Dateien.
@@ -109,7 +109,7 @@ claude mcp add heat2d -- npx -y heat2d-mcp
 
 ### Veröffentlichen (nur nach Freigabe des Nutzers)
 
-Offen: Freigabe, Paketname (Vorschlag **`heat2d-mcp`**, am 2026-12-18 auf npm frei) und npm-Konto. Schritte für den Nutzer:
+Voraussetzung: angemeldetes npm-Konto (`npm whoami`). Schritte:
 
 1. `npm login` (eigenes npm-Konto, 2FA empfohlen).
 2. `npm run licenses` (falls Abhängigkeiten geändert), `npm run build:mcp-package`.

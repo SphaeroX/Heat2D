@@ -1,6 +1,6 @@
 [package]
 name = "heat2d"
-version = "1.9.0"
+version = "1.10.0"
 description = "Heat2D – 2D simulator for heat conduction, convection and thermal radiation"
 authors = ["Heat2D"]
 license = "MIT"

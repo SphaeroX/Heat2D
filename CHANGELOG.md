@@ -4,6 +4,8 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+## [1.10.0] – 2026-12-22
+
 ### Hinzugefügt
 
 - **Anleitungen für KI-Modelle (MCP):** Neues Werkzeug `guide_read` liefert Arbeitsablauf, Entscheidungsregeln und Fallstricke – Übersicht, ganze Anleitung oder einzelner Abschnitt. Fünf Anleitungen: Aufgabe simulieren, Strömung/Strahlung/Sonne/Feuchte, Formen, Varianten/Optimierung/Berichte und ein Nachschlageteil. Die Server-Anweisungen und `heat2d_status` weisen darauf hin; lesbar auch ohne verbundene App.
