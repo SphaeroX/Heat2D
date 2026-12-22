@@ -5,7 +5,7 @@ import { drawOverlay2d, fieldToRgba } from "../render/field-2d";
 import { type ArrowWindow, arrowMaxCssPx, arrowWindow, type FieldViewRect } from "../render/scale";
 import { CpuClient } from "../sim/cpu/client";
 import type { CpuFrame } from "../sim/cpu/engine";
-import type { HeatBrush } from "../sim/dynamics";
+import { type HeatBrush, steadyBlocked } from "../sim/dynamics";
 import type { HistoryThumb } from "../sim/history/journal";
 import { emptyHistoryInfo, type HistoryEntryInfo } from "../sim/history/ring";
 import { type AccuracyMode, MODES, type ModeConfig } from "../sim/modes";
@@ -597,6 +597,8 @@ export class CpuRuntime implements Runtime {
 
   async solveSteady(): Promise<SteadyResult | null> {
     if (this.steadyBusy || this.sending || !this.applied || this.applied !== this.scene) return null;
+    // wie auf der GPU: nur reine Leitung
+    if (steadyBlocked(this.applied)) return null;
     this.steadyBusy = true;
     this.cancelRequested = false;
     this.steadyState = { progress: 0, eta: 1 };
@@ -613,7 +615,10 @@ export class CpuRuntime implements Runtime {
         return { ...r, converged: false, cancelled: true };
       }
       this.resetWindow();
-      if (r.converged) void this.history.capture("steady");
+      if (r.converged) {
+        void this.history.capture("steady");
+        await this.readSteady();
+      }
       return r;
     } finally {
       this.steadyBusy = false;
@@ -621,6 +626,19 @@ export class CpuRuntime implements Runtime {
       this.needData = true;
       this.emit();
       void this.pump();
+    }
+  }
+
+  /**
+   * Feld und Sensoren des stationären Zustands holen, bevor `solveSteady` antwortet: Die simulierte Zeit ändert
+   * sich dabei nicht, eine Lesung von vorher wäre an ihr nicht als veraltet zu erkennen.
+   */
+  private async readSteady(): Promise<void> {
+    try {
+      const f = await this.client.frame({ steps: 0, arrows: this.arrowRequest(), brush: null });
+      if (f && !this.destroyed) this.receive(f, 0, this.frameNo);
+    } catch (e) {
+      if (!this.destroyed) throw e;
     }
   }
 

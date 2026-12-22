@@ -167,6 +167,7 @@ export class HeadlessHost implements ApiHost {
   }
   async solveSteady(): Promise<SteadyResult | null> {
     await this.pending;
+    if (this.engine.steadyBlocked) return null;
     const r = await this.engine.solveSteady({});
     this.frame = await this.engine.frame({ steps: 0, arrows: null });
     return r;

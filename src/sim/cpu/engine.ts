@@ -19,6 +19,7 @@ import {
   SUN_RECOMPUTE,
   shadeStateKey,
   splitToLimit,
+  steadyBlocked,
   sunFrameLimit,
   sunNow,
   ThermostatBank,
@@ -756,10 +757,18 @@ export class CpuEngine {
   }
 
   /**
+   * „Stationär lösen“ rechnet nur Leitung (mit Thermistor/Zeitprofil): mit Strahlung, Sonne oder Thermostat
+   * gesperrt wie auf der GPU (`SimRuntime.solveSteady`).
+   */
+  get steadyBlocked(): boolean {
+    return !!this.applied && steadyBlocked(this.applied);
+  }
+
+  /**
    * „Stationär lösen“ (f64-MGPCG) ab dem aktuellen Feld; bei Konvergenz übernommen, die simulierte Zeit
    * läuft weiter, die Bilanz beginnt neu. Der Zustand davor bleibt bis zum nächsten Schritt für
    * `restoreBeforeSteady` erhalten (Abbruch, der den Worker erst nach dem Lösen erreicht).
-   * Wirft SingularProblemError ohne Verankerung.
+   * Wirft SingularProblemError ohne Verankerung, einen Fehler mit Strahlung, Sonne oder Thermostat (`steadyBlocked`).
    */
   async solveSteady(opts: {
     tol?: number;
@@ -767,6 +776,10 @@ export class CpuEngine {
   }): Promise<SteadyResult> {
     const s = this.solver;
     if (!s) throw new Error("Keine Szene geladen");
+    if (this.steadyBlocked)
+      throw new Error("„Stationär lösen“ kennt weder Strahlung noch Sonne noch Thermostate");
+    // Quellen des letzten Bilds (z. B. Wärmetropfer) gehören nicht zur stationären Aufgabe
+    s.setRadiationSources(null);
     const before = {
       T: Float64Array.from(s.field),
       time: this.timeBase + s.time,

@@ -107,6 +107,18 @@ export function radiationModelDoc(doc: SceneDocument): SceneDocument {
 const heaterShapes = (doc: SceneDocument): Shape[] =>
   expandScene(doc).shapes.filter((s) => s.role.kind === "heater");
 
+/**
+ * „Stationär lösen“ rechnet nur Leitung: mit Strahlung, Sonne oder Thermostat gibt es kein Ergebnis (CPU-Kern;
+ * die GPU-Laufzeit sperrt zusätzlich Strömung, Thermistor und Zeitprofil).
+ */
+export function steadyBlocked(doc: SceneDocument): boolean {
+  return (
+    !!doc.radiation ||
+    !!doc.sun ||
+    heaterShapes(doc).some((s) => s.role.kind === "heater" && !!s.role.thermostat)
+  );
+}
+
 /** Thermostate aller Wärmequellen (Index = Reihenfolge der Wärmequellen, wie `AssembledScene.heaters`). */
 export interface ThermostatBankState {
   u: Float64Array;

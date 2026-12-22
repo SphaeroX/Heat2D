@@ -1368,9 +1368,29 @@ export class SimRuntime implements Runtime {
     };
   }
 
-  private collect(ticket: SensorTicket, time: number, frame: number, doc: SceneDocument): void {
+  /**
+   * Sensoren des stationären Zustands lesen, bevor `solveSteady` antwortet: Die simulierte Zeit ändert sich dabei
+   * nicht, eine Lesung von vorher wäre an ihr nicht als veraltet zu erkennen.
+   */
+  private async readSteadySensors(solver: GpuHeatSolver): Promise<void> {
+    const doc = this.applied;
+    if (!doc || !this.probe) return;
+    const enc = this.ctx.device.createCommandEncoder({ label: "steady-sensors" });
+    const ticket = this.probe.encode(enc, this.probeSource(solver));
+    if (!ticket) return;
+    this.ctx.device.queue.submit([enc.finish()]);
+    await this.collect(ticket, this.simTime, this.frameNo, doc);
+    this.emit();
+  }
+
+  private async collect(
+    ticket: SensorTicket,
+    time: number,
+    frame: number,
+    doc: SceneDocument,
+  ): Promise<void> {
     const probe = this.probe;
-    probe?.collect(ticket).then((vals) => {
+    await probe?.collect(ticket).then((vals) => {
       if (!vals || probe !== this.probe || doc !== this.applied) return;
       const sensors = sceneSensors(doc);
       const ids = sensors.map((s) => s.id);
@@ -1898,7 +1918,7 @@ export class SimRuntime implements Runtime {
     const tk = this.pacer.issue(performance.now());
     // Zeitstempel asynchron lesen; Fehler (Geräteverlust) gelten als „keine Messung“
     const gpu = prof ? prof.read().catch(() => null) : null;
-    if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
+    if (ticket && doc) void this.collect(ticket, this.simTime, this.frameNo, doc);
     // Bild-Journal (Task_43): exakt nachrechenbar sind reine Leitungs-Batches ohne asynchrone Eingänge
     const plain =
       steps > 0 &&
@@ -2016,7 +2036,7 @@ export class SimRuntime implements Runtime {
     const ticket = !fresh && doc ? (this.probe?.encode(enc, this.probeSource(solver)) ?? null) : null;
     device.queue.submit([enc.finish()]);
     startClockRead?.();
-    if (ticket && doc) this.collect(ticket, this.simTime, this.frameNo, doc);
+    if (ticket && doc) void this.collect(ticket, this.simTime, this.frameNo, doc);
     if (overlayTicket) this.collectOverlay(overlayTicket);
     if (fresh) this.winFrames++;
     this.batchesSinceRender = 0;
@@ -2117,7 +2137,8 @@ export class SimRuntime implements Runtime {
         this.dirty = true;
         this.resetWindow();
         this.journal.breakChain();
-        void this.history.capture("steady");
+        await this.readSteadySensors(s);
+        if (this.solver === s) void this.history.capture("steady");
       }
       return r;
     } finally {
