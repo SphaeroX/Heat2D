@@ -132,6 +132,7 @@ import { PARTICLE_STRIDE } from "../sim/particles/runner";
 import { sensorCsv } from "../sim/sensors/csv";
 import { cancelCaseRun, caseRunActive, runCases } from "./case-results";
 import { ApiError } from "./errors";
+import { GUIDES, readGuide } from "./guides";
 import type { ApiHost, ApiSpeed } from "./host";
 import {
   adoptOptimize,
@@ -4532,6 +4533,32 @@ export const COMMANDS: readonly CommandDef[] = [
       if (!img) throw new ApiError("unavailable", "kein Feld vorhanden (Laufzeit startet noch?)");
       return img;
     },
+  },
+  {
+    name: "guide.read",
+    group: "query",
+    summary:
+      "Anleitungen für KI-Modelle: Arbeitsablauf, Urteil und Fallstricke, die in den Beschreibungen der Kommandos fehlen. " +
+      "Vor dem ersten Schritt einer Aufgabe die passende Anleitung ganz lesen. " +
+      `Anleitungen: ${GUIDES.map((g) => `${g.id} – ${g.when}`).join("; ")}. ` +
+      "Ohne topic: Übersicht mit Abschnitten und ungefähren Kosten in Token. Abschnitte, die erst später gebraucht werden, nennt later mit dem Zeitpunkt; dann einzeln mit section lesen.",
+    params: {
+      topic: {
+        type: "string",
+        optional: true,
+        description: `Anleitung: ${GUIDES.map((g) => g.id).join(", ")}; ohne: Übersicht`,
+      },
+      section: {
+        type: "string",
+        optional: true,
+        description:
+          "ein Abschnitt der Anleitung nach seiner Überschrift (auch ohne Nummer oder ein eindeutiger Teil davon); nur mit topic",
+      },
+    },
+    returns:
+      "ohne topic { guides: [{ topic, title, when, tokens, sections }] }, sonst { topic, title, section?, tokens, text (Markdown), later?, note? }",
+    example: {},
+    run: (_ctx, p) => readGuide(p),
   },
   {
     name: "commands.list",

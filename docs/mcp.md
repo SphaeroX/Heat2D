@@ -15,6 +15,21 @@ MCP-Client (Claude) ──stdio──▶ heat2d-mcp (Node) ──HTTP + WebSocke
 - Die App verbindet sich erst nach deiner Zustimmung (Hinweis „KI-Assistent möchte Heat2D steuern“ bzw. **Datei → KI-Verbindung (MCP) → „Verbinden und erlauben“**). Bis dahin lehnt der Server jeden Kommando-Aufruf mit einem Hinweis ab. **Trennen** beendet den Zugriff sofort; die Statusleiste zeigt „MCP“, solange die Verbindung besteht.
 - Werkzeuge: drei Sitzungswerkzeuge (`heat2d_status`, `heat2d_open`, `heat2d_wait`) und die Kommandos 1:1 aus dem Katalog (`gruppe.name` → `gruppe_name`, z. B. `shape_add`, `sim_runFor`, `sensors_read`, `view_image`).
 
+## Anleitungen für das Modell (Task_86)
+
+Der Server liefert dem Modell nicht nur Werkzeuge, sondern auch das Vorgehen – gestaffelt, damit nur im Kontext landet, was die Aufgabe braucht (Vorbild ScanRuler):
+
+| Schicht | Wo | Inhalt |
+|---|---|---|
+| 1 | Server-Anweisungen (`instructions`, beim Verbinden) | Was Heat2D ist, `heat2d_status` → `heat2d_open`, Verweis auf `guide_read` |
+| 2 | Beschreibung des Werkzeugs `guide_read` | Liste der Anleitungen mit Anlass |
+| 3 | `guide_read` ohne `topic` | Übersicht: Abschnitte je Anleitung, ungefähre Kosten in Token, Zeitpunkt für spätere Abschnitte |
+| 4 | `guide_read { topic }` bzw. `{ topic, section }` | ganze Anleitung als Markdown; Abschnitte für später nennt `later` und werden einzeln gelesen |
+
+- **Anleitungen:** `simulate` (immer zuerst), `flow` (Strömung, Strahlung, Sonne, Feuchte), `drawing` (Formen, Import), `compare` (Varianten, Optimierung, Berichte), `reference` (JSON-Formen, Antwortgrößen, Fehler; nur abschnittsweise).
+- **Ohne App:** `guide_read` beantwortet der Server selbst, auch vor dem Koppeln; der Text passt damit immer zu seiner Werkzeugliste. `heat2d_status`, `heat2d_open` und `heat2d_wait` nennen im Feld `guide` die Anleitungen, bis eine gelesen wurde.
+- **Pflege:** Texte in `src/api/guides/*.md`, Verzeichnis `GUIDES` in `src/api/guides.ts`. Ein `##`-Abschnitt mit `<!-- read when: Zeitpunkt -->` als erster Zeile wird erst zu diesem Zeitpunkt gelesen. Blöcke mit der Angabe `calls` (ein Aufruf je Zeile, `werkzeug {JSON}`) führt der Test auf der kopflosen App aus, `calls app` (braucht WebGPU oder Browser) prüft er nur gegen das Schema: `npx vitest run tests/unit/api/guides-content.test.ts`. Ändert sich ein Kommando, ein Standardwert oder eine Grenze, die passende Anleitung im selben Schritt anpassen.
+
 ## Einrichten ohne Installation (empfohlen, Task_81)
 
 Voraussetzung: Node.js ≥ 24. Kein Klonen, kein Build.
@@ -116,4 +131,4 @@ Optional später: Claude-Desktop-Erweiterung (`.mcpb`) aus demselben Paketinhalt
 - **Berichte** (`report_create`, Task_29): `json` liefert das Berichtsmodell, `markdown` zusätzlich den Text von `bericht.md` als Textblock; PDF, HTML und das Markdown-ZIP kommen als eingebettete MCP-Ressource (`{type: "resource", resource: {uri: "heat2d://report/<datei>", mimeType, blob}}`) plus JSON-Block mit Dateiname und Größe – nie als Base64-Text im Kontext. Der Server schreibt keine Dateien auf einen vom Modell genannten Pfad; `download: true` lädt die Datei stattdessen in der App herunter. Ob ein Client die Ressource ablegen kann, hängt vom Client ab. Ohne Bildexport (kopflos) fehlen die Ergebnisbilder, der Abschnitt sagt das. Der Vergleichsbericht (`report_compare`, Task_54) liefert genauso; Parameter `ids`, `reference`, `target` (Zeilenschlüssel wie `case_compare`), `direction` (min/max), Vorlage `short` = nur Übersicht.
 - Meldungen des Servers stehen auf stderr (`[heat2d-mcp] …`), stdout gehört dem MCP-Protokoll.
 
-Pflege: Bei Änderungen an Server, Brücke, Kopplung, Paket oder Einrichtung diese Datei sofort aktualisieren.
+Pflege: Bei Änderungen an Server, Brücke, Kopplung, Anleitungen, Paket oder Einrichtung diese Datei sofort aktualisieren.

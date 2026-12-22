@@ -3,6 +3,7 @@
 
 import type { ApiResult } from "../api/api";
 import { COMMANDS, type CommandDef } from "../api/catalog";
+import type { GuideIndex, GuideText } from "../api/guides";
 import { toJsonSchema } from "../api/schema";
 
 export interface ToolInfo {
@@ -54,6 +55,18 @@ function isFile(v: unknown): v is { fileName: string; mimeType: string; data: st
     typeof o.mimeType === "string" &&
     typeof o.data === "string"
   );
+}
+
+/** Anleitung (Task_86): Markdown als eigener Text statt als JSON-Zeichenkette (keine \n-Maskierung im Kontext). */
+export function guideResult(r: GuideIndex | GuideText): ToolResult {
+  if (!("text" in r)) return { content: [{ type: "text", text: JSON.stringify(r) }] };
+  const { text, ...rest } = r;
+  return {
+    content: [
+      { type: "text", text },
+      { type: "text", text: JSON.stringify(rest) },
+    ],
+  };
 }
 
 /**

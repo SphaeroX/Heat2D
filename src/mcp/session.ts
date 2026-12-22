@@ -3,6 +3,7 @@
 // `heat2d_wait` (wartet auf die Verbindung bzw. bis laufende Aufrufe fertig sind). Standard ist die vom Server
 // selbst ausgelieferte App (http://127.0.0.1:<port>/), wahlweise die veröffentlichte Web-App (GitHub Pages).
 
+import { GUIDE_HINT } from "../api/guides";
 import { PAGES_URL, type PairingTokens, pairingUrl } from "./pairing";
 import type { ToolInfo, ToolResult } from "./tools";
 
@@ -34,6 +35,7 @@ export const SESSION_INSTRUCTIONS =
   "Heat2D simuliert Wärmeleitung, Konvektion und Strahlung in 2D – in einem Browser-Tab des Nutzers, der jeden Schritt live sieht und rückgängig machen kann. " +
   "Beginne mit heat2d_status. Ist keine App verbunden, rufe heat2d_open auf: es öffnet Heat2D im Browser des Nutzers, gekoppelt mit diesem Server, und wartet; der Nutzer bestätigt einmal mit „Erlauben“. " +
   "Bleibt die Verbindung aus, gib dem Nutzer weiter, was howToConnect sagt, und rufe dann heat2d_wait auf. " +
+  `${GUIDE_HINT} ` +
   'Werte in SI oder als Text mit Einheit ("20 °C", "5 mm"). Typischer Ablauf: scene_get bzw. scene_load, shape_add/material_assign/sensor_add, sim_runFor (simulierte Dauer) oder sim_solveSteady, dann sensors_read, balance_get, view_image. ' +
   "Im CPU-Modus (ohne WebGPU) sind höchstens 256 Zellen je Seite möglich, geladene Szenen werden auf 128 heruntergerechnet; Strömung gibt es nur mit WebGPU.";
 
@@ -117,26 +119,28 @@ export async function sessionCall(
   name: string,
   args: Record<string, unknown>,
   deps: SessionDeps,
+  /** zusätzliche Felder der Antwort (Verweis auf die Anleitungen, Task_86) */
+  hints: Record<string, unknown> = {},
 ): Promise<ToolResult> {
   const b = deps.bridge;
-  if (name === "heat2d_status") return text(status(deps));
+  if (name === "heat2d_status") return text(status(deps, hints));
   if (name === "heat2d_wait") {
     const ms = timeoutMs(args);
     const t0 = Date.now();
     const ok = await b.waitForConnection(ms);
     if (ok && b.pending > 0) await b.waitIdle(Math.max(0, ms - (Date.now() - t0)));
-    return text(status(deps));
+    return text(status(deps, hints));
   }
   // heat2d_open
-  if (b.connected) return text(status(deps, { alreadyConnected: true }));
+  if (b.connected) return text(status(deps, { alreadyConnected: true, ...hints }));
   const choice = args.app === "local" || args.app === "pages" ? args.app : undefined;
   const target = appTarget(deps, choice);
   const link = pairingUrl(target.url, b.port, deps.tokens.issue());
   try {
     await deps.open(link);
   } catch (e) {
-    return text(status(deps, { opened: false, openError: (e as Error).message, link }));
+    return text(status(deps, { opened: false, openError: (e as Error).message, link, ...hints }));
   }
   const ok = await b.waitForConnection(timeoutMs(args));
-  return text(status(deps, { opened: target.app, ...(ok ? {} : { link }) }));
+  return text(status(deps, { opened: target.app, ...(ok ? {} : { link }), ...hints }));
 }

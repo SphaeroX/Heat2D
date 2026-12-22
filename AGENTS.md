@@ -52,7 +52,7 @@ Lies nur die Dateien, die für deine aktuelle Aufgabe relevant sind:
 - [docs/design.md](docs/design.md) – Lies das, bevor du an der Oberfläche arbeitest. Tokens, Komponenten, Farbskalen, Touch-/Fokusregeln, Editor-Layout; Quellen unter `docs/design/`.
 - [docs/materials.md](docs/materials.md) – Lies das, bevor du Stoffwerte änderst oder ergänzt. Generierte Liste der Materialbibliothek mit Quellen.
 - [docs/api.md](docs/api.md) – Lies das, bevor du Kommandos, Skripte oder die MCP-Anbindung nutzt oder änderst. Generiert aus `src/api/catalog.ts`.
-- [docs/mcp.md](docs/mcp.md) – Lies das, bevor du den MCP-Server, die Brücke zur App oder die Einrichtung in MCP-Clients änderst.
+- [docs/mcp.md](docs/mcp.md) – Lies das, bevor du den MCP-Server, die Brücke zur App, die Anleitungen für KI-Modelle (`src/api/guides/`) oder die Einrichtung in MCP-Clients änderst. Ändern sich Kommandos, Standardwerte oder Grenzen, die betroffene Anleitung mitpflegen.
 - [docs/scene-format.md](docs/scene-format.md) – Lies das, bevor du Dokumentmodell, Szenendateien, Kommando-API oder Teilen änderst. JSON-Format v1, Einheiten, Versionierung.
 - [docs/project-format.md](docs/project-format.md) – Lies das, bevor du Projekte mit Varianten (Fälle), Projektdateien, `case.*`/`project.*` oder die Variantenleiste änderst.
 - [docs/user-guide.md](docs/user-guide.md) – Kurzanleitung für Nutzer (Funktionsumfang und Grenzen); bei neuen Funktionen oder geänderten Grenzen mitpflegen.

@@ -4,6 +4,15 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Anleitungen für KI-Modelle (MCP):** Neues Werkzeug `guide_read` liefert Arbeitsablauf, Entscheidungsregeln und Fallstricke – Übersicht, ganze Anleitung oder einzelner Abschnitt. Fünf Anleitungen: Aufgabe simulieren, Strömung/Strahlung/Sonne/Feuchte, Formen, Varianten/Optimierung/Berichte und ein Nachschlageteil. Die Server-Anweisungen und `heat2d_status` weisen darauf hin; lesbar auch ohne verbundene App.
+
+### Behoben
+
+- **Falsche Sensorwerte direkt nach „Stationär lösen“:** Kommandos, Skripte, MCP und der stationäre Variantenlauf konnten noch die Lesung des vorherigen Felds liefern (z. B. Wärmestrom 0 statt 16 W/m) und im Variantenergebnis festhalten. Früher gerechnete stationäre Varianten bitte neu rechnen.
+- **„Stationär lösen“ im CPU-Modus mit Strahlung, Sonne oder Thermostat:** wird jetzt wie auf der GPU abgelehnt. Bisher meldeten Kommandos und Variantenlauf Erfolg mit unphysikalischem Feld. Auch der Wärmetropfer hinterlässt keine Restquelle mehr im stationären Feld.
+
 ## [1.9.0] – 2026-12-18
 
 ### Hinzugefügt

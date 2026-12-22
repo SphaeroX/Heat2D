@@ -8,6 +8,7 @@
       "!research_notes",
       "!Roadmap",
       "!docs",
+      "!src/api/guides/*.md",
       "!dist",
       "!src-tauri/target",
       "!src/ui/theme/tokens.css",

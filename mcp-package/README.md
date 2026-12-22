@@ -23,6 +23,8 @@ Claude Desktop (`claude_desktop_config.json`):
 3. Heat2D asks: **“An AI assistant wants to control Heat2D”** – _Allow_, _Always allow_ (remembers this server port) or _Deny_. Nothing happens without your click; _File → AI connection (MCP)_ disconnects at any time.
 4. The assistant uses the Heat2D tools (`scene_load`, `shape_add`, `sim_runFor`, `sensors_read`, `view_image`, …); every change appears live and can be undone.
 
+The server also teaches the assistant how to work: `guide_read` serves guides (in German) on setting up and checking a simulation, flow and radiation, drawing, comparing cases and reports, plus a reference – as an overview, a whole guide or a single section.
+
 ## Settings (environment variables)
 
 | Variable                | Meaning                                                                                            |

@@ -1694,6 +1694,22 @@ Bild (PNG) des aktuellen Temperaturfelds mit der eingestellten Farbskala; ein Pi
 await heat.call("view.image", {"maxSize":256});
 ```
 
+### `guide.read`
+
+Anleitungen für KI-Modelle: Arbeitsablauf, Urteil und Fallstricke, die in den Beschreibungen der Kommandos fehlen. Vor dem ersten Schritt einer Aufgabe die passende Anleitung ganz lesen. Anleitungen: simulate – immer zuerst: von der Aufgabe zur geprüften Zahl; flow – sobald sich ein Fluid bewegt oder Strahlung, Sonne, Feuchte oder Partikel mitspielen; drawing – für Formen jenseits von Rechteck und Ellipse, SVG-Import oder ein Bild als Vorlage; compare – für Vergleiche von Varianten, Optimierung, Parameterstudie oder einen Bericht; reference – abschnittsweise bei Bedarf: JSON-Formen, Antwortgrößen, Fehlermeldungen. Ohne topic: Übersicht mit Abschnitten und ungefähren Kosten in Token. Abschnitte, die erst später gebraucht werden, nennt later mit dem Zeitpunkt; dann einzeln mit section lesen.
+
+- Bearbeitung: nein
+- Rückgabe: ohne topic { guides: [{ topic, title, when, tokens, sections }] }, sonst { topic, title, section?, tokens, text (Markdown), later?, note? }
+
+| Parameter | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `topic` | Text | nein | Anleitung: simulate, flow, drawing, compare, reference; ohne: Übersicht |
+| `section` | Text | nein | ein Abschnitt der Anleitung nach seiner Überschrift (auch ohne Nummer oder ein eindeutiger Teil davon); nur mit topic |
+
+```js
+await heat.call("guide.read", {});
+```
+
 ### `commands.list`
 
 Katalog aller Kommandos mit Beschreibung und Parameterschema (JSON-Schema).
