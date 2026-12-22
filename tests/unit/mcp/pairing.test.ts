@@ -38,7 +38,8 @@ describe("PairingTokens", () => {
     const tok = p.issue();
     expect(p.check(tok)).toBe("ok");
     expect(p.check(tok)).toBe("ok"); // mehrfach nutzbar (Tab neu laden)
-    expect(p.check(`${tok.slice(0, -1)}x`)).toBe("unknown");
+    // letztes Zeichen sicher ändern (der Zufalls-Token kann selbst auf „x“ enden)
+    expect(p.check(`${tok.slice(0, -1)}${tok.endsWith("x") ? "y" : "x"}`)).toBe("unknown");
     expect(p.check("kurz")).toBe("unknown");
     expect(p.check(undefined)).toBe("missing");
     now += 600_001;

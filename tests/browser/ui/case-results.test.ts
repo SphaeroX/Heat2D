@@ -122,6 +122,8 @@ for (const cpu of [false, true]) {
       // Vergleichsansicht
       (el.querySelector("[data-testid=case-compare]") as HTMLButtonElement).click();
       flushSync();
+      // der Dialog ist ein eigener Chunk (Task_68) und kann beim Klick noch laden
+      await waitFor(() => el.querySelector("[data-testid=compare-dialog]") !== null);
       const dlg = el.querySelector("[data-testid=compare-dialog]") as HTMLElement;
       expect(dlg).not.toBeNull();
       const row = dlg.querySelector('[data-row="sensor.Q1"]') as HTMLElement;
